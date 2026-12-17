@@ -1,0 +1,1033 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// System Monitor — KDE Plasma Mobile Resource & Process Monitor (Rust + Slint)
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    NavTabItem,
+    PlaceholderMessage,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct CorePairRow {
+    left-label: string,
+    left-pct: float,
+    left-text: string,
+    right-valid: bool,
+    right-label: string,
+    right-pct: float,
+    right-text: string,
+}
+
+export struct DiskItem {
+    mount: string,
+    usage-text: string,
+    free-text: string,
+    pct: float,
+    pct-text: string,
+}
+
+export struct TempItem {
+    label: string,
+    temp-text: string,
+    /// 0 = normal, 1 = warm (>=60C), 2 = hot (>=80C)
+    severity: int,
+}
+
+export struct ProcessRow {
+    pid: int,
+    name: string,
+    state: string,
+    cpu-text: string,
+    cpu-pct: float,
+    mem-text: string,
+}
+
+component MeterBar inherits Rectangle {
+    in property <float> value: 0.0; // 0..100
+    in property <color> bar-color: Theme.highlight;
+    in property <length> bar-height: 6px;
+
+    height: root.bar-height;
+    border-radius: root.bar-height / 2;
+    background: #171a1d;
+    border-width: 1px;
+    border-color: #2e3338;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        width: parent.width * max(0.0, min(1.0, root.value / 100.0));
+        border-radius: parent.border-radius;
+        background: root.bar-color;
+        animate width { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+}
+
+export component Main inherits Window {
+    title: "System Monitor";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Breeze Icons
+    in property <image> icon-overview;
+    in property <image> icon-processes;
+    in property <image> icon-cpu;
+    in property <image> icon-memory;
+    in property <image> icon-disk;
+    in property <image> icon-network;
+    in property <image> icon-temp;
+    in property <image> icon-refresh;
+    in property <image> icon-search;
+    in property <image> icon-stop;
+    in property <image> icon-close;
+    in property <image> icon-warning;
+
+    // Navigation & Messages
+    in-out property <int> active-tab: 0; // 0 = Overview, 1 = Processes
+    in property <string> status-message: "";
+    in property <int> status-type: 0; // 0=info, 1=warn, 2=error
+
+    // System Overview telemetry
+    in property <string> uptime-text: "0m";
+    in property <string> load-avg-text: "0.00 0.00 0.00";
+    in property <string> proc-count-text: "0";
+
+    in property <float> total-cpu-pct: 0.0;
+    in property <string> total-cpu-text: "0.0%";
+    in property <string> core-count-text: "0 cores";
+    in property <[CorePairRow]> core-rows: [];
+
+    in property <float> ram-pct: 0.0;
+    in property <string> ram-pct-text: "0%";
+    in property <string> ram-detail-text: "0 / 0 GB";
+    in property <float> swap-pct: 0.0;
+    in property <string> swap-pct-text: "0%";
+    in property <string> swap-detail-text: "0 / 0 GB";
+    in property <bool> has-swap: false;
+
+    in property <[DiskItem]> disks: [];
+
+    in property <string> net-rx-rate: "0 B/s";
+    in property <string> net-tx-rate: "0 B/s";
+    in property <string> net-rx-total: "0 B";
+    in property <string> net-tx-total: "0 B";
+
+    in property <[TempItem]> temps: [];
+
+    // Processes tab state
+    in-out property <bool> search-open: false;
+    in-out property <string> search-query: "";
+    in-out property <int> sort-mode: 0; // 0 = CPU, 1 = Memory, 2 = Name
+    in property <[ProcessRow]> processes: [];
+
+    // Selected process confirmation sheet
+    in-out property <bool> proc-sheet-open: false;
+    in property <int> selected-pid: 0;
+    in property <string> selected-proc-name: "";
+    in property <string> selected-proc-cpu: "";
+    in property <string> selected-proc-mem: "";
+
+    // VirtualKeyboard
+    in-out property <bool> keyboard-open: false;
+
+    // Callbacks
+    callback refresh-now();
+    callback search-changed(string);
+    callback sort-changed(int);
+    callback select-process(int, string, string, string);
+    callback terminate-process(int);
+    callback kill-process(int);
+    callback dismiss-status();
+    callback kb-key-pressed(string);
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 4px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 0px;
+
+                    Text {
+                        text: root.active-tab == 0 ? "System Monitor" : "Processes";
+                        color: Theme.text;
+                        font-size: 16.5px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.active-tab == 0
+                            ? "CPU " + root.total-cpu-text + " · RAM " + root.ram-pct-text
+                            : root.proc-count-text + " running processes";
+                        color: Theme.disabled-text;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                if root.active-tab == 1 : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-search;
+                    active: root.search-open;
+                    clicked => {
+                        root.search-open = !root.search-open;
+                        if (root.search-open) {
+                            root.keyboard-open = true;
+                        } else {
+                            root.search-query = "";
+                            root.search-changed("");
+                            root.keyboard-open = false;
+                        }
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-refresh;
+                    clicked => { root.refresh-now(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Inline Status / Error Message
+        InlineMessage {
+            text: root.status-message;
+            icon: root.icon-warning;
+            message-type: root.status-type;
+            shown: root.status-message != "";
+            dismissed => { root.dismiss-status(); }
+        }
+
+        // Animated Tab Content Area
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+            clip: true;
+
+            // TAB 0: Overview
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 0 ? 0px : -28px;
+                opacity: root.active-tab == 0 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: overview-col.preferred-height + 10px;
+
+                    overview-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 10px;
+
+                        // Compact System Summary Strip
+                        FormCard {
+                            HorizontalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "UPTIME"; color: Theme.disabled-text; font-size: 9.5px; font-weight: 600; }
+                                    Text { text: root.uptime-text; color: Theme.text; font-size: 13px; font-weight: 600; }
+                                }
+
+                                Rectangle { width: 1px; background: Theme.separator; }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "LOAD AVG"; color: Theme.disabled-text; font-size: 9.5px; font-weight: 600; }
+                                    Text { text: root.load-avg-text; color: Theme.text; font-size: 12px; font-weight: 500; overflow: elide; }
+                                }
+
+                                Rectangle { width: 1px; background: Theme.separator; }
+
+                                VerticalLayout {
+                                    width: 62px;
+                                    spacing: 2px;
+                                    Text { text: "PROCS"; color: Theme.disabled-text; font-size: 9.5px; font-weight: 600; }
+                                    Text { text: root.proc-count-text; color: Theme.highlight; font-size: 13px; font-weight: 600; }
+                                }
+                            }
+                        }
+
+                        // CPU Card (Total + Per-Core Bars)
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Image {
+                                        width: 18px;
+                                        height: 18px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: root.icon-cpu;
+                                        colorize: Theme.highlight;
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "CPU · " + root.core-count-text;
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: root.total-cpu-text;
+                                        color: root.total-cpu-pct >= 85 ? Theme.negative
+                                            : root.total-cpu-pct >= 60 ? Theme.warning
+                                            : Theme.highlight;
+                                        font-size: 15px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                MeterBar {
+                                    value: root.total-cpu-pct;
+                                    bar-height: 8px;
+                                    bar-color: root.total-cpu-pct >= 85 ? Theme.negative
+                                        : root.total-cpu-pct >= 60 ? Theme.warning
+                                        : Theme.highlight;
+                                }
+
+                                // Per-core 2-column grid
+                                VerticalLayout {
+                                    padding-top: 2px;
+                                    spacing: 6px;
+
+                                    for pair in root.core-rows : HorizontalLayout {
+                                        spacing: 10px;
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 3px;
+
+                                            HorizontalLayout {
+                                                Text {
+                                                    horizontal-stretch: 1;
+                                                    text: pair.left-label;
+                                                    color: Theme.secondary-text;
+                                                    font-size: 11px;
+                                                }
+                                                Text {
+                                                    text: pair.left-text;
+                                                    color: Theme.text;
+                                                    font-size: 11px;
+                                                    font-weight: 500;
+                                                }
+                                            }
+                                            MeterBar {
+                                                value: pair.left-pct;
+                                                bar-height: 5px;
+                                                bar-color: pair.left-pct >= 85 ? Theme.negative
+                                                    : pair.left-pct >= 60 ? Theme.warning
+                                                    : Theme.highlight;
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 3px;
+                                            opacity: pair.right-valid ? 1.0 : 0.0;
+
+                                            HorizontalLayout {
+                                                Text {
+                                                    horizontal-stretch: 1;
+                                                    text: pair.right-label;
+                                                    color: Theme.secondary-text;
+                                                    font-size: 11px;
+                                                }
+                                                Text {
+                                                    text: pair.right-text;
+                                                    color: Theme.text;
+                                                    font-size: 11px;
+                                                    font-weight: 500;
+                                                }
+                                            }
+                                            MeterBar {
+                                                value: pair.right-pct;
+                                                bar-height: 5px;
+                                                bar-color: pair.right-pct >= 85 ? Theme.negative
+                                                    : pair.right-pct >= 60 ? Theme.warning
+                                                    : Theme.highlight;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Memory & Swap Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Image {
+                                        width: 18px;
+                                        height: 18px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: root.icon-memory;
+                                        colorize: #27ae60;
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Memory";
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: root.ram-pct-text;
+                                        color: root.ram-pct >= 85 ? Theme.negative : #27ae60;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        Text { horizontal-stretch: 1; text: "RAM"; color: Theme.secondary-text; font-size: 12px; }
+                                        Text { text: root.ram-detail-text; color: Theme.text; font-size: 12px; }
+                                    }
+                                    MeterBar {
+                                        value: root.ram-pct;
+                                        bar-height: 7px;
+                                        bar-color: root.ram-pct >= 85 ? Theme.negative
+                                            : root.ram-pct >= 70 ? Theme.warning
+                                            : #27ae60;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        Text { horizontal-stretch: 1; text: "Swap"; color: Theme.secondary-text; font-size: 12px; }
+                                        Text {
+                                            text: root.has-swap ? root.swap-detail-text + " (" + root.swap-pct-text + ")" : "Not configured";
+                                            color: root.has-swap ? Theme.text : Theme.disabled-text;
+                                            font-size: 12px;
+                                        }
+                                    }
+                                    MeterBar {
+                                        value: root.swap-pct;
+                                        bar-height: 6px;
+                                        bar-color: #9b59b6;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Storage Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Image {
+                                        width: 18px;
+                                        height: 18px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: root.icon-disk;
+                                        colorize: Theme.warning;
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Storage";
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                for disk in root.disks : VerticalLayout {
+                                    spacing: 4px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            text: disk.mount;
+                                            color: Theme.text;
+                                            font-family: "monospace";
+                                            font-size: 12.5px;
+                                            font-weight: 600;
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: disk.usage-text;
+                                            color: Theme.secondary-text;
+                                            font-size: 11.5px;
+                                            horizontal-alignment: right;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: disk.pct-text;
+                                            color: disk.pct >= 90 ? Theme.negative : Theme.highlight;
+                                            font-size: 11.5px;
+                                            font-weight: 600;
+                                        }
+                                    }
+
+                                    MeterBar {
+                                        value: disk.pct;
+                                        bar-height: 6px;
+                                        bar-color: disk.pct >= 90 ? Theme.negative
+                                            : disk.pct >= 75 ? Theme.warning
+                                            : Theme.highlight;
+                                    }
+
+                                    Text {
+                                        text: disk.free-text;
+                                        color: Theme.disabled-text;
+                                        font-size: 10.5px;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Network Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Image {
+                                        width: 18px;
+                                        height: 18px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: root.icon-network;
+                                        colorize: Theme.highlight;
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Network";
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 62px;
+                                        border-radius: Theme.corner-radius;
+                                        background: #1a1e22;
+                                        border-width: 1px;
+                                        border-color: #2e343a;
+
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            spacing: 2px;
+                                            alignment: center;
+
+                                            Text { text: "↓ Download"; color: Theme.highlight; font-size: 11px; font-weight: 600; }
+                                            Text { text: root.net-rx-rate; color: Theme.text; font-size: 14px; font-weight: 700; }
+                                            Text { text: "Total: " + root.net-rx-total; color: Theme.disabled-text; font-size: 10px; }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 62px;
+                                        border-radius: Theme.corner-radius;
+                                        background: #1a1e22;
+                                        border-width: 1px;
+                                        border-color: #2e343a;
+
+                                        VerticalLayout {
+                                            padding: 8px;
+                                            spacing: 2px;
+                                            alignment: center;
+
+                                            Text { text: "↑ Upload"; color: Theme.positive; font-size: 11px; font-weight: 600; }
+                                            Text { text: root.net-tx-rate; color: Theme.text; font-size: 14px; font-weight: 700; }
+                                            Text { text: "Total: " + root.net-tx-total; color: Theme.disabled-text; font-size: 10px; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Temperatures Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Image {
+                                        width: 18px;
+                                        height: 18px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: root.icon-temp;
+                                        colorize: Theme.neutral;
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Temperatures";
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                if root.temps.length == 0 : Text {
+                                    text: "No hardware thermal sensors reported by kernel.";
+                                    color: Theme.disabled-text;
+                                    font-size: 12px;
+                                }
+
+                                for t in root.temps : HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: t.label;
+                                        color: Theme.secondary-text;
+                                        font-size: 12.5px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+
+                                    Rectangle {
+                                        height: 22px;
+                                        border-radius: 4px;
+                                        background: t.severity == 2 ? #da445328
+                                            : t.severity == 1 ? #fdbc4b28
+                                            : #3daee922;
+                                        border-width: 1px;
+                                        border-color: t.severity == 2 ? #da445388
+                                            : t.severity == 1 ? #fdbc4b88
+                                            : #3daee955;
+
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            Text {
+                                                text: t.temp-text;
+                                                color: t.severity == 2 ? Theme.negative
+                                                    : t.severity == 1 ? Theme.warning
+                                                    : Theme.highlight;
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 1: Processes
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 1 ? 0px : 28px;
+                opacity: root.active-tab == 1 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    // Collapsible Search Bar
+                    Rectangle {
+                        height: root.search-open ? 50px : 0px;
+                        opacity: root.search-open ? 1.0 : 0.0;
+                        visible: self.height > 1px;
+                        clip: true;
+                        background: Theme.window-bg;
+                        animate height, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            padding-top: 7px;
+                            padding-bottom: 7px;
+
+                            BreezeInputBox {
+                                horizontal-stretch: 1;
+                                text <=> root.search-query;
+                                placeholder: "Filter by name or PID...";
+                                leading-icon: root.icon-search;
+                                active: root.keyboard-open;
+                                tapped => { root.keyboard-open = true; }
+                                edited(q) => { root.search-changed(q); }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    // Sort Controls Bar
+                    Rectangle {
+                        height: 46px;
+                        background: #1b1e21;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 6px;
+
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "CPU";
+                                font-size: 12px;
+                                active: root.sort-mode == 0;
+                                clicked => {
+                                    root.sort-mode = 0;
+                                    root.sort-changed(0);
+                                }
+                            }
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Memory";
+                                font-size: 12px;
+                                active: root.sort-mode == 1;
+                                clicked => {
+                                    root.sort-mode = 1;
+                                    root.sort-changed(1);
+                                }
+                            }
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Name";
+                                font-size: 12px;
+                                active: root.sort-mode == 2;
+                                clicked => {
+                                    root.sort-mode = 2;
+                                    root.sort-changed(2);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    // Process List
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Theme.view-bg;
+
+                        if root.processes.length == 0 : PlaceholderMessage {
+                            width: parent.width;
+                            height: parent.height;
+                            icon: root.icon-processes;
+                            title: "No matching processes";
+                            subtitle: "Clear the search filter to show all running processes.";
+                        }
+
+                        if root.processes.length > 0 : Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: proc-col.preferred-height + (root.keyboard-open ? 242px : 8px);
+
+                            proc-col := VerticalLayout {
+                                width: parent.width;
+                                padding: 8px;
+                                spacing: 4px;
+
+                                for proc in root.processes : Rectangle {
+                                    height: 54px;
+                                    border-radius: Theme.corner-radius;
+                                    background: p-ta.pressed ? Theme.button-pressed : Theme.card-bg;
+                                    border-width: 1px;
+                                    border-color: p-ta.pressed ? Theme.highlight : #2c3035;
+                                    animate background, border-color { duration: Theme.press-duration; }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 8px;
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 2px;
+
+                                            Text {
+                                                text: proc.name;
+                                                color: Theme.text;
+                                                font-size: 13.5px;
+                                                font-weight: 500;
+                                                overflow: elide;
+                                            }
+
+                                            Text {
+                                                text: "PID " + proc.pid + " · " + proc.state;
+                                                color: Theme.disabled-text;
+                                                font-size: 11px;
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            width: 62px;
+                                            alignment: center;
+                                            spacing: 2px;
+
+                                            Text {
+                                                text: proc.cpu-text;
+                                                color: proc.cpu-pct >= 25 ? Theme.warning : Theme.highlight;
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                horizontal-alignment: right;
+                                            }
+                                            Text {
+                                                text: "CPU";
+                                                color: Theme.disabled-text;
+                                                font-size: 9.5px;
+                                                horizontal-alignment: right;
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            width: 72px;
+                                            alignment: center;
+                                            spacing: 2px;
+
+                                            Text {
+                                                text: proc.mem-text;
+                                                color: Theme.text;
+                                                font-size: 12.5px;
+                                                font-weight: 500;
+                                                horizontal-alignment: right;
+                                            }
+                                            Text {
+                                                text: "RAM";
+                                                color: Theme.disabled-text;
+                                                font-size: 9.5px;
+                                                horizontal-alignment: right;
+                                            }
+                                        }
+                                    }
+
+                                    p-ta := TouchArea {
+                                        clicked => {
+                                            root.keyboard-open = false;
+                                            root.select-process(proc.pid, proc.name, proc.cpu-text, proc.mem-text);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Kirigami NavigationTabBar
+        Rectangle {
+            height: 54px;
+            background: Theme.window-bg;
+
+            Rectangle {
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+
+            HorizontalLayout {
+                NavTabItem {
+                    label: "Overview";
+                    icon: root.icon-overview;
+                    selected: root.active-tab == 0;
+                    clicked => {
+                        root.keyboard-open = false;
+                        root.active-tab = 0;
+                    }
+                }
+                NavTabItem {
+                    label: "Processes";
+                    icon: root.icon-processes;
+                    selected: root.active-tab == 1;
+                    clicked => {
+                        root.active-tab = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Process Signal Confirmation Sheet (SIGTERM / SIGKILL)
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.proc-sheet-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+
+        TouchArea { clicked => { root.proc-sheet-open = false; } }
+
+        Rectangle {
+            x: 0px;
+            width: parent.width;
+            height: 256px;
+            y: root.proc-sheet-open ? parent.height - self.height : parent.height;
+            background: Theme.window-bg;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.selected-proc-name;
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "PID " + root.selected-pid + " · CPU " + root.selected-proc-cpu + " · RAM " + root.selected-proc-mem;
+                            color: Theme.disabled-text;
+                            font-size: 11.5px;
+                        }
+                    }
+
+                    BreezeToolButton {
+                        icon: root.icon-close;
+                        clicked => { root.proc-sheet-open = false; }
+                    }
+                }
+
+                FormCard {
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        BreezeButton {
+                            text: "Terminate Process (SIGTERM)";
+                            icon: root.icon-stop;
+                            clicked => {
+                                root.proc-sheet-open = false;
+                                root.terminate-process(root.selected-pid);
+                            }
+                        }
+
+                        BreezeButton {
+                            text: "Force Kill Process (SIGKILL)";
+                            icon: root.icon-stop;
+                            destructive: true;
+                            clicked => {
+                                root.proc-sheet-open = false;
+                                root.kill-process(root.selected-pid);
+                            }
+                        }
+
+                        BreezeButton {
+                            text: "Cancel";
+                            clicked => { root.proc-sheet-open = false; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Embedded smoothly animated VirtualKeyboard
+    VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.keyboard-open ? parent.height - self.height : parent.height;
+        visible: self.y < parent.height;
+        animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => { root.kb-key-pressed(k); }
+        hide-requested => { root.keyboard-open = false; }
+    }
+}
