@@ -166,11 +166,13 @@ struct AppState {
 
 impl AppState {
     fn tab(&self) -> &TabState {
-        &self.tabs[self.active_tab]
+        let idx = self.active_tab.min(self.tabs.len().saturating_sub(1));
+        &self.tabs[idx]
     }
 
     fn tab_mut(&mut self) -> &mut TabState {
-        &mut self.tabs[self.active_tab]
+        let idx = self.active_tab.min(self.tabs.len().saturating_sub(1));
+        &mut self.tabs[idx]
     }
 
     fn active_selected_paths(&self) -> Vec<PathBuf> {
@@ -610,7 +612,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             let batch: Vec<ThumbItem> = {
                 let s = st.borrow();
-                let mut q = s.pending_thumbs.lock().unwrap();
+                let mut q = s.pending_thumbs.lock().unwrap_or_else(|e| e.into_inner());
                 std::mem::take(&mut *q)
             };
             if batch.is_empty() {
@@ -690,7 +692,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             {
                 let mut s = st.borrow_mut();
-                if (idx as usize) < s.tabs.len() {
+                if idx >= 0 && (idx as usize) < s.tabs.len() {
                     s.active_tab = idx as usize;
                 }
             }
@@ -720,7 +722,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             {
                 let mut s = st.borrow_mut();
-                if s.tabs.len() > 1 && (idx as usize) < s.tabs.len() {
+                if idx >= 0 && s.tabs.len() > 1 && (idx as usize) < s.tabs.len() {
                     s.tabs.remove(idx as usize);
                     if s.active_tab >= s.tabs.len() {
                         s.active_tab = s.tabs.len() - 1;
@@ -772,7 +774,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             let moved = {
                 let mut s = st.borrow_mut();
-                let pi = (pane_id as usize).min(1);
+                let pi = (pane_id.max(0) as usize).min(1);
                 s.tab_mut().active_pane = pi;
                 s.tab_mut().panes[pi].go_up()
             };
@@ -835,7 +837,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             {
                 let mut s = st.borrow_mut();
-                let pi = (pane_id as usize).min(1);
+                let pi = (pane_id.max(0) as usize).min(1);
                 if s.tab().active_pane != pi {
                     s.tab_mut().active_pane = pi;
                     push_ui_models(&ui, &s);
@@ -939,7 +941,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_pane_item_clicked(move |pane_id, idx| {
             let Some(ui) = weak.upgrade() else { return };
-            let pi = (pane_id as usize).min(1);
+            let pi = (pane_id.max(0) as usize).min(1);
             let (select_mode, entry) = {
                 let mut s = st.borrow_mut();
                 s.tab_mut().active_pane = pi;
@@ -974,7 +976,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_pane_item_toggled(move |pane_id, idx| {
             let Some(ui) = weak.upgrade() else { return };
-            let pi = (pane_id as usize).min(1);
+            let pi = (pane_id.max(0) as usize).min(1);
             let mut s = st.borrow_mut();
             s.tab_mut().active_pane = pi;
             if let Some(p) = s.tab().panes[pi].entries.get(idx as usize).map(|e| e.path.clone()) {
@@ -992,7 +994,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_pane_item_options(move |pane_id, idx| {
             let Some(ui) = weak.upgrade() else { return };
-            let pi = (pane_id as usize).min(1);
+            let pi = (pane_id.max(0) as usize).min(1);
             let mut s = st.borrow_mut();
             s.tab_mut().active_pane = pi;
             if let Some(entry) = s.tab().panes[pi].entries.get(idx as usize).cloned() {

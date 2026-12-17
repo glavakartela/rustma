@@ -8,6 +8,7 @@ pub mod appconfig;
 pub mod theme;
 pub mod folio_layout;
 pub mod uinput_kb;
+pub mod calc;
 #[path = "components/dpmsplugin/dpmsutil.rs"]
 pub mod components_dpmsplugin_dpmsutil;
 #[path = "components/hapticsplugin/vibrationmanager.rs"]

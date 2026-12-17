@@ -10,8 +10,12 @@ use rustma_common::store::{
     match_t9_contact, now_unix, save_call_history, CallDirection, CallEntry, Contact,
 };
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 slint::include_modules!();
 
@@ -149,9 +153,9 @@ impl DialerState {
             return;
         }
         let path_slot = {
-            let mut st = state_arc.lock().unwrap();
+            let mut st = lock_or_recover(state_arc);
             st.contacts = load_contacts();
-            st.active_call_path.lock().unwrap().clear();
+            lock_or_recover(&st.active_call_path).clear();
             st.active_call_path.clone()
         };
 
@@ -166,17 +170,14 @@ impl DialerState {
         std::thread::spawn(move || {
             let outcome = dial_voice_call(&num_bg);
             if let DialOutcome::ModemCall { ref call_path } = outcome {
-                *path_slot.lock().unwrap() = call_path.clone();
+                *lock_or_recover(&path_slot) = call_path.clone();
             }
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else { return };
                 match outcome {
                     DialOutcome::ModemCall { .. } => {
                         ui.set_has_modem(true);
-                        state_bg
-                            .lock()
-                            .unwrap()
-                            .open_call_screen(&ui, &num_bg, "Calling…");
+                        lock_or_recover(&state_bg).open_call_screen(&ui, &num_bg, "Calling…");
                     }
                     DialOutcome::NoModem { reason } => {
                         ui.set_has_modem(false);
@@ -193,7 +194,7 @@ impl DialerState {
             ui.set_call_overlay_visible(false);
             return;
         }
-        let call_path = std::mem::take(&mut *self.active_call_path.lock().unwrap());
+        let call_path = std::mem::take(&mut *lock_or_recover(&self.active_call_path));
         if !call_path.is_empty() {
             std::thread::spawn(move || hangup_voice_call(&call_path));
         }
@@ -300,11 +301,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut snapshot_tag = "dialer-dialpad".to_string();
 
     if let Some(num) = call_arg {
-        state.lock().unwrap().dialed = num.clone();
+        lock_or_recover(&state).dialed = num.clone();
         DialerState::start_call(&state, &ui, &num);
         snapshot_tag = "dialer-dialpad".into();
     } else if let Some(page) = debug_page {
-        let mut st = state.lock().unwrap();
+        let mut st = lock_or_recover(&state);
         match page.as_str() {
             "dialpad" => {
                 ui.set_active_tab(0);
@@ -341,7 +342,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     {
-        let st = state.lock().unwrap();
+        let st = lock_or_recover(&state);
         st.sync_dialed(&ui);
         st.sync_history(&ui);
         st.sync_contacts(&ui, "");
@@ -354,7 +355,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         call_timer.start(TimerMode::Repeated, Duration::from_secs(1), move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             if st.active_call_running && !ui.get_call_held() {
                 st.active_call_secs += 1;
                 ui.set_call_timer(SharedString::from(format_duration(st.active_call_secs)));
@@ -368,7 +369,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_dial_append(move |ch| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             if st.dialed.len() < 24 {
                 st.dialed.push_str(ch.as_str());
                 st.sync_dialed(&ui);
@@ -380,7 +381,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_dial_backspace(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.dialed.pop();
             st.sync_dialed(&ui);
         });
@@ -390,7 +391,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_dial_clear(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.dialed.clear();
             st.sync_dialed(&ui);
         });
@@ -408,7 +409,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_hangup_call(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.finish_call(&ui);
         });
     }
@@ -417,10 +418,10 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_send_dtmf(move |d| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.dtmf_log.push_str(d.as_str());
             ui.set_call_dtmf_digits(SharedString::from(&st.dtmf_log));
-            let path = st.active_call_path.lock().unwrap().clone();
+            let path = lock_or_recover(&st.active_call_path).clone();
             let tone = d.to_string();
             if !path.is_empty() {
                 std::thread::spawn(move || send_dtmf(&path, &tone));
@@ -460,7 +461,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_delete_history_item(move |id| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.history.retain(|e| e.id != id.as_str());
             let _ = save_call_history(&st.history);
             st.sync_history(&ui);
@@ -471,7 +472,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_clear_history(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.history.clear();
             let _ = save_call_history(&st.history);
             st.sync_history(&ui);
@@ -484,7 +485,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         ui.on_search_contacts(move |q| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut st = st.lock().unwrap();
+            let mut st = lock_or_recover(&st);
             st.contacts = load_contacts();
             st.sync_contacts(&ui, q.as_str());
         });

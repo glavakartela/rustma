@@ -52,6 +52,10 @@ struct InputEvent {
     value: i32,
 }
 
+const _: () = assert!(
+    std::mem::size_of::<InputEvent>() == std::mem::size_of::<libc::input_event>()
+);
+
 pub struct UinputKeyboard {
     file: File,
 }
@@ -68,7 +72,13 @@ impl UinputKeyboard {
                 return Err(std::io::Error::last_os_error());
             }
             for code in 1..=127 {
-                let _ = libc::ioctl(fd, UI_SET_KEYBIT, code as libc::c_int);
+                let ret = libc::ioctl(fd, UI_SET_KEYBIT, code as libc::c_int);
+                if ret < 0 {
+                    eprintln!(
+                        "uinput: UI_SET_KEYBIT failed for keycode {code}: {}",
+                        std::io::Error::last_os_error()
+                    );
+                }
             }
             let mut setup = UinputSetup {
                 id: InputId {
@@ -355,4 +365,40 @@ pub fn ascii_to_evdev(ch: char) -> Option<(u16, bool)> {
         ' ' => (KEY_SPACE, false),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_event_matches_libc_layout() {
+        assert_eq!(
+            std::mem::size_of::<InputEvent>(),
+            std::mem::size_of::<libc::input_event>()
+        );
+        assert_eq!(
+            std::mem::align_of::<InputEvent>(),
+            std::mem::align_of::<libc::input_event>()
+        );
+    }
+
+    #[test]
+    fn ascii_to_evdev_maps_common_keys() {
+        assert_eq!(ascii_to_evdev('a'), Some((30, false)));
+        assert_eq!(ascii_to_evdev('A'), Some((30, true)));
+        assert_eq!(ascii_to_evdev('1'), Some((2, false)));
+        assert_eq!(ascii_to_evdev('!'), Some((2, true)));
+        assert_eq!(ascii_to_evdev(' '), Some((KEY_SPACE, false)));
+        assert_eq!(ascii_to_evdev('€'), None);
+    }
+
+    #[test]
+    fn disabled_key_injector_is_safe_noop() {
+        let mut inj = KeyInjector::new(false);
+        inj.send_key("a");
+        inj.send_key("enter");
+        inj.send_key("lang");
+        assert!(!inj.tried_open);
+    }
 }

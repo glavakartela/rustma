@@ -1,0 +1,1245 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022-2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+pub mod folio;
+pub mod halcyon;
+
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::{folio_ui, halcyon_ui, icontheme, keyboard_ui, navbar_ui, overlay_ui, recents, shellbackend, svgicon};
+
+/// Registers a Linux inotify watcher over `plasmamobilerc`'s config directory
+/// and the custom JSON themes directory (0% idle CPU, zero polling timers).
+pub(crate) fn watch_config_and_themes(on_change: impl Fn() + Send + 'static) {
+    let cfg_dir = plasma_mobile::appconfig::config_dir();
+    let themes_dir = plasma_mobile::theme::custom_themes_dir();
+    let _ = fs::create_dir_all(&cfg_dir);
+    let _ = fs::create_dir_all(&themes_dir);
+    rustma_kit::inotify::watch_paths(vec![cfg_dir, themes_dir], on_change);
+}
+
+pub(crate) fn apply_shell_theme(window: &overlay_ui::Main, pal: &plasma_mobile::theme::ThemePalette) {
+    let state = window.global::<overlay_ui::ShellState>();
+    state.set_dark(!pal.is_light);
+    state.set_window_bg(pal.window_bg);
+    state.set_card_bg(pal.card_bg);
+    state.set_field_bg(pal.field_bg);
+    state.set_header_bg(pal.header_bg);
+    state.set_border_color(pal.border);
+    state.set_divider_color(pal.divider);
+    state.set_text_color(pal.text);
+    state.set_secondary_text(pal.secondary_text);
+    state.set_accent(pal.accent);
+    state.set_accent_pressed(pal.accent_pressed);
+    state.set_on_accent(pal.on_accent);
+    state.set_positive_color(pal.positive);
+    state.set_warning_color(pal.warning);
+    state.set_negative_color(pal.negative);
+}
+
+macro_rules! apply_kb_theme_fn {
+    ($fn_name:ident, $ui:ident) => {
+        pub(crate) fn $fn_name(window: &$ui::Main, pal: &plasma_mobile::theme::ThemePalette) {
+            let kt = window.global::<$ui::KeyboardTheme>();
+            kt.set_is_light(pal.is_light);
+            kt.set_bg(pal.kb_bg);
+            kt.set_key_bg(pal.kb_key_bg);
+            kt.set_key_pressed(pal.kb_key_pressed);
+            kt.set_action_bg(pal.kb_action_bg);
+            kt.set_action_pressed(pal.kb_action_pressed);
+            kt.set_popup_bg(pal.kb_popup_bg);
+            kt.set_border(pal.border);
+            kt.set_text(pal.text);
+            kt.set_hint(pal.secondary_text);
+            kt.set_accent(pal.accent);
+            kt.set_accent_pressed(pal.accent_pressed);
+            kt.set_on_accent(pal.on_accent);
+        }
+    };
+}
+
+apply_kb_theme_fn!(apply_keyboard_panel_theme, keyboard_ui);
+apply_kb_theme_fn!(apply_folio_kb_theme, folio_ui);
+apply_kb_theme_fn!(apply_halcyon_kb_theme, halcyon_ui);
+
+
+/// Wires the shared `ShellState` global (status bar, quick settings drawer,
+/// notifications) of a generated UI module to the Rust backend. A macro is
+/// used because every generated module has its own, distinct set of types.
+macro_rules! shell_glue {
+    ($name:ident, $ui:ident) => {
+        pub(crate) fn $name(
+            window: &$ui::Main,
+            backdrop: Option<slint::Image>,
+            home_size: Rc<dyn Fn() -> (f32, f32)>,
+            kb_panel: Rc<KeyboardPanel>,
+        ) -> Box<dyn std::any::Any> {
+            use $ui::{AudioDeviceItem, NotifItem, QsTile, ShellState};
+
+            let backend = Rc::new(shellbackend::Backend::start());
+            let icons = Rc::new(RefCell::new(shellbackend::IconCache::default()));
+            let tiles: Rc<VecModel<QsTile>> = Rc::new(VecModel::default());
+            let notifs: Rc<VecModel<NotifItem>> = Rc::new(VecModel::default());
+            let out_devs: Rc<VecModel<AudioDeviceItem>> = Rc::new(VecModel::default());
+            let in_devs: Rc<VecModel<AudioDeviceItem>> = Rc::new(VecModel::default());
+            let entries: Rc<RefCell<HashMap<i32, String>>> = Rc::new(RefCell::new(HashMap::new()));
+            let tile_signature: Rc<RefCell<Vec<(String, String, bool, String)>>> =
+                Rc::new(RefCell::new(Vec::new()));
+            let out_dev_sig: Rc<RefCell<Vec<shellbackend::AudioDevice>>> =
+                Rc::new(RefCell::new(Vec::new()));
+            let in_dev_sig: Rc<RefCell<Vec<shellbackend::AudioDevice>>> =
+                Rc::new(RefCell::new(Vec::new()));
+            let popup_timer = Rc::new(slint::Timer::default());
+
+            let state = window.global::<ShellState>();
+            apply_shell_theme(window, &plasma_mobile::theme::active_theme().to_palette());
+            state.set_status_bar_height(plasma_mobile::appconfig::statusbar_height());
+            state.set_user_name(shellbackend::current_user_name().into());
+            state.set_tiles(ModelRc::from(tiles.clone()));
+            state.set_notifications(ModelRc::from(notifs.clone()));
+            state.set_output_devices(ModelRc::from(out_devs.clone()));
+            state.set_input_devices(ModelRc::from(in_devs.clone()));
+            if let Some(image) = backdrop {
+                state.set_backdrop(image);
+            }
+            load_shell_icons(&mut icons.borrow_mut(), &state);
+            if let Ok(mode) = env::var("PLASMA_MOBILE_DEBUG_NOTIF") {
+                let icon = icons.borrow_mut().load_px(&["preferences-desktop-notification", "notifications"], true, 16);
+                let sample = NotifItem {
+                    id: 1,
+                    app: "Messages".into(),
+                    summary: "New message from Alex".into(),
+                    body: "Hey, are we still on for coffee at 5pm?".into(),
+                    time: "now".into(),
+                    icon,
+                };
+                if mode == "list" || mode == "both" {
+                    notifs.push(sample.clone());
+                }
+                if mode == "popup" || mode == "both" {
+                    state.set_popup(sample);
+                    state.set_popup_visible(true);
+                }
+            }
+            // The real scale factor is only known once the window exists; re-render the
+            // static icons at the matching size when it (first) becomes known or changes.
+            {
+                let weak = window.as_weak();
+                let icons = icons.clone();
+                let tile_signature = tile_signature.clone();
+                let last_scale = Rc::new(std::cell::Cell::new(0.0f32));
+                let timer = Rc::new(slint::Timer::default());
+                let keep = timer.clone();
+                timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
+                    let _keep = &keep;
+                    let Some(ui) = weak.upgrade() else { return };
+                    let scale = ui.window().scale_factor();
+                    if (scale - last_scale.get()).abs() > 0.01 {
+                        last_scale.set(scale);
+                        plasma_mobile::appconfig::set_display_scale(scale);
+                        tile_signature.borrow_mut().clear();
+                        load_shell_icons(&mut icons.borrow_mut(), &ui.global::<ShellState>());
+                    }
+                });
+            }
+            let (_, initial_height) = home_size();
+            state.set_screen_height(initial_height);
+            overlay_resize(window, 0, home_size.as_ref());
+            {
+                let weak = window.as_weak();
+                let home_size = home_size.clone();
+                state.on_overlay_mode_changed(move |mode| {
+                    if let Some(ui) = weak.upgrade() {
+                        overlay_resize(&ui, mode, home_size.as_ref());
+                    }
+                });
+            }
+
+            // --- callbacks from the UI ---------------------------------------
+            {
+                let backend = backend.clone();
+                kb_panel.on_visibility_changed(move |_| {
+                    backend.refresh(0);
+                });
+            }
+            {
+                let backend = backend.clone();
+                let weak = window.as_weak();
+                let kb_panel = kb_panel.clone();
+                state.on_tile_clicked(move |id| {
+                    let Some(ui) = weak.upgrade() else { return };
+                    let state = ui.global::<ShellState>();
+                    match id.as_str() {
+                        "power" => state.set_power_menu_visible(true),
+                        "audio" => state.set_volume_osd_visible(true),
+                        "keyboard" => {
+                            let now_shown = kb_panel.toggle();
+                            if now_shown {
+                                ui.invoke_close_drawer();
+                            }
+                            backend.refresh(0);
+                        }
+                        "dnd" => {
+                            let enabled = !backend.dnd();
+                            backend.set_dnd(enabled);
+                            state.set_dnd(enabled);
+                            if enabled {
+                                state.set_popup_visible(false);
+                            }
+                        }
+                        other => backend.activate(other),
+                    }
+                });
+            }
+            {
+                let backend = backend.clone();
+                state.on_tile_held(move |id| backend.open_settings_for(id.as_str()));
+            }
+            {
+                let backend = backend.clone();
+                state.on_brightness_moved(move |value| backend.set_brightness(value));
+            }
+            {
+                let backend = backend.clone();
+                state.on_volume_moved(move |value| backend.set_volume(value));
+            }
+            {
+                let backend = backend.clone();
+                state.on_volume_mute_toggled(move || backend.toggle_mute());
+            }
+            {
+                let backend = backend.clone();
+                state.on_mic_volume_moved(move |value| backend.set_mic_volume(value));
+            }
+            {
+                let backend = backend.clone();
+                state.on_mic_mute_toggled(move || backend.toggle_mic_mute());
+            }
+            {
+                let backend = backend.clone();
+                state.on_select_audio_device(move |id| {
+                    if id >= 0 {
+                        backend.set_default_audio_device(id as u32);
+                    }
+                });
+            }
+            {
+                let backend = backend.clone();
+                state.on_open_audio_settings(move || backend.open_settings_for("audio"));
+            }
+            {
+                let backend = backend.clone();
+                let weak = window.as_weak();
+                state.on_power_action(move |action| {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<ShellState>().set_power_menu_visible(false);
+                    }
+                    match action.as_str() {
+                        "poweroff" => backend.power("poweroff"),
+                        "reboot" => backend.power("reboot"),
+                        "suspend" => backend.power("suspend"),
+                        _ => {}
+                    }
+                });
+            }
+            {
+                let notifs = notifs.clone();
+                state.on_notification_dismissed(move |id| {
+                    if let Some(index) = (0..notifs.row_count()).find(|i| notifs.row_data(*i).map(|n| n.id == id).unwrap_or(false)) {
+                        notifs.remove(index);
+                    }
+                });
+            }
+            {
+                let notifs = notifs.clone();
+                let entries = entries.clone();
+                state.on_notification_activated(move |id| {
+                    if let Some(entry) = entries.borrow().get(&id) {
+                        if !entry.is_empty() {
+                            launch_desktop_entry(&format!("{entry}.desktop"));
+                        }
+                    }
+                    if let Some(index) = (0..notifs.row_count()).find(|i| notifs.row_data(*i).map(|n| n.id == id).unwrap_or(false)) {
+                        notifs.remove(index);
+                    }
+                });
+            }
+            {
+                let notifs = notifs.clone();
+                state.on_clear_all(move || notifs.set_vec(Vec::new()));
+            }
+            {
+                let weak = window.as_weak();
+                state.on_popup_dismissed(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<ShellState>().set_popup_visible(false);
+                    }
+                });
+            }
+
+            // --- periodic UI-thread update (never blocks) -------------------
+            let timer = slint::Timer::default();
+            {
+                let weak = window.as_weak();
+                let backend = backend.clone();
+                let icons = icons.clone();
+                let tiles = tiles.clone();
+                let notifs = notifs.clone();
+                let out_devs = out_devs.clone();
+                let in_devs = in_devs.clone();
+                let entries = entries.clone();
+                let popup_timer = popup_timer.clone();
+                let tile_signature = tile_signature.clone();
+                let out_dev_sig = out_dev_sig.clone();
+                let in_dev_sig = in_dev_sig.clone();
+                let home_size = home_size.clone();
+                timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
+                    let Some(ui) = weak.upgrade() else { return };
+                    let state = ui.global::<ShellState>();
+
+                    // keep the overlay as wide/tall as the screen once it is known
+                    let (_, screen_h) = home_size();
+                    if (state.get_screen_height() - screen_h).abs() > 0.5 {
+                        state.set_screen_height(screen_h);
+                    }
+                    overlay_resize(&ui, state.get_overlay_mode(), home_size.as_ref());
+
+                    let (time, date) = shellbackend::clock();
+                    state.set_clock(time.clone().into());
+                    state.set_date(date.into());
+
+                    let mut latest = None;
+                    while let Ok(snapshot) = backend.snapshots.try_recv() {
+                        latest = Some(snapshot);
+                    }
+                    if let Some(snap) = latest {
+                        let pal = plasma_mobile::theme::active_theme().to_palette();
+                        apply_shell_theme(&ui, &pal);
+                        let dark = !pal.is_light;
+                        state.set_dark(dark);
+                        state.set_dnd(backend.dnd());
+                        state.set_autohide(snap.autohide);
+                        let mut ic = icons.borrow_mut();
+
+                        let signature: Vec<(String, String, bool, String)> = snap
+                            .tiles
+                            .iter()
+                            .map(|t| (t.id.to_owned(), t.status.clone(), t.on, format!("{dark}{}", t.icons.first().copied().unwrap_or(""))))
+                            .collect();
+                        if *tile_signature.borrow() != signature {
+                            *tile_signature.borrow_mut() = signature;
+                            tiles.set_vec(
+                                snap.tiles
+                                    .iter()
+                                    .map(|t| QsTile {
+                                        id: t.id.into(),
+                                        title: t.title.into(),
+                                        status: t.status.clone().into(),
+                                        icon: ic.load_px(&t.icons, dark || t.on, 16),
+                                        pinned_icon: ic.load_px(&t.icons, dark || t.on, 22),
+                                        on: t.on,
+                                        closes: t.closes,
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                        }
+
+                        if let Some(value) = snap.brightness {
+                            state.set_brightness_available(true);
+                            if !state.get_brightness_dragging() {
+                                state.set_brightness(value);
+                            }
+                        } else {
+                            state.set_brightness_available(false);
+                        }
+
+                        let sb_px = (plasma_mobile::appconfig::statusbar_height() * 0.57)
+                            .round()
+                            .max(16.0) as u32;
+                        state.set_show_signal(snap.has_modem);
+                        if snap.has_modem {
+                            state.set_ind_signal(ic.load_px(&[shellbackend::mobile_icon_name(snap.modem_signal), "network-mobile"], dark, sb_px));
+                        }
+                        state.set_show_bluetooth(snap.bt_on);
+                        if snap.bt_on {
+                            state.set_ind_bluetooth(ic.load_px(&["bluetooth-active", "network-bluetooth-activated", "network-bluetooth"], dark, sb_px));
+                        }
+                        state.set_show_wifi(snap.wifi_on);
+                        if snap.wifi_on {
+                            let name = shellbackend::wifi_icon_name(snap.wifi_connected, snap.wifi_signal);
+                            state.set_ind_wifi(ic.load_px(&[name, "network-wireless"], dark, sb_px));
+                        }
+                        match snap.volume {
+                            Some((level, muted)) => {
+                                state.set_show_volume(true);
+                                state.set_volume_muted(muted);
+                                if !state.get_volume_dragging() {
+                                    state.set_volume((level as f32 / 100.0).clamp(0.0, 1.0));
+                                }
+                                let name = if muted || level == 0 {
+                                    "audio-volume-muted"
+                                } else if level < 34 {
+                                    "audio-volume-low"
+                                } else if level < 67 {
+                                    "audio-volume-medium"
+                                } else {
+                                    "audio-volume-high"
+                                };
+                                state.set_ind_volume(ic.load_px(&[name, "audio-volume-high"], dark, sb_px));
+                                state.set_icon_volume_osd(ic.load_px(&[name, "audio-volume-high"], dark, 22));
+                            }
+                            None => {
+                                state.set_show_volume(false);
+                                let fallback = if state.get_volume_muted() { "audio-volume-muted" } else { "audio-volume-high" };
+                                state.set_ind_volume(ic.load_px(&[fallback, "audio-volume-high"], dark, sb_px));
+                                state.set_icon_volume_osd(ic.load_px(&[fallback, "audio-volume-high"], dark, 22));
+                            }
+                        }
+                        match snap.mic_volume {
+                            Some((level, muted)) => {
+                                state.set_mic_muted(muted);
+                                if !state.get_mic_dragging() {
+                                    state.set_mic_volume((level as f32 / 100.0).clamp(0.0, 1.0));
+                                }
+                                let name = if muted || level == 0 {
+                                    "microphone-sensitivity-muted"
+                                } else if level < 34 {
+                                    "microphone-sensitivity-low"
+                                } else if level < 67 {
+                                    "microphone-sensitivity-medium"
+                                } else {
+                                    "microphone-sensitivity-high"
+                                };
+                                state.set_icon_mic_osd(ic.load_px(&[name, "audio-input-microphone"], dark, 22));
+                            }
+                            None => {
+                                let fallback = if state.get_mic_muted() { "microphone-sensitivity-muted" } else { "microphone-sensitivity-high" };
+                                state.set_icon_mic_osd(ic.load_px(&[fallback, "audio-input-microphone"], dark, 22));
+                            }
+                        }
+                        if !snap.output_devices.is_empty() && *out_dev_sig.borrow() != snap.output_devices {
+                            *out_dev_sig.borrow_mut() = snap.output_devices.clone();
+                            if let Some(def) = snap.output_devices.iter().find(|d| d.default).or_else(|| snap.output_devices.first()) {
+                                state.set_active_output_name(def.name.clone().into());
+                            }
+                            out_devs.set_vec(
+                                snap.output_devices
+                                    .iter()
+                                    .map(|d| AudioDeviceItem {
+                                        id: d.id as i32,
+                                        name: d.name.clone().into(),
+                                        is_default: d.default,
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                        }
+                        if !snap.input_devices.is_empty() && *in_dev_sig.borrow() != snap.input_devices {
+                            *in_dev_sig.borrow_mut() = snap.input_devices.clone();
+                            if let Some(def) = snap.input_devices.iter().find(|d| d.default).or_else(|| snap.input_devices.first()) {
+                                state.set_active_input_name(def.name.clone().into());
+                            }
+                            in_devs.set_vec(
+                                snap.input_devices
+                                    .iter()
+                                    .map(|d| AudioDeviceItem {
+                                        id: d.id as i32,
+                                        name: d.name.clone().into(),
+                                        is_default: d.default,
+                                    })
+                                    .collect::<Vec<_>>(),
+                            );
+                        }
+                        match snap.battery {
+                            Some((percent, charging)) => {
+                                state.set_battery_text(format!("{percent}%").into());
+                                state.set_ind_battery(ic.load_px(&[shellbackend::battery_icon_name(Some((percent, charging))), "battery"], dark, sb_px));
+                            }
+                            None => state.set_battery_text("".into()),
+                        }
+                    }
+
+                    while let Ok(event) = backend.events.try_recv() {
+                        match event {
+                            shellbackend::NotifEvent::Show { id, app, icon, desktop_entry, summary, body, transient } => {
+                                let dark = state.get_dark();
+                                let image = icons.borrow_mut().load_px(&[icon.as_str(), desktop_entry.as_str(), "preferences-desktop-notification"], dark, 16);
+                                let item = NotifItem {
+                                    id: id as i32,
+                                    app: if app.is_empty() { desktop_entry.clone().into() } else { app.into() },
+                                    summary: summary.into(),
+                                    body: body.into(),
+                                    time: time.clone().into(),
+                                    icon: image,
+                                };
+                                if !transient {
+                                    let existing = (0..notifs.row_count()).find(|i| notifs.row_data(*i).map(|n| n.id == id as i32).unwrap_or(false));
+                                    match existing {
+                                        Some(index) => notifs.set_row_data(index, item.clone()),
+                                        None => notifs.insert(0, item.clone()),
+                                    }
+                                }
+                                entries.borrow_mut().insert(id as i32, desktop_entry);
+                                if !backend.dnd() {
+                                    state.set_popup(item);
+                                    state.set_popup_visible(true);
+                                    let weak = weak.clone();
+                                    popup_timer.start(slint::TimerMode::SingleShot, Duration::from_secs(6), move || {
+                                        if let Some(ui) = weak.upgrade() {
+                                            ui.global::<ShellState>().set_popup_visible(false);
+                                        }
+                                    });
+                                }
+                            }
+                            shellbackend::NotifEvent::Close(id) => {
+                                if let Some(index) = (0..notifs.row_count()).find(|i| notifs.row_data(*i).map(|n| n.id == id as i32).unwrap_or(false)) {
+                                    notifs.remove(index);
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            Box::new((timer, backend, popup_timer, icons, tiles, notifs, out_devs, in_devs, entries, tile_signature, out_dev_sig, in_dev_sig))
+        }
+    };
+}
+
+shell_glue!(attach_overlay_shell, overlay_ui);
+
+/// Sizes the overlay window: a thin strip normally, a little taller for the heads-up
+/// notification and the whole screen while the drawer or power menu is shown, so that
+/// it never covers an application it has no business covering.
+fn overlay_resize(window: &overlay_ui::Main, mode: i32, home_size: &dyn Fn() -> (f32, f32)) {
+    let (width, height) = home_size();
+    let width = if width > 1.0 { width } else { 360.0 };
+    let wanted = match mode {
+        2 => height.max(200.0),
+        1 => 156.0 + (plasma_mobile::appconfig::statusbar_height() - 28.0).max(0.0),
+        _ => plasma_mobile::appconfig::statusbar_height() + 6.0,
+    };
+    let current = window.window().size().to_logical(window.window().scale_factor());
+    if (current.width - width).abs() > 0.5 || (current.height - wanted).abs() > 0.5 {
+        window.window().set_size(slint::LogicalSize::new(width, wanted));
+        // The compositor resizes asynchronously and the new buffer is otherwise only
+        // painted on the next input event: ask for a few repaints.
+        window.window().request_redraw();
+        for delay in [40u64, 120, 300] {
+            let weak = window.as_weak();
+            slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.window().request_redraw();
+                }
+            });
+        }
+    }
+}
+
+/// Managed on-screen keyboard window ("Plasma Mobile Keyboard") pinned flush to the
+/// bottom edge by the KWin policy script, used for external apps via NavBar and Quick Settings.
+pub(crate) struct KeyboardPanel {
+    pub(crate) window: keyboard_ui::Main,
+    shown: Arc<AtomicBool>,
+    window_visible: Rc<std::cell::Cell<bool>>,
+    anim_gen: Rc<std::cell::Cell<u64>>,
+    last_default_lang: Arc<AtomicI32>,
+    haptics_enabled: Arc<AtomicBool>,
+    sound_enabled: Arc<AtomicBool>,
+    home_size: Rc<dyn Fn() -> (f32, f32)>,
+    listeners: RefCell<Vec<Box<dyn Fn(bool)>>>,
+}
+
+impl KeyboardPanel {
+    fn sync_settings_on(
+        window: &keyboard_ui::Main,
+        last_default_lang: &AtomicI32,
+        haptics_enabled: &AtomicBool,
+        sound_enabled: &AtomicBool,
+    ) -> plasma_mobile::appconfig::KeyboardConfig {
+        let cfg = plasma_mobile::appconfig::keyboard_config();
+        apply_keyboard_panel_theme(window, &plasma_mobile::theme::active_theme().to_palette());
+        window.set_enabled_languages(ModelRc::new(VecModel::from(cfg.enabled_languages.clone())));
+        window.set_show_number_hints(cfg.show_number_hints);
+        window.set_magnifier_enabled(cfg.key_magnifier);
+        window.set_auto_capitalize(cfg.auto_capitalize);
+        window.set_kb_height_preset(cfg.height_preset);
+        haptics_enabled.store(cfg.haptics_enabled, Ordering::Relaxed);
+        sound_enabled.store(cfg.sound_enabled, Ordering::Relaxed);
+        let prev = last_default_lang.swap(cfg.default_language, Ordering::AcqRel);
+        let default_changed = prev != cfg.default_language;
+        if default_changed || !cfg.enabled_languages.contains(&window.get_language()) {
+            window.set_language(cfg.default_language);
+        }
+        cfg
+    }
+
+    pub(crate) fn new(home_size: Rc<dyn Fn() -> (f32, f32)>) -> Rc<KeyboardPanel> {
+        let window = keyboard_ui::Main::new().expect("virtual keyboard panel window");
+        window.set_show_gesture_pill(true);
+        window.set_panel_open(false);
+        let last_default_lang = Arc::new(AtomicI32::new(i32::MIN));
+        let haptics_enabled = Arc::new(AtomicBool::new(true));
+        let sound_enabled = Arc::new(AtomicBool::new(false));
+        Self::sync_settings_on(&window, &last_default_lang, &haptics_enabled, &sound_enabled);
+        let injector = Rc::new(RefCell::new(plasma_mobile::uinput_kb::KeyInjector::new(
+            env::var_os("RUSTMA_HEADLESS").is_none(),
+        )));
+        {
+            let haptics_enabled = haptics_enabled.clone();
+            let sound_enabled = sound_enabled.clone();
+            window.on_key_pressed(move |key| {
+                plasma_mobile::appconfig::trigger_key_feedback(
+                    haptics_enabled.load(Ordering::Relaxed),
+                    sound_enabled.load(Ordering::Relaxed),
+                );
+                injector.borrow_mut().send_key(key.as_str());
+            });
+        }
+        window.on_open_settings(|| {
+            shellbackend::open_settings("kcm_plasmakeyboard");
+        });
+        let shown = Arc::new(AtomicBool::new(false));
+        // Event-driven config & theme watch via Linux inotify (replaces 2s polling timer).
+        {
+            let weak = window.as_weak();
+            let shown_flag = shown.clone();
+            let last_default_lang = last_default_lang.clone();
+            let haptics_enabled = haptics_enabled.clone();
+            let sound_enabled = sound_enabled.clone();
+            watch_config_and_themes(move || {
+                let weak = weak.clone();
+                let shown_flag = shown_flag.clone();
+                let last_default_lang = last_default_lang.clone();
+                let haptics_enabled = haptics_enabled.clone();
+                let sound_enabled = sound_enabled.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        let cfg = Self::sync_settings_on(
+                            &ui,
+                            &last_default_lang,
+                            &haptics_enabled,
+                            &sound_enabled,
+                        );
+                        if shown_flag.load(Ordering::Acquire) {
+                            let wanted_h = cfg.window_height_px();
+                            let current = ui.window().size().to_logical(ui.window().scale_factor());
+                            let width = if current.width > 1.0 { current.width } else { 360.0 };
+                            if (current.height - wanted_h).abs() > 0.5 {
+                                ui.window().set_size(slint::LogicalSize::new(width, wanted_h));
+                            }
+                        }
+                    }
+                });
+            });
+        }
+        let panel = Rc::new(KeyboardPanel {
+            window,
+            shown,
+            window_visible: Rc::new(std::cell::Cell::new(false)),
+            anim_gen: Rc::new(std::cell::Cell::new(0)),
+            last_default_lang,
+            haptics_enabled,
+            sound_enabled,
+            home_size,
+            listeners: RefCell::new(Vec::new()),
+        });
+        {
+            let weak_panel = Rc::downgrade(&panel);
+            panel.window.on_hide_requested(move || {
+                if let Some(panel) = weak_panel.upgrade() {
+                    panel.hide();
+                }
+            });
+        }
+        panel
+    }
+
+    pub(crate) fn on_visibility_changed(&self, f: impl Fn(bool) + 'static) {
+        self.listeners.borrow_mut().push(Box::new(f));
+    }
+
+    fn notify(&self, visible: bool) {
+        shellbackend::set_keyboard_panel_visible(visible);
+        for cb in self.listeners.borrow().iter() {
+            cb(visible);
+        }
+    }
+
+    pub(crate) fn show(&self) {
+        let gen = self.anim_gen.get().wrapping_add(1);
+        self.anim_gen.set(gen);
+        self.shown.store(true, Ordering::Release);
+
+        let cfg = Self::sync_settings_on(
+            &self.window,
+            &self.last_default_lang,
+            &self.haptics_enabled,
+            &self.sound_enabled,
+        );
+        let (width, _) = (self.home_size)();
+        let width = if width > 1.0 { width } else { 360.0 };
+        let wanted_h = cfg.window_height_px();
+        let current = self.window.window().size().to_logical(self.window.window().scale_factor());
+        if (current.width - width).abs() > 0.5 || (current.height - wanted_h).abs() > 0.5 {
+            self.window.window().set_size(slint::LogicalSize::new(width, wanted_h));
+        }
+
+        if !self.window_visible.get() {
+            // Start off the bottom edge, let KWin map & pin the window at the bottom
+            // for 75ms before beginning the 240ms slide-up so opening is the exact
+            // smooth mirror of closing.
+            self.window.set_panel_open(false);
+            let _ = self.window.show();
+            self.window_visible.set(true);
+            self.window.window().request_redraw();
+            for delay in [25u64, 55] {
+                let weak = self.window.as_weak();
+                let anim_gen = self.anim_gen.clone();
+                slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                    if anim_gen.get() == gen {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    }
+                });
+            }
+            let weak = self.window.as_weak();
+            let shown = self.shown.clone();
+            let anim_gen = self.anim_gen.clone();
+            slint::Timer::single_shot(Duration::from_millis(75), move || {
+                if anim_gen.get() == gen && shown.load(Ordering::Acquire) {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_panel_open(true);
+                        ui.window().request_redraw();
+                    }
+                }
+            });
+            for delay in [110u64, 200, 330] {
+                let weak = self.window.as_weak();
+                slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.window().request_redraw();
+                    }
+                });
+            }
+        } else {
+            // Already visible (e.g. reversing mid-hide): smoothly glide back up.
+            self.window.set_panel_open(true);
+            self.window.window().request_redraw();
+            for delay in [40u64, 120, 260] {
+                let weak = self.window.as_weak();
+                slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.window().request_redraw();
+                    }
+                });
+            }
+        }
+        self.notify(true);
+    }
+
+    pub(crate) fn hide(&self) {
+        let gen = self.anim_gen.get().wrapping_add(1);
+        self.anim_gen.set(gen);
+        self.shown.store(false, Ordering::Release);
+        self.window.set_lang_picker_visible(false);
+        self.window.set_panel_open(false);
+        self.window.window().request_redraw();
+        if self.window_visible.get() {
+            for delay in [40u64, 120, 210] {
+                let weak = self.window.as_weak();
+                slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.window().request_redraw();
+                    }
+                });
+            }
+            let weak = self.window.as_weak();
+            let shown = self.shown.clone();
+            let window_visible = self.window_visible.clone();
+            let anim_gen = self.anim_gen.clone();
+            slint::Timer::single_shot(Duration::from_millis(250), move || {
+                if anim_gen.get() == gen && !shown.load(Ordering::Acquire) {
+                    if let Some(ui) = weak.upgrade() {
+                        let _ = ui.hide();
+                    }
+                    window_visible.set(false);
+                }
+            });
+        }
+        recents::set_virtual_keyboard_active(false);
+        self.notify(false);
+    }
+
+    pub(crate) fn toggle(&self) -> bool {
+        if self.shown.load(Ordering::Acquire) {
+            self.hide();
+            false
+        } else {
+            self.show();
+            true
+        }
+    }
+}
+
+/// Bottom gesture bar: only shown while an application is in front (so the homescreen
+/// keeps its own bottom gestures) and never in docked mode, where apps are normal windows.
+pub(crate) struct NavBar {
+    pub(crate) window: navbar_ui::Main,
+    shown: std::cell::Cell<bool>,
+}
+
+impl NavBar {
+    pub(crate) fn new(home_size: Rc<dyn Fn() -> (f32, f32)>, kb_panel: Rc<KeyboardPanel>) -> Rc<NavBar> {
+        let window = navbar_ui::Main::new().expect("navigation bar window");
+        window.on_go_home(recents::go_home);
+        window.on_toggle_keyboard(move || {
+            kb_panel.toggle();
+        });
+        let _ = home_size;
+        Rc::new(NavBar { window, shown: std::cell::Cell::new(false) })
+    }
+
+    pub(crate) fn update(&self, home_size: &dyn Fn() -> (f32, f32), app_visible: bool) {
+        let want = recents::manage_windows()
+            && app_visible
+            && !shellbackend::flag("convergenceModeEnabled", false);
+        let (width, _) = home_size();
+        if want && !self.shown.get() {
+            let _ = self.window.show();
+            self.shown.set(true);
+        } else if !want && self.shown.get() {
+            let _ = self.window.hide();
+            self.shown.set(false);
+        }
+        if want {
+            let current = self.window.window().size().to_logical(self.window.window().scale_factor());
+            if (current.width - width).abs() > 0.5 || (current.height - 24.0).abs() > 0.5 {
+                self.window.window().set_size(slint::LogicalSize::new(width, 24.0));
+            }
+        }
+    }
+}
+
+pub(crate) fn make_home_size<T: ComponentHandle + 'static>(weak: slint::Weak<T>) -> Rc<dyn Fn() -> (f32, f32)> {
+    Rc::new(move || {
+        weak.upgrade()
+            .map(|w| {
+                let size = w.window().size().to_logical(w.window().scale_factor());
+                if size.width > 1.0 && size.height > 1.0 {
+                    (size.width, size.height)
+                } else {
+                    (
+                        env::var("PLASMA_MOBILE_WIDTH").ok().and_then(|v| v.parse().ok()).unwrap_or(360.0),
+                        env::var("PLASMA_MOBILE_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(720.0),
+                    )
+                }
+            })
+            .unwrap_or((360.0, 720.0))
+    })
+}
+
+/// Development aid: PLASMA_MOBILE_DEBUG_DRAWER=full|pinned opens the drawer at start-up,
+/// PLASMA_MOBILE_DEBUG_POWER=1 opens the power menu, PLASMA_MOBILE_DEBUG_VOLUME=1 opens Volume OSD.
+pub(crate) fn debug_open_drawer(weak: slint::Weak<overlay_ui::Main>) {
+    if env::var("PLASMA_MOBILE_DEBUG_POWER").is_ok() {
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<overlay_ui::ShellState>().set_power_menu_visible(true);
+            }
+        });
+    }
+    if env::var("PLASMA_MOBILE_DEBUG_VOLUME").is_ok() {
+        let weak = weak.clone();
+        slint::Timer::single_shot(Duration::from_millis(900), move || {
+            if let Some(ui) = weak.upgrade() {
+                let state = ui.global::<overlay_ui::ShellState>();
+                if state.get_output_devices().row_count() == 0 {
+                    state.set_output_devices(ModelRc::new(VecModel::from(vec![
+                        overlay_ui::AudioDeviceItem {
+                            id: 47,
+                            name: "Built-in Audio Analog Stereo".into(),
+                            is_default: true,
+                        },
+                        overlay_ui::AudioDeviceItem {
+                            id: 58,
+                            name: "HDMI / DisplayPort".into(),
+                            is_default: false,
+                        },
+                    ])));
+                    state.set_active_output_name("Built-in Audio Analog Stereo".into());
+                }
+                if state.get_input_devices().row_count() == 0 {
+                    state.set_input_devices(ModelRc::new(VecModel::from(vec![
+                        overlay_ui::AudioDeviceItem {
+                            id: 48,
+                            name: "Built-in Audio Microphone".into(),
+                            is_default: true,
+                        },
+                        overlay_ui::AudioDeviceItem {
+                            id: 59,
+                            name: "USB Headset Microphone".into(),
+                            is_default: false,
+                        },
+                    ])));
+                    state.set_active_input_name("Built-in Audio Microphone".into());
+                }
+                state.set_volume_osd_visible(true);
+            }
+        });
+    }
+    let full = match env::var("PLASMA_MOBILE_DEBUG_DRAWER").as_deref() {
+        Ok("full") => true,
+        Ok("pinned") => false,
+        _ => return,
+    };
+    slint::Timer::single_shot(Duration::from_millis(900), move || {
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_open_drawer(full);
+        }
+    });
+}
+
+pub(crate) fn load_wallpaper_pair() -> (slint::Image, slint::Image) {
+    if let Some(wallpaper) = wallpaper_path() {
+        if let Ok(sharp) = slint::Image::load_from_path(&wallpaper) {
+            let blurred = blurred_wallpaper(&wallpaper)
+                .and_then(|p| slint::Image::load_from_path(&p).ok())
+                .unwrap_or_else(|| sharp.clone());
+            return (sharp, blurred);
+        }
+    }
+    let is_light = plasma_mobile::theme::active_theme().is_light;
+    (
+        plasma_mobile::standalone::procedural_wallpaper_image(is_light),
+        plasma_mobile::standalone::procedural_blurred_wallpaper_image(is_light),
+    )
+}
+
+pub(crate) fn backdrop_image() -> Option<slint::Image> {
+    if let Some(wallpaper) = wallpaper_path() {
+        if let Some(blurred) = blurred_wallpaper(&wallpaper) {
+            if let Ok(img) = slint::Image::load_from_path(&blurred) {
+                return Some(img);
+            }
+        }
+    }
+    let is_light = plasma_mobile::theme::active_theme().is_light;
+    Some(plasma_mobile::standalone::procedural_blurred_wallpaper_image(is_light))
+}
+
+#[derive(Clone)]
+pub(crate) struct ForegroundApp {
+    pub(crate) window_id: String,
+    pub(crate) storage_id: String,
+    #[allow(dead_code)]
+    pub(crate) app_name: String,
+    pub(crate) icon: slint::Image,
+    pub(crate) thumbnail: Option<slint::Image>,
+}
+
+pub(crate) fn thumb_image_for(window_id: &str) -> Option<slint::Image> {
+    if window_id.is_empty() {
+        return None;
+    }
+    recents::thumbnail(window_id).map(|(width, height, rgba)| {
+        let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
+        let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
+        slint::Image::from_rgba8(
+            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height),
+        )
+    })
+}
+
+
+/// Static icons of the shade, power menu, volume OSD and notification list,
+/// each rasterised at its exact logical display size (1:1 pixel match).
+pub(crate) fn load_shell_icons(ic: &mut shellbackend::IconCache, state: &overlay_ui::ShellState<'_>) {
+    state.set_icon_brightness_low(ic.load_px(&["low-brightness", "display-brightness-low", "brightness-low"], true, 22));
+    state.set_icon_brightness_high(ic.load_px(&["high-brightness", "display-brightness-high", "brightness-high"], true, 22));
+    state.set_icon_close(ic.load_px(&["window-close", "dialog-close", "edit-delete"], true, 16));
+    state.set_icon_clear(ic.load_px(&["edit-clear-history", "edit-clear-all", "edit-clear"], true, 16));
+    state.set_icon_dnd(ic.load_px(&["notifications-disabled", "notifications"], true, 16));
+    state.set_icon_sleep(ic.load_px(&["system-suspend", "system-sleep"], true, 32));
+    state.set_icon_reboot(ic.load_px(&["system-reboot", "system-restart"], true, 32));
+    state.set_icon_poweroff(ic.load_px(&["system-shutdown"], true, 32));
+    state.set_icon_cancel(ic.load_px(&["dialog-cancel", "window-close"], true, 32));
+    state.set_icon_user(ic.load_px(&["user-identity", "avatar-default"], true, 44));
+    state.set_icon_settings(ic.load_px(&["configure", "settings-configure", "preferences-system"], true, 16));
+    state.set_icon_mic_osd(ic.load_px(&["microphone-sensitivity-high", "audio-input-microphone"], true, 22));
+}
+
+/// Area-averaging downscale so the longest edge is at most `cap` (no-op if already smaller).
+pub(crate) fn shrink_rgba(width: u32, height: u32, rgba: Vec<u8>, cap: u32) -> (u32, u32, Vec<u8>) {
+    let longest = width.max(height);
+    if cap == 0 || longest <= cap || width == 0 || height == 0 {
+        return (width, height, rgba);
+    }
+    let ratio = cap as f64 / longest as f64;
+    let (nw, nh) = (((width as f64 * ratio).round() as u32).max(1), ((height as f64 * ratio).round() as u32).max(1));
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for y in 0..nh {
+        let (y0, y1) = ((y as u64 * height as u64 / nh as u64) as u32, (((y + 1) as u64 * height as u64 + nh as u64 - 1) / nh as u64).min(height as u64) as u32);
+        for x in 0..nw {
+            let (x0, x1) = ((x as u64 * width as u64 / nw as u64) as u32, (((x + 1) as u64 * width as u64 + nw as u64 - 1) / nw as u64).min(width as u64) as u32);
+            let mut acc = [0u32; 4];
+            let mut n = 0u32;
+            for sy in y0..y1.max(y0 + 1).min(height) {
+                for sx in x0..x1.max(x0 + 1).min(width) {
+                    let i = ((sy * width + sx) * 4) as usize;
+                    for c in 0..4 {
+                        acc[c] += rgba[i + c] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            let o = ((y * nw + x) * 4) as usize;
+            for c in 0..4 {
+                out[o + c] = (acc[c] / n.max(1)) as u8;
+            }
+        }
+    }
+    (nw, nh, out)
+}
+
+
+/// Metadata extracted from a `.desktop` file's `[Desktop Entry]` group.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DesktopMeta {
+    pub(crate) categories: Vec<&'static str>,
+    pub(crate) generic_name: String,
+    pub(crate) comment: String,
+    pub(crate) keywords: String,
+}
+
+/// Parses `[Desktop Entry]` metadata and maps FreeDesktop `Categories=` to the
+/// KDE `plasma-applications.menu` groups shown in Folio's Categories tab.
+/// An application may belong to multiple categories (e.g. Graphics + Office).
+pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
+    let mut meta = DesktopMeta::default();
+    let Some(path) = find_desktop_file(storage_id) else {
+        meta.categories.push("Lost & Found");
+        return meta;
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        meta.categories.push("Lost & Found");
+        return meta;
+    };
+
+    let mut in_desktop_entry = false;
+    let mut raw_categories: Vec<&str> = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            in_desktop_entry = &line[1..line.len() - 1] == "Desktop Entry";
+            continue;
+        }
+        if !in_desktop_entry {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        match key {
+            "Categories" if raw_categories.is_empty() => {
+                raw_categories = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|entry| !entry.is_empty())
+                    .collect();
+            }
+            "GenericName" if meta.generic_name.is_empty() => meta.generic_name = value.to_owned(),
+            "Comment" if meta.comment.is_empty() => meta.comment = value.to_owned(),
+            "Keywords" if meta.keywords.is_empty() => meta.keywords = value.to_owned(),
+            _ => {}
+        }
+    }
+
+    let has = |name: &str| raw_categories.iter().any(|entry| *entry == name);
+    let has_prefix = |prefix: &str| raw_categories.iter().any(|entry| entry.starts_with(prefix));
+
+    if has("Development") {
+        meta.categories.push("Development");
+    }
+    let is_science = has("Science")
+        || has("Math")
+        || has("Astronomy")
+        || has("Biology")
+        || has("Chemistry")
+        || has("Geology")
+        || has("MedicalSoftware")
+        || has("Physics");
+    if is_science && !has("Education") {
+        meta.categories.push("Science & Math");
+    }
+    if has("Education") {
+        meta.categories.push("Education");
+    }
+    if has("Game") {
+        meta.categories.push("Games");
+    }
+    if has("Graphics") {
+        meta.categories.push("Graphics");
+    }
+    if has("Network") {
+        meta.categories.push("Internet");
+    }
+    if has("AudioVideo") || has("Audio") || has("Video") {
+        meta.categories.push("Multimedia");
+    }
+    if has("Office") {
+        meta.categories.push("Office");
+    }
+    if has("Settings") || has("System") || has("TerminalEmulator") {
+        meta.categories.push("System");
+    }
+    if has("Utility")
+        || has("TextEditor")
+        || has("Accessibility")
+        || has_prefix("X-KDE-Utilities-")
+    {
+        meta.categories.push("Utilities");
+    }
+    if has("Documentation") {
+        meta.categories.push("Help");
+    }
+    if meta.categories.is_empty() {
+        meta.categories.push("Lost & Found");
+    }
+    meta
+}
+
+
+pub(crate) fn launch_desktop_entry(storage_id: &str) {
+    if let Some(desktop_file) = find_desktop_file(storage_id) {
+        if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
+            eprintln!("Could not launch {storage_id}: {error}");
+        }
+    } else {
+        eprintln!("Could not find desktop entry: {storage_id}");
+    }
+}
+
+
+fn xdg_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+        dirs.push(PathBuf::from(home));
+    } else if let Some(home) = env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".local/share"));
+    }
+    for dir in env::var("XDG_DATA_DIRS")
+        .unwrap_or_else(|_| "/usr/local/share:/usr/share".to_owned())
+        .split(':')
+        .filter(|dir| !dir.is_empty())
+    {
+        dirs.push(PathBuf::from(dir));
+    }
+    dirs
+}
+
+pub(crate) fn find_desktop_file(storage_id: &str) -> Option<PathBuf> {
+    xdg_data_dirs()
+        .into_iter()
+        .map(|dir| dir.join("applications").join(storage_id))
+        .find(|path| path.is_file())
+}
+
+/// Application icon rasterised at exact `px` (supersampled SVG / area-downscaled PNG).
+pub(crate) fn load_icon_px(icon: &str, px: u32) -> slint::Image {
+    // Always pick high-detail icon source (>= 48px design) and downscale cleanly to `px`.
+    let lookup_px = px.max(48);
+    resolve_icon(icon, lookup_px)
+        .or_else(|| resolve_icon("applications-system", lookup_px))
+        .and_then(|path| {
+            svgicon::png_for(&path, px)
+                .and_then(|png| slint::Image::load_from_path(&png).ok())
+                .or_else(|| slint::Image::load_from_path(&path).ok())
+        })
+        .unwrap_or_default()
+}
+
+/// Application icon rasterised at `apps_quality_assets` (plasmamobilerc, [Assets]).
+pub(crate) fn load_icon(icon: &str) -> slint::Image {
+    let px = plasma_mobile::appconfig::AssetArea::Apps.px();
+    load_icon_px(icon, px)
+}
+
+fn resolve_icon(icon: &str, px: u32) -> Option<PathBuf> {
+    let themes = icontheme::theme_chain(false);
+    icontheme::find(icon, icontheme::APP_CONTEXTS, px, &themes)
+}
+
+pub(crate) fn wallpaper_path() -> Option<PathBuf> {
+    if let Some(custom) = env::var_os("PLASMA_MOBILE_WALLPAPER") {
+        let path = PathBuf::from(custom);
+        if path.is_file() {
+            return Some(path);
+        }
+        // Explicit PLASMA_MOBILE_WALLPAPER pointing to a nonexistent file
+        // triggers the in-memory procedural Breeze gradient fallback.
+        return None;
+    }
+
+    let candidates = [
+        "/usr/share/rustma/wallpapers/default.png",
+        "/usr/share/rustma/wallpapers/default.jpg",
+        "/usr/share/wallpapers/Next/contents/images_dark/1440x2960.png",
+        "/usr/share/wallpapers/Next/contents/images/1440x2960.png",
+        "/usr/share/wallpapers/Next/contents/images_dark/5120x2880.png",
+        "/usr/share/wallpapers/Next/contents/images/5120x2880.png",
+    ];
+    candidates
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+}
+
+fn blurred_wallpaper(source: &Path) -> Option<PathBuf> {
+    let cache_dir = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+        .unwrap_or_else(|| PathBuf::from("/tmp/opencode"))
+        .join("plasma-mobile");
+    fs::create_dir_all(&cache_dir).ok()?;
+
+    let stem = source
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("wallpaper");
+    let output = cache_dir.join(format!("{stem}-blur-v2.png"));
+    if output.is_file() {
+        return Some(output);
+    }
+
+    let generated = Command::new("magick")
+        .arg(source)
+        .args(["-resize", "1080x", "-blur", "0x24"])
+        .arg(&output)
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false);
+
+    if generated && output.is_file() {
+        Some(output)
+    } else {
+        Some(source.to_path_buf())
+    }
+}

@@ -16,8 +16,12 @@ use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+
+fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 slint::include_modules!();
 
@@ -169,7 +173,7 @@ fn open_archive_async(ui: &Main, state: Arc<Mutex<AppState>>, path: PathBuf) {
             ui.set_busy(false);
             match result {
                 Ok(summary) => {
-                    let mut st = state.lock().unwrap();
+                    let mut st = lock_or_recover(&state);
                     st.archive = Some(summary);
                     st.current_vdir.clear();
                     st.filter.clear();
@@ -289,7 +293,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_close_archive(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             s.archive = None;
             s.current_vdir.clear();
             s.filter.clear();
@@ -316,7 +320,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_navigate_vdir(move |vpath| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             s.current_vdir = vpath.to_string();
             s.filter.clear();
             ui.set_filter_query(SharedString::default());
@@ -329,7 +333,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_navigate_up(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             if let Some((parent, _)) = s.current_vdir.rsplit_once('/') {
                 s.current_vdir = parent.to_string();
             } else {
@@ -344,7 +348,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_filter_changed(move |q| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             s.filter = q.to_string();
             sync_archive_view(&ui, &mut s);
         });
@@ -355,7 +359,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_entry_clicked(move |idx| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             let Some(entry) = s.visible_entries.get(idx as usize).cloned() else {
                 return;
             };
@@ -375,7 +379,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_entry_toggled(move |idx| {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             let Some(entry) = s.visible_entries.get(idx as usize).cloned() else {
                 return;
             };
@@ -391,7 +395,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_toggle_select_all(move || {
             let Some(ui) = weak.upgrade() else { return };
-            let mut s = st.lock().unwrap();
+            let mut s = lock_or_recover(&st);
             let all_now = !s.visible_entries.is_empty()
                 && s.visible_entries
                     .iter()
@@ -424,7 +428,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let st = state.clone();
         ui.on_open_extract_sheet(move |selected_only| {
             let Some(ui) = weak.upgrade() else { return };
-            let s = st.lock().unwrap();
+            let s = lock_or_recover(&st);
             let dest = s
                 .archive
                 .as_ref()
@@ -443,8 +447,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let Some(ui) = weak.upgrade() else { return };
             let h = home_dir();
             let path = match which {
-                0 => st
-                    .lock().unwrap()
+                0 => lock_or_recover(&st)
                     .archive
                     .as_ref()
                     .and_then(|a| a.path.parent().map(PathBuf::from))
@@ -462,7 +465,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_confirm_extract(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (archive_path, format, selected) = {
-                let s = st.lock().unwrap();
+                let s = lock_or_recover(&st);
                 let Some(a) = s.archive.as_ref() else { return };
                 let sel = if ui.get_extract_selected_only() {
                     s.selected_paths.iter().cloned().collect::<Vec<_>>()
@@ -595,7 +598,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_confirm_add(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (archive_path, format) = {
-                let s = st.lock().unwrap();
+                let s = lock_or_recover(&st);
                 let Some(a) = s.archive.as_ref() else { return };
                 (a.path.clone(), a.format)
             };
@@ -629,7 +632,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_test_integrity(move || {
             let Some(ui) = weak.upgrade() else { return };
             let (archive_path, format) = {
-                let s = st.lock().unwrap();
+                let s = lock_or_recover(&st);
                 let Some(a) = s.archive.as_ref() else { return };
                 (a.path.clone(), a.format)
             };
@@ -688,7 +691,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let mut val = ui.get_filter_query().to_string();
                     let enter = apply_virtual_key(&mut val, key.as_str(), false);
                     ui.set_filter_query(SharedString::from(&val));
-                    let mut s = st.lock().unwrap();
+                    let mut s = lock_or_recover(&st);
                     s.filter = val;
                     sync_archive_view(&ui, &mut s);
                     if enter {
@@ -755,7 +758,7 @@ fn main() -> Result<(), slint::PlatformError> {
         // Synchronous load at startup so headless screenshots see populated entries immediately!
         match open_archive(&path) {
             Ok(summary) => {
-                let mut s = state.lock().unwrap();
+                let mut s = lock_or_recover(&state);
                 s.archive = Some(summary);
                 sync_archive_view(&ui, &mut s);
             }
@@ -766,10 +769,10 @@ fn main() -> Result<(), slint::PlatformError> {
     if let Ok(debug_view) = std::env::var("RUSTMA_ARK_DEBUG_VIEW") {
         match debug_view.trim().to_lowercase().as_str() {
             "archive" => {
-                if state.lock().unwrap().archive.is_none() {
+                if lock_or_recover(&state).archive.is_none() {
                     if let Some(first) = discover_archives().into_iter().next() {
                         if let Ok(summary) = open_archive(&first.path) {
-                            let mut s = state.lock().unwrap();
+                            let mut s = lock_or_recover(&state);
                             s.archive = Some(summary);
                             sync_archive_view(&ui, &mut s);
                         }
@@ -780,16 +783,16 @@ fn main() -> Result<(), slint::PlatformError> {
                 ui.set_active_sheet(2);
             }
             "properties" => {
-                if state.lock().unwrap().archive.is_none() {
+                if lock_or_recover(&state).archive.is_none() {
                     if let Some(first) = discover_archives().into_iter().next() {
                         if let Ok(summary) = open_archive(&first.path) {
-                            let mut s = state.lock().unwrap();
+                            let mut s = lock_or_recover(&state);
                             s.archive = Some(summary);
                             sync_archive_view(&ui, &mut s);
                         }
                     }
                 }
-                if state.lock().unwrap().archive.is_some() {
+                if lock_or_recover(&state).archive.is_some() {
                     ui.set_active_sheet(4);
                 }
             }

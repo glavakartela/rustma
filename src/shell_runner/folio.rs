@@ -1,0 +1,1477 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022-2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+use plasma_mobile::calc::{eval_simple_math, format_math_result};
+use plasma_mobile::folio_layout::{load_layout, save_layout, FolioLayout, PlacedEntry};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::env;
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::{
+    apply_folio_kb_theme, apply_keyboard_panel_theme, apply_shell_theme, attach_overlay_shell,
+    backdrop_image, debug_open_drawer, desktop_meta_for, launch_desktop_entry, load_icon,
+    load_icon_px, load_wallpaper_pair, make_home_size, shrink_rgba, thumb_image_for,
+    wallpaper_path, watch_config_and_themes, DesktopMeta, ForegroundApp, KeyboardPanel, NavBar,
+};
+use crate::{folio_ui, overlay_ui, recents, shellbackend, svgicon};
+
+fn apply_folio_theme(window: &folio_ui::Main) {
+    let active = plasma_mobile::theme::active_theme();
+    let pal = active.to_palette();
+    let th = window.global::<folio_ui::Theme>();
+    th.set_dark(!pal.is_light);
+    th.set_window_bg(pal.window_bg);
+    th.set_card_bg(pal.card_bg);
+    th.set_field_bg(pal.field_bg);
+    th.set_header_bg(pal.header_bg);
+    th.set_border(pal.border);
+    th.set_divider(pal.divider);
+    th.set_text(pal.text);
+    th.set_secondary_text(pal.secondary_text);
+    th.set_accent(pal.accent);
+    th.set_accent_pressed(pal.accent_pressed);
+    th.set_on_accent(pal.on_accent);
+    th.set_positive(pal.positive);
+    th.set_warning(pal.warning);
+    th.set_negative(pal.negative);
+    apply_folio_kb_theme(window, &pal);
+
+    let options: Vec<folio_ui::ThemeOption> = plasma_mobile::theme::all_themes()
+        .into_iter()
+        .map(|t| {
+            let p = t.to_palette();
+            folio_ui::ThemeOption {
+                id: t.id.into(),
+                name: t.name.into(),
+                is_light: t.is_light,
+                window_bg: p.window_bg,
+                card_bg: p.card_bg,
+                accent: p.accent,
+                text: p.text,
+            }
+        })
+        .collect();
+    window.set_themes(ModelRc::new(VecModel::from(options)));
+    window.set_active_theme_id(active.id.into());
+}
+
+
+fn folio_icon_rect(state: &FolioState, window: &folio_ui::Main, storage_id: &str) -> (f32, f32, f32, f32) {
+    let size = window.window().size().to_logical(window.window().scale_factor());
+    let w = if size.width > 1.0 {
+        size.width
+    } else {
+        env::var("PLASMA_MOBILE_WIDTH").ok().and_then(|v| v.parse().ok()).unwrap_or(360.0)
+    };
+    let h = if size.height > 1.0 {
+        size.height
+    } else {
+        env::var("PLASMA_MOBILE_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(720.0)
+    };
+    let top_margin = window.get_top_margin();
+    let bottom_margin = window.get_bottom_margin();
+    let left_margin = window.get_left_margin();
+    let right_margin = window.get_right_margin();
+    let cols = window.get_columns().max(1) as f32;
+    let rows = window.get_rows().max(1) as f32;
+    let delegate_icon_size = window.get_icon_size_px().max(24) as f32;
+    let grid_unit = 18.0_f32;
+    let small_spacing = 4.0_f32;
+    let large_spacing = 8.0_f32;
+    let label_height = 15.0_f32;
+
+    let fav_h = (grid_unit * 5.0).max(delegate_icon_size + small_spacing + label_height + grid_unit);
+    let fav_distance = (grid_unit * 2.0 - bottom_margin).max(0.0);
+    let fav_y = h - bottom_margin - fav_distance - fav_h;
+    let pages_w = (w - left_margin - right_margin).max(1.0);
+    let pages_h = (fav_y - large_spacing - top_margin).max(1.0);
+    let content_w = (pages_w * 0.95).round();
+    let content_h = (pages_h * 0.95).round();
+    let cell_w = (content_w / cols).round().max(1.0);
+    let cell_h = (content_h / rows).round().max(1.0);
+    let grid_x = left_margin + (pages_w - content_w) / 2.0;
+    let grid_y = top_margin + (pages_h - content_h) / 2.0;
+    let icon_sz = delegate_icon_size
+        .min((cell_w - 14.0).min(cell_h - label_height - small_spacing - 12.0).max(24.0))
+        .max(36.0);
+
+    let current_page = window.get_current_page();
+
+    // 1. Direct placed icon on current Folio page
+    if !storage_id.is_empty() {
+        if let Some(entry) = state.layout.placed.iter().find(|e| {
+            !e.is_folder
+                && e.page == current_page
+                && e.storage_id.eq_ignore_ascii_case(storage_id)
+        }) {
+            let x = grid_x + entry.column as f32 * cell_w + (cell_w - icon_sz) / 2.0;
+            let y = grid_y + entry.row as f32 * cell_h + (cell_h - icon_sz - label_height).max(0.0) / 2.0;
+            return (x, y, icon_sz, icon_sz);
+        }
+
+        // 2. Folder containing the app on current Folio page
+        if let Some(entry) = state.layout.placed.iter().find(|e| {
+            e.is_folder
+                && e.page == current_page
+                && e.apps.iter().any(|a| a.eq_ignore_ascii_case(storage_id))
+        }) {
+            let span_c = entry.eff_span_cols() as f32;
+            let span_r = entry.eff_span_rows() as f32;
+            let x = grid_x + entry.column as f32 * cell_w + (span_c * cell_w - icon_sz) / 2.0;
+            let y = grid_y + entry.row as f32 * cell_h + (span_r * cell_h - icon_sz) / 2.0;
+            return (x, y, icon_sz, icon_sz);
+        }
+
+        // 3. Favorites dock icon
+        if let Some(idx) = state
+            .layout
+            .favourites
+            .iter()
+            .position(|id| id.eq_ignore_ascii_case(storage_id))
+        {
+            let fav_center = left_margin + pages_w / 2.0;
+            let fav_count = state.layout.favourites.len().max(1) as f32;
+            let x = fav_center + cell_w * (idx as f32 - fav_count / 2.0) + (cell_w - icon_sz) / 2.0;
+            let y = fav_y + (fav_h - icon_sz) / 2.0;
+            return (x, y, icon_sz, icon_sz);
+        }
+    }
+
+    // 4. Fallback: centered bottom-dock position (for App Drawer / external launches)
+    let x = (w - icon_sz) / 2.0;
+    let y = fav_y + (fav_h - icon_sz) / 2.0;
+    (x, y, icon_sz, icon_sz)
+}
+
+fn trigger_folio_close_morph(window: &folio_ui::Main, state: &FolioState, fg: &ForegroundApp) {
+    let thumb = thumb_image_for(&fg.window_id).or_else(|| fg.thumbnail.clone());
+    let (tx, ty, tw, th) = folio_icon_rect(state, window, &fg.storage_id);
+    window.invoke_trigger_app_close_anim(
+        fg.icon.clone(),
+        thumb.clone().unwrap_or_default(),
+        thumb.is_some(),
+        tx,
+        ty,
+        tw,
+        th,
+    );
+}
+
+
+struct FolioState {
+    layout: FolioLayout,
+    apps: Vec<folio_ui::FolioApp>,
+}
+
+impl FolioState {
+    fn app(&self, storage_id: &str) -> Option<&folio_ui::FolioApp> {
+        self.apps
+            .iter()
+            .find(|app| app.storage_id.as_str() == storage_id)
+    }
+
+    /// Drops entries for applications that are no longer installed so that
+    /// model indices stay aligned between Rust and the Slint UI.
+    fn prune(&mut self) {
+        let known: Vec<String> = self
+            .apps
+            .iter()
+            .map(|app| app.storage_id.to_string())
+            .collect();
+        self.layout
+            .favourites
+            .retain(|id| known.iter().any(|known_id| known_id == id));
+        for entry in self.layout.placed.iter_mut() {
+            if entry.is_folder {
+                entry.apps.retain(|id| known.iter().any(|known_id| known_id == id));
+            }
+        }
+        self.layout.placed.retain(|entry| {
+            if entry.is_folder {
+                !entry.apps.is_empty()
+            } else {
+                known.iter().any(|known_id| *known_id == entry.storage_id)
+            }
+        });
+    }
+
+    fn page_count(&self) -> i32 {
+        self.layout
+            .placed
+            .iter()
+            .map(|entry| entry.page + 1)
+            .max()
+            .unwrap_or(1)
+            .max(1)
+    }
+
+    fn push_to(&self, window: &folio_ui::Main) {
+        let placed: Vec<folio_ui::PlacedItem> = self
+            .layout
+            .placed
+            .iter()
+            .filter_map(|entry| {
+                if entry.is_folder {
+                    let apps: Vec<folio_ui::FolioApp> = entry
+                        .apps
+                        .iter()
+                        .filter_map(|id| self.app(id).cloned())
+                        .collect();
+                    Some(folio_ui::PlacedItem {
+                        is_folder: true,
+                        folder_name: entry.name.clone().into(),
+                        folder_apps: ModelRc::new(VecModel::from(apps)),
+                        page: entry.page,
+                        row: entry.row,
+                        column: entry.column,
+                        span_cols: entry.eff_span_cols(),
+                        span_rows: entry.eff_span_rows(),
+                        ..Default::default()
+                    })
+                } else {
+                    self.app(&entry.storage_id).map(|app| folio_ui::PlacedItem {
+                        app: app.clone(),
+                        page: entry.page,
+                        row: entry.row,
+                        column: entry.column,
+                        span_cols: 1,
+                        span_rows: 1,
+                        ..Default::default()
+                    })
+                }
+            })
+            .collect();
+        let favourites: Vec<folio_ui::FolioApp> = self
+            .layout
+            .favourites
+            .iter()
+            .filter_map(|id| self.app(id).cloned())
+            .collect();
+
+        window.set_placed(ModelRc::new(VecModel::from(placed)));
+        window.set_favorite_apps(ModelRc::new(VecModel::from(favourites)));
+        window.set_page_count(self.page_count());
+    }
+
+    fn commit(&self, window: &folio_ui::Main) {
+        save_layout(&self.layout);
+        self.push_to(window);
+    }
+
+    fn remove_source(&mut self, src_kind: i32, src_index: i32) {
+        if src_index < 0 {
+            return;
+        }
+        let index = src_index as usize;
+        match src_kind {
+            1 if index < self.layout.placed.len() => {
+                self.layout.placed.remove(index);
+            }
+            2 if index < self.layout.favourites.len() => {
+                self.layout.favourites.remove(index);
+            }
+            4 => {
+                // Pulling an app out of a folder (index = folder * 100 + app).
+                let (folder, inner) = (index / 100, index % 100);
+                if let Some(entry) = self.layout.placed.get_mut(folder) {
+                    if entry.is_folder && inner < entry.apps.len() {
+                        entry.apps.remove(inner);
+                        if entry.apps.len() == 1 {
+                            entry.storage_id = entry.apps.remove(0);
+                            entry.is_folder = false;
+                            entry.span_cols = 1;
+                            entry.span_rows = 1;
+                            entry.name.clear();
+                        } else if entry.apps.is_empty() {
+                            self.layout.placed.remove(folder);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+
+pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let mut model = plasma_mobile::containments_homescreens_halcyon_applicationlistmodel::ApplicationListModel::new();
+    model.load_applications();
+
+    let mini_px = (20.0 * plasma_mobile::appconfig::display_scale()).ceil().max(16.0) as u32;
+    let mut apps_with_meta: Vec<(folio_ui::FolioApp, DesktopMeta)> = model
+        .applications()
+        .iter()
+        .map(|app| {
+            let meta = desktop_meta_for(app.storage_id());
+            let primary_cat = meta.categories.first().copied().unwrap_or("Lost & Found");
+            let ui_app = folio_ui::FolioApp {
+                name: app.name().to_owned().into(),
+                icon: load_icon(app.icon()),
+                mini_icon: load_icon_px(app.icon(), mini_px),
+                storage_id: app.storage_id().to_owned().into(),
+                running: false,
+                category: primary_cat.into(),
+                generic_name: meta.generic_name.clone().into(),
+                comment: meta.comment.clone().into(),
+            };
+            (ui_app, meta)
+        })
+        .collect();
+    // Ensure deterministic case-insensitive alphabetical order (matching ApplicationListSearchModel).
+    apps_with_meta.sort_by(|(a, _), (b, _)| {
+        a.name
+            .as_str()
+            .to_lowercase()
+            .cmp(&b.name.as_str().to_lowercase())
+            .then_with(|| a.name.as_str().cmp(b.name.as_str()))
+    });
+    let applications: Vec<folio_ui::FolioApp> =
+        apps_with_meta.iter().map(|(app, _)| app.clone()).collect();
+
+    // Folio's pages and favourites are user-arranged; they are restored from
+    // the saved layout and edited by dragging icons out of the drawer.
+    let mut state = FolioState {
+        layout: load_layout(),
+        apps: applications.clone(),
+    };
+    state.prune();
+    let state = Rc::new(RefCell::new(state));
+
+    let window = folio_ui::Main::new()?;
+    apply_folio_theme(&window);
+    // Keep the home screen content below the (configurable) status bar.
+    window.set_top_margin(plasma_mobile::appconfig::statusbar_height());
+
+    // Populate "About this System" summary in Folio's Settings dialog.
+    {
+        let info = plasma_mobile::sysinfo::SystemInfo::collect();
+        if let Some(logo_path) = info.os_logo_path.as_deref() {
+            let img = svgicon::png_for(logo_path, 72)
+                .and_then(|png| slint::Image::load_from_path(&png).ok())
+                .or_else(|| slint::Image::load_from_path(logo_path).ok());
+            if let Some(img) = img {
+                window.set_sys_distro_logo(img);
+                window.set_sys_has_distro_logo(true);
+            }
+        }
+        window.set_sys_os_name(info.os_name.clone().into());
+        let os_ver = if !info.os_version.is_empty() && !info.os_name.contains(&info.os_version) {
+            info.os_version.clone()
+        } else {
+            String::new()
+        };
+        window.set_sys_os_version(os_ver.into());
+        window.set_sys_window_system(info.window_system.clone().into());
+        window.set_sys_kernel(format!("{} ({})", info.kernel_release, info.kernel_arch).into());
+        window.set_sys_hostname(info.hostname.clone().into());
+        window.set_sys_uptime(info.uptime.clone().into());
+        window.set_sys_cpu_model(info.cpu_model.clone().into());
+        window.set_sys_cpu_cores(info.cpu_cores_summary.clone().into());
+        window.set_sys_memory(info.memory_total.clone().into());
+        window.set_sys_memory_detail(info.memory_detail.clone().into());
+        window.set_sys_gpu(info.gpu_summary().into());
+        window.set_sys_storage(info.storage.clone().into());
+        window.set_sys_storage_pct(info.storage_percent);
+        window.set_sys_cameras(info.cameras_summary().into());
+    }
+    window.on_open_about_system(|| shellbackend::open_settings("native:system"));
+
+    // Embedded virtual keyboard is ALWAYS enabled in Folio so tapping any search
+    // field or folder title slides up the Breeze Dark keyboard with both mouse and touch.
+    window.set_use_embedded_kb(true);
+    window.on_text_input_requested(|target| {
+        if target == 0 {
+            recents::set_virtual_keyboard_active(false);
+        }
+    });
+    {
+        let weak = window.as_weak();
+        window.on_kb_key_pressed(move |target, key| {
+            let Some(w) = weak.upgrade() else { return };
+            let apply = |mut s: String, key: &str| -> String {
+                match key {
+                    "lang" => s,
+                    "backspace" => {
+                        s.pop();
+                        s
+                    }
+                    "space" => {
+                        s.push(' ');
+                        s
+                    }
+                    "enter" => s,
+                    other => {
+                        s.push_str(other);
+                        s
+                    }
+                }
+            };
+            if target == 1 {
+                if key.as_str() == "enter" {
+                    w.set_kb_visible(false);
+                    w.set_kb_target(0);
+                    return;
+                }
+                let next = apply(w.get_krunner_query().to_string(), key.as_str());
+                w.set_krunner_query(next.clone().into());
+                w.invoke_krunner_query_changed(next.into());
+            } else if target == 2 {
+                if key.as_str() == "enter" {
+                    w.set_kb_visible(false);
+                    w.set_kb_target(0);
+                    return;
+                }
+                let next = apply(w.get_drawer_search_text().to_string(), key.as_str());
+                w.set_drawer_search_text(next.clone().into());
+                w.invoke_search_changed(next.into());
+            } else if target == 3 {
+                if key.as_str() == "enter" {
+                    w.set_kb_visible(false);
+                    w.set_kb_target(0);
+                    return;
+                }
+                let next = apply(w.get_active_folder_name().to_string(), key.as_str());
+                w.set_active_folder_name(next.clone().into());
+                let folder_idx = w.get_active_folder_index();
+                if folder_idx >= 0 {
+                    w.invoke_rename_folder(folder_idx, next.into());
+                }
+            }
+        });
+    }
+
+    // Load persisted Folio settings from [Folio] in plasmamobilerc (4x6 default).
+    let read_i32 = |key: &str, default: i32| {
+        plasma_mobile::appconfig::read_value("Folio", key)
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .unwrap_or(default)
+    };
+    let grid_cfg = plasma_mobile::appconfig::folio_grid_config();
+    window.set_columns(grid_cfg.columns);
+    window.set_rows(grid_cfg.rows);
+    window.set_icon_size_px(read_i32("delegateIconSize", 48).clamp(24, 128));
+    window.set_show_pages_labels(plasma_mobile::appconfig::read_bool("Folio", "showPagesAppLabels", true));
+    window.set_show_favourites_labels(plasma_mobile::appconfig::read_bool("Folio", "showFavoritesAppLabels", false));
+    window.set_show_favourites_background(plasma_mobile::appconfig::read_bool("Folio", "showFavoritesBarBackground", true));
+    window.set_lock_layout(plasma_mobile::appconfig::read_bool("Folio", "lockLayout", false));
+    window.set_page_transition_effect(read_i32("pageTransitionEffect", 0));
+    window.set_wallpaper_blur_effect(read_i32("wallpaperBlurEffect", 0).clamp(0, 2));
+    window.set_double_tap_to_lock(plasma_mobile::appconfig::read_bool("Folio", "doubleTapToLock", false));
+
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        window.on_setting_changed(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let cols = w.get_columns().clamp(
+                plasma_mobile::appconfig::FOLIO_MIN_COLUMNS,
+                plasma_mobile::appconfig::FOLIO_MAX_COLUMNS,
+            );
+            let rows = w.get_rows().clamp(
+                plasma_mobile::appconfig::FOLIO_MIN_ROWS,
+                plasma_mobile::appconfig::FOLIO_MAX_ROWS,
+            );
+            plasma_mobile::appconfig::write_folio_grid_config(cols, rows);
+            plasma_mobile::appconfig::write_value("Folio", "delegateIconSize", &w.get_icon_size_px().to_string());
+            plasma_mobile::appconfig::write_bool("Folio", "showPagesAppLabels", w.get_show_pages_labels());
+            plasma_mobile::appconfig::write_bool("Folio", "showFavoritesAppLabels", w.get_show_favourites_labels());
+            plasma_mobile::appconfig::write_bool("Folio", "showFavoritesBarBackground", w.get_show_favourites_background());
+            plasma_mobile::appconfig::write_bool("Folio", "lockLayout", w.get_lock_layout());
+            plasma_mobile::appconfig::write_value("Folio", "pageTransitionEffect", &w.get_page_transition_effect().to_string());
+            plasma_mobile::appconfig::write_value("Folio", "wallpaperBlurEffect", &w.get_wallpaper_blur_effect().to_string());
+            plasma_mobile::appconfig::write_bool("Folio", "doubleTapToLock", w.get_double_tap_to_lock());
+            let mut st = state.borrow_mut();
+            st.layout.reflow_for_grid(cols, rows);
+            st.commit(&w);
+        });
+    }
+    window.on_trigger_device_lock(|| {
+        if let Err(error) = Command::new("loginctl").arg("lock-session").spawn() {
+            eprintln!("Could not lock the session: {error}");
+        }
+    });
+    window.on_open_wallpaper_selector(|| {
+        if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
+            if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
+                eprintln!("Could not open wallpaper settings: {error}");
+            }
+        }
+    });
+
+    let categories_vec = build_categories(&apps_with_meta);
+    window.set_drawer_apps(ModelRc::new(VecModel::from(applications.clone())));
+    window.set_categories(ModelRc::new(VecModel::from(categories_vec.clone())));
+    window.window().set_fullscreen(fullscreen);
+    state.borrow().push_to(&window);
+    let folio_home_size = make_home_size(window.as_weak());
+    let kb_panel = KeyboardPanel::new(folio_home_size.clone());
+    let overlay = overlay_ui::Main::new()?;
+    let _shell = attach_overlay_shell(&overlay, backdrop_image(), folio_home_size.clone(), kb_panel.clone());
+    overlay.show()?;
+    debug_open_drawer(overlay.as_weak());
+
+    // Theme selection inside Folio's SettingsDialog immediately updates Folio, Overlay & KeyboardPanel.
+    {
+        let weak = window.as_weak();
+        let overlay_weak = overlay.as_weak();
+        let kb_weak = kb_panel.window.as_weak();
+        window.on_theme_selected(move |id| {
+            plasma_mobile::theme::set_active_theme(id.as_str());
+            let pal = plasma_mobile::theme::active_theme().to_palette();
+            if let Some(w) = weak.upgrade() {
+                apply_folio_theme(&w);
+                if wallpaper_path().is_none() {
+                    let (sharp, blurred) = load_wallpaper_pair();
+                    w.set_wallpaper_image(sharp);
+                    w.set_wallpaper_blur_image(blurred);
+                }
+            }
+            if let Some(ov) = overlay_weak.upgrade() {
+                apply_shell_theme(&ov, &pal);
+            }
+            if let Some(kb) = kb_weak.upgrade() {
+                apply_keyboard_panel_theme(&kb, &pal);
+            }
+        });
+    }
+
+    // Event-driven inotify watcher over plasmamobilerc & custom themes dir so
+    // theme/grid changes made in plasma-settings-rs propagate LIVE with 0% idle CPU.
+    thread_local! {
+        static FOLIO_LIVE_SYNC_HANDLER: RefCell<Option<Box<dyn FnMut()>>> = RefCell::new(None);
+        static FOLIO_RECENTS_HANDLER: RefCell<Option<Box<dyn FnMut()>>> = RefCell::new(None);
+    }
+    struct FolioHandlersGuard;
+    impl Drop for FolioHandlersGuard {
+        fn drop(&mut self) {
+            FOLIO_LIVE_SYNC_HANDLER.with(|slot| {
+                *slot.borrow_mut() = None;
+            });
+            FOLIO_RECENTS_HANDLER.with(|slot| {
+                *slot.borrow_mut() = None;
+            });
+        }
+    }
+    let _folio_handlers_guard = FolioHandlersGuard;
+    {
+        let weak = window.as_weak();
+        let overlay_weak = overlay.as_weak();
+        let kb_weak = kb_panel.window.as_weak();
+        let state = state.clone();
+        let last_theme_stamp = RefCell::new(plasma_mobile::theme::theme_stamp());
+        let last_grid = RefCell::new(grid_cfg);
+        FOLIO_LIVE_SYNC_HANDLER.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                let now_stamp = plasma_mobile::theme::theme_stamp();
+                if *last_theme_stamp.borrow() != now_stamp {
+                    *last_theme_stamp.borrow_mut() = now_stamp;
+                    let pal = plasma_mobile::theme::active_theme().to_palette();
+                    if let Some(w) = weak.upgrade() {
+                        apply_folio_theme(&w);
+                    }
+                    if let Some(ov) = overlay_weak.upgrade() {
+                        apply_shell_theme(&ov, &pal);
+                    }
+                    if let Some(kb) = kb_weak.upgrade() {
+                        apply_keyboard_panel_theme(&kb, &pal);
+                    }
+                }
+                let now_grid = plasma_mobile::appconfig::folio_grid_config();
+                if *last_grid.borrow() != now_grid {
+                    *last_grid.borrow_mut() = now_grid;
+                    if let Some(w) = weak.upgrade() {
+                        w.set_columns(now_grid.columns);
+                        w.set_rows(now_grid.rows);
+                        let mut st = state.borrow_mut();
+                        st.layout.reflow_for_grid(now_grid.columns, now_grid.rows);
+                        st.push_to(&w);
+                    }
+                }
+            }));
+        });
+        let sync_pending = Arc::new(AtomicBool::new(false));
+        let sync_flag = sync_pending.clone();
+        watch_config_and_themes(move || {
+            if !sync_flag.swap(true, Ordering::AcqRel) {
+                let flag = sync_flag.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    flag.store(false, Ordering::Release);
+                    FOLIO_LIVE_SYNC_HANDLER.with(|slot| {
+                        if let Some(handler) = slot.borrow_mut().as_mut() {
+                            handler();
+                        }
+                    });
+                });
+            }
+        });
+    }
+    window.window().on_close_requested(|| {
+        let _ = slint::quit_event_loop();
+        slint::CloseRequestResponse::HideWindow
+    });
+
+    {
+        let (sharp, blurred) = load_wallpaper_pair();
+        window.set_wallpaper_image(sharp);
+        window.set_wallpaper_blur_image(blurred);
+    }
+
+    // Recent apps: event-driven open windows reported by KWin + active foreground
+    // app tracking for true iOS / HyperOS reverse app close & minimize morphs.
+    let recents_wake_pending = Arc::new(AtomicBool::new(false));
+    let recents_wake_flag = recents_wake_pending.clone();
+    let recents_backend = recents::start_with_wake(Arc::new(move || {
+        if !recents_wake_flag.swap(true, Ordering::AcqRel) {
+            let flag = recents_wake_flag.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                flag.store(false, Ordering::Release);
+                FOLIO_RECENTS_HANDLER.with(|slot| {
+                    if let Some(handler) = slot.borrow_mut().as_mut() {
+                        handler();
+                    }
+                });
+            });
+        }
+    }));
+    let recents_apps = applications.clone();
+    let recents_weak = window.as_weak();
+    let mut recents_order: Vec<String> = Vec::new();
+    let recents_model = Rc::new(VecModel::<folio_ui::RecentWindow>::default());
+    window.set_recent_windows(ModelRc::from(recents_model.clone()));
+    let recents_model = recents_model.clone();
+    let last_foreground_app: Rc<RefCell<Option<ForegroundApp>>> = Rc::new(RefCell::new(None));
+    let nav_size = folio_home_size.clone();
+    let nav = NavBar::new(nav_size.clone(), kb_panel.clone());
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        let last_fg = last_foreground_app.clone();
+        nav.window.on_go_home(move || {
+            let fg = last_fg.borrow_mut().take();
+            recents::go_home();
+            if let Some(w) = weak.upgrade() {
+                if let Some(fg) = fg {
+                    trigger_folio_close_morph(&w, &state.borrow(), &fg);
+                } else {
+                    w.invoke_trigger_home_settle();
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        let last_fg = last_foreground_app.clone();
+        window.on_home_gesture_triggered(move || {
+            let fg = last_fg.borrow_mut().take();
+            if let Some(w) = weak.upgrade() {
+                if let Some(fg) = fg {
+                    trigger_folio_close_morph(&w, &state.borrow(), &fg);
+                } else {
+                    w.invoke_trigger_home_settle();
+                }
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let last_fg = last_foreground_app.clone();
+        nav.window.on_open_recents(move || {
+            // Opening recents shouldn't also fire the close-to-icon morph
+            let _ = last_fg.borrow_mut().take();
+            recents::go_home();
+            let weak = weak.clone();
+            slint::Timer::single_shot(Duration::from_millis(280), move || {
+                if let Some(window) = weak.upgrade() {
+                    window.invoke_open_recents();
+                }
+            });
+        });
+    }
+    let mut last_list: Vec<recents::WindowInfo> = Vec::new();
+    let mut last_version = 0u64;
+    let recents_state = state.clone();
+    let recents_fg = last_foreground_app.clone();
+    let mut handle_recents = move || {
+        let mut changed = false;
+        while let Ok(list) = recents_backend.updates.try_recv() {
+            last_list = list;
+            changed = true;
+        }
+        let version = recents::THUMB_VERSION.load(std::sync::atomic::Ordering::Relaxed);
+        if version != last_version {
+            last_version = version;
+            changed = true;
+        }
+        let any_visible = last_list.iter().any(|w| !w.minimized);
+        nav.update(nav_size.as_ref(), any_visible);
+
+        // Keep `last_foreground_app` up to date; if the previously foreground
+        // Wayland window disappeared (closed on its own) or all windows were
+        // minimized via KWin bottom-edge swipe, trigger the reverse close morph!
+        let active_win = last_list
+            .iter()
+            .find(|w| w.active && !w.minimized)
+            .or_else(|| last_list.iter().find(|w| !w.minimized));
+        if let Some(w) = active_win {
+            let candidates = [w.app.clone(), w.resource_class.to_lowercase()];
+            let found = candidates.iter().find_map(|name| {
+                if name.is_empty() {
+                    return None;
+                }
+                let id = format!("{}.desktop", name.trim_end_matches(".desktop"));
+                recents_apps
+                    .iter()
+                    .find(|app| app.storage_id.as_str().eq_ignore_ascii_case(&id))
+            });
+            let storage_id = found
+                .map(|app| app.storage_id.to_string())
+                .unwrap_or_else(|| format!("{}.desktop", w.app.trim_end_matches(".desktop")));
+            let app_name = found
+                .map(|app| app.name.to_string())
+                .unwrap_or_else(|| w.title.clone());
+            let icon = match found {
+                Some(app) => app.icon.clone(),
+                None => {
+                    let name = if w.app.is_empty() { &w.resource_class } else { &w.app };
+                    load_icon(name)
+                }
+            };
+            let prev_thumb = recents_fg
+                .borrow()
+                .as_ref()
+                .filter(|fg| fg.window_id == w.id)
+                .and_then(|fg| fg.thumbnail.clone());
+            let thumb = thumb_image_for(&w.id).or(prev_thumb);
+            *recents_fg.borrow_mut() = Some(ForegroundApp {
+                window_id: w.id.clone(),
+                storage_id,
+                app_name,
+                icon,
+                thumbnail: thumb,
+            });
+        } else if changed {
+            let prev_had_window = recents_fg
+                .borrow()
+                .as_ref()
+                .map(|fg| !fg.window_id.is_empty())
+                .unwrap_or(false);
+            if prev_had_window {
+                if let (Some(win), Some(fg)) = (recents_weak.upgrade(), recents_fg.borrow_mut().take()) {
+                    trigger_folio_close_morph(&win, &recents_state.borrow(), &fg);
+                }
+            }
+        }
+
+        let (true, Some(_window)) = (changed, recents_weak.upgrade()) else {
+            return;
+        };
+        let list = last_list.clone();
+
+        // Most recently used first: the active window leads, newcomers follow.
+        recents_order.retain(|id| list.iter().any(|w| &w.id == id));
+        for w in &list {
+            if !recents_order.contains(&w.id) {
+                recents_order.insert(0, w.id.clone());
+            }
+        }
+        if let Some(active) = list.iter().find(|w| w.active) {
+            recents_order.retain(|id| id != &active.id);
+            recents_order.insert(0, active.id.clone());
+        }
+
+        let items: Vec<folio_ui::RecentWindow> = recents_order
+            .iter()
+            .filter_map(|id| list.iter().find(|w| &w.id == id))
+            .map(|w| {
+                let candidates = [w.app.clone(), w.resource_class.to_lowercase()];
+                let found = candidates.iter().find_map(|name| {
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let id = format!("{}.desktop", name.trim_end_matches(".desktop"));
+                    recents_apps
+                        .iter()
+                        .find(|app| app.storage_id.as_str().eq_ignore_ascii_case(&id))
+                });
+                let icon = match found {
+                    Some(app) => app.icon.clone(),
+                    None => {
+                        let name = if w.app.is_empty() { &w.resource_class } else { &w.app };
+                        load_icon(name)
+                    }
+                };
+                let thumb = recents::thumbnail(&w.id).map(|(width, height, rgba)| {
+                    let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
+                    let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
+                    slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height))
+                });
+                folio_ui::RecentWindow {
+                    has_thumbnail: thumb.is_some(),
+                    thumbnail: thumb.unwrap_or_default(),
+                    id: w.id.clone().into(),
+                    title: w.title.clone().into(),
+                    name: found
+                        .map(|app| app.name.clone())
+                        .unwrap_or_else(|| w.resource_class.clone().into()),
+                    icon,
+                }
+            })
+            .collect();
+        // Update in place: replacing the whole model every few seconds destroyed the
+        // cards (and any gesture or close animation running on them).
+        let mut i = 0;
+        for item in items {
+            let mut handled = false;
+            while i < recents_model.row_count() {
+                let existing = recents_model.row_data(i).map(|row| row.id);
+                if existing.as_ref() == Some(&item.id) {
+                    recents_model.set_row_data(i, item.clone());
+                    handled = true;
+                    break;
+                }
+                // The row at `i` is gone unless the new window shows up further down.
+                let later = (i + 1..recents_model.row_count())
+                    .any(|j| recents_model.row_data(j).map(|row| row.id) == Some(item.id.clone()));
+                if later {
+                    recents_model.remove(i);
+                } else {
+                    break;
+                }
+            }
+            if !handled {
+                recents_model.insert(i, item);
+            }
+            i += 1;
+        }
+        while recents_model.row_count() > i {
+            recents_model.remove(recents_model.row_count() - 1);
+        }
+    };
+    handle_recents();
+    FOLIO_RECENTS_HANDLER.with(|slot| {
+        *slot.borrow_mut() = Some(Box::new(handle_recents));
+    });
+    let calc_icon;
+    {
+        let mut ic = shellbackend::IconCache::default();
+        window.set_recents_icon_close(ic.load_px(&["window-close", "dialog-close"], true, 16));
+        window.set_recents_icon_clear(ic.load_px(&["edit-clear-history", "edit-clear-all", "edit-clear"], true, 22));
+        window.set_recents_icon_none(ic.load_px(&["edit-none", "dialog-cancel", "window-close"], true, 64));
+        window.set_icon_search(ic.load_px(&["search", "edit-find"], true, 16));
+        window.set_icon_clear(ic.load_px(&["edit-clear-locationbar-rtl", "edit-clear", "window-close"], true, 16));
+        window.set_icon_arrow_up(ic.load_px(&["arrow-up", "go-up"], true, 16));
+        window.set_icon_remove(ic.load_px(&["edit-delete-remove", "edit-delete", "emblem-favorite"], true, 16));
+        window.set_icon_info(ic.load_px(&["documentinfo", "dialog-information", "help-about"], true, 16));
+        window.set_icon_wallpaper(ic.load_px(&["edit-image", "preferences-desktop-wallpaper"], true, 22));
+        window.set_icon_settings(ic.load_px(&["settings-configure", "configure"], true, 22));
+        window.set_icon_widgets(ic.load_px(&["widget-alternatives", "list-add"], true, 22));
+        window.set_icon_close(ic.load_px(&["window-close", "dialog-close"], true, 16));
+        window.set_icon_back(ic.load_px(&["go-previous", "arrow-left"], true, 16));
+        calc_icon = load_icon("accessories-calculator");
+    }
+    window.on_recent_activate(|id| recents::activate(id.as_str()));
+    window.on_recent_close(|id| recents::close(id.as_str()));
+    window.on_recent_close_all(recents::close_all);
+
+    let searchable = Rc::new(apps_with_meta);
+    {
+        let searchable = searchable.clone();
+        let weak = window.as_weak();
+        window.on_search_changed(move |query| {
+            if let Some(window) = weak.upgrade() {
+                let needle = query.trim().to_lowercase();
+                let filtered: Vec<folio_ui::FolioApp> = if needle.is_empty() {
+                    searchable.iter().map(|(app, _)| app.clone()).collect()
+                } else {
+                    searchable
+                        .iter()
+                        .filter(|(app, meta)| {
+                            app.name.as_str().to_lowercase().contains(needle.as_str())
+                                || meta.generic_name.to_lowercase().contains(needle.as_str())
+                                || meta.keywords.to_lowercase().contains(needle.as_str())
+                        })
+                        .map(|(app, _)| app.clone())
+                        .collect()
+                };
+                window.set_drawer_apps(ModelRc::new(VecModel::from(filtered)));
+            }
+        });
+    }
+
+    {
+        let searchable = searchable.clone();
+        let weak = window.as_weak();
+        window.on_krunner_query_changed(move |query| {
+            let Some(window) = weak.upgrade() else { return };
+            let needle = query.trim().to_lowercase();
+            if needle.is_empty() {
+                window.set_search_results(ModelRc::new(VecModel::from(Vec::new())));
+                return;
+            }
+            let mut results: Vec<folio_ui::SearchResult> = Vec::new();
+            if let Some(val) = eval_simple_math(query.as_str()) {
+                let formatted = format_math_result(val);
+                results.push(folio_ui::SearchResult {
+                    title: formatted.into(),
+                    subtitle: format!("{} = ", query.trim()).into(),
+                    icon: calc_icon.clone(),
+                    storage_id: "".into(),
+                    section: "Calculator".into(),
+                });
+            }
+            let mut prefix_matches = Vec::new();
+            let mut other_matches = Vec::new();
+            for (app, meta) in searchable.iter() {
+                let name_lc = app.name.as_str().to_lowercase();
+                let gen_lc = meta.generic_name.to_lowercase();
+                let comment_lc = meta.comment.to_lowercase();
+                let kw_lc = meta.keywords.to_lowercase();
+                if name_lc.starts_with(needle.as_str()) {
+                    prefix_matches.push((app, meta));
+                } else if name_lc.contains(needle.as_str())
+                    || gen_lc.contains(needle.as_str())
+                    || comment_lc.contains(needle.as_str())
+                    || kw_lc.contains(needle.as_str())
+                {
+                    other_matches.push((app, meta));
+                }
+            }
+            for (app, meta) in prefix_matches.into_iter().chain(other_matches).take(12) {
+                let subtitle = if !meta.comment.is_empty() {
+                    meta.comment.as_str()
+                } else if !meta.generic_name.is_empty() {
+                    meta.generic_name.as_str()
+                } else {
+                    app.category.as_str()
+                };
+                results.push(folio_ui::SearchResult {
+                    title: app.name.clone(),
+                    subtitle: subtitle.into(),
+                    icon: app.icon.clone(),
+                    storage_id: app.storage_id.clone(),
+                    section: "Applications".into(),
+                });
+            }
+            window.set_search_results(ModelRc::new(VecModel::from(results)));
+        });
+    }
+
+    // Optional in-memory debug layout for screenshot verification of 4x6 grid + 2x2 / 2x1 / 1x1 folders.
+    // ONLY active when PLASMA_MOBILE_DEBUG_LARGE_FOLDERS=1 is explicitly set; NEVER saved to disk!
+    if env::var("PLASMA_MOBILE_DEBUG_LARGE_FOLDERS").ok().as_deref() == Some("1") {
+        let mut st = state.borrow_mut();
+        let ids: Vec<String> = st
+            .apps
+            .iter()
+            .take(24)
+            .map(|a| a.storage_id.to_string())
+            .collect();
+        if ids.len() >= 10 {
+            st.layout.favourites = ids.iter().take(4).cloned().collect();
+            st.layout.placed.clear();
+            // 2x2 Large Folder at (row 0..2, col 0..2) with 6 apps (shows 3 large + 2x2 overflow cluster)
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Essentials".into(),
+                apps: ids[0..6.min(ids.len())].to_vec(),
+                page: 0,
+                row: 0,
+                column: 0,
+                span_cols: 2,
+                span_rows: 2,
+                ..Default::default()
+            });
+            // 2x1 Wide HyperOS Pill Folder at (row 0, col 2..4) with 5 apps (3 direct + mini overflow)
+            let wide_end = 11.min(ids.len());
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Media".into(),
+                apps: ids[6.min(ids.len())..wide_end].to_vec(),
+                page: 0,
+                row: 0,
+                column: 2,
+                span_cols: 2,
+                span_rows: 1,
+                ..Default::default()
+            });
+            // Normal 1x1 apps in row 1 col 2 & 3
+            if ids.len() > 11 {
+                st.layout.placed.push(PlacedEntry {
+                    storage_id: ids[11].clone(),
+                    page: 0,
+                    row: 1,
+                    column: 2,
+                    ..Default::default()
+                });
+            }
+            if ids.len() > 12 {
+                st.layout.placed.push(PlacedEntry {
+                    storage_id: ids[12].clone(),
+                    page: 0,
+                    row: 1,
+                    column: 3,
+                    ..Default::default()
+                });
+            }
+            // Classic 1x1 Folder at (row 2, col 0)
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Tools".into(),
+                apps: ids[0..4.min(ids.len())].to_vec(),
+                page: 0,
+                row: 2,
+                column: 0,
+                span_cols: 1,
+                span_rows: 1,
+                ..Default::default()
+            });
+            // Fill rows 2..5 with crisp normal app icons to showcase the full 4x6 grid
+            let mut cursor = 13usize;
+            for &(r, c) in &[
+                (2, 1), (2, 2), (2, 3),
+                (3, 0), (3, 1), (3, 2), (3, 3),
+                (4, 0), (4, 1), (4, 2), (4, 3),
+                (5, 0), (5, 1), (5, 2), (5, 3),
+            ] {
+                let id = ids[cursor % ids.len()].clone();
+                cursor += 1;
+                st.layout.placed.push(PlacedEntry {
+                    storage_id: id,
+                    page: 0,
+                    row: r,
+                    column: c,
+                    ..Default::default()
+                });
+            }
+            st.push_to(&window);
+        }
+    }
+
+    // Development / headless visual test hook:
+    // PLASMA_MOBILE_DEBUG_FOLIO=drawer|categories|expanded|folder|search|search-query|homescreen|settings|settings-dialog|launch-anim
+    if let Ok(debug_mode) = env::var("PLASMA_MOBILE_DEBUG_FOLIO") {
+        let mode = debug_mode.trim().to_ascii_lowercase();
+        let weak = window.as_weak();
+        let state_dbg = state.clone();
+        let cats_dbg = categories_vec.clone();
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            let Some(w) = weak.upgrade() else { return };
+            match mode.as_str() {
+                "drawer" => w.invoke_debug_open_drawer(0),
+                "categories" => w.invoke_debug_open_drawer(1),
+                "expanded" => {
+                    let idx = cats_dbg
+                        .iter()
+                        .position(|c| c.apps.row_count() > 4)
+                        .unwrap_or(0) as i32;
+                    w.invoke_debug_open_expanded_category(idx);
+                }
+                "folder" => {
+                    let mut st = state_dbg.borrow_mut();
+                    let folder_idx = match st.layout.placed.iter().position(|e| e.is_folder) {
+                        Some(idx) => idx,
+                        None => {
+                            let sample: Vec<String> = st
+                                .apps
+                                .iter()
+                                .take(5)
+                                .map(|a| a.storage_id.to_string())
+                                .collect();
+                            st.layout.placed.push(PlacedEntry {
+                                is_folder: true,
+                                name: "Folder".to_owned(),
+                                apps: sample,
+                                page: 0,
+                                row: 0,
+                                column: 0,
+                                ..Default::default()
+                            });
+                            st.push_to(&w);
+                            st.layout.placed.len() - 1
+                        }
+                    };
+                    drop(st);
+                    w.invoke_debug_open_folder(folder_idx as i32);
+                }
+                "launch-anim" => {
+                    let mut st = state_dbg.borrow_mut();
+                    if st.layout.placed.is_empty() {
+                        let ids: Vec<String> = st
+                            .apps
+                            .iter()
+                            .take(12)
+                            .map(|a| a.storage_id.to_string())
+                            .collect();
+                        st.layout.favourites = ids.iter().take(4).cloned().collect();
+                        for (i, id) in ids.iter().take(8).enumerate() {
+                            st.layout.placed.push(PlacedEntry {
+                                storage_id: id.clone(),
+                                page: 0,
+                                row: (i / 4) as i32,
+                                column: (i % 4) as i32,
+                                ..Default::default()
+                            });
+                        }
+                        st.push_to(&w);
+                    }
+                    drop(st);
+                    w.invoke_debug_preview_launch_anim();
+                }
+                "homescreen" => {
+                    let mut st = state_dbg.borrow_mut();
+                    if st.layout.placed.is_empty() && st.layout.favourites.is_empty() {
+                        let ids: Vec<String> = st
+                            .apps
+                            .iter()
+                            .take(12)
+                            .map(|a| a.storage_id.to_string())
+                            .collect();
+                        for (i, id) in ids.iter().take(4).enumerate() {
+                            st.layout.favourites.push(id.clone());
+                            st.layout.placed.push(PlacedEntry {
+                                storage_id: id.clone(),
+                                page: 0,
+                                row: 0,
+                                column: i as i32,
+                                ..Default::default()
+                            });
+                        }
+                        if ids.len() >= 7 {
+                            st.layout.placed.push(PlacedEntry {
+                                is_folder: true,
+                                name: "Folder".to_owned(),
+                                apps: ids[4..7].to_vec(),
+                                page: 0,
+                                row: 1,
+                                column: 0,
+                                ..Default::default()
+                            });
+                        }
+                        if ids.len() >= 9 {
+                            st.layout.placed.push(PlacedEntry {
+                                storage_id: ids[7].clone(),
+                                page: 0,
+                                row: 1,
+                                column: 1,
+                                ..Default::default()
+                            });
+                            st.layout.placed.push(PlacedEntry {
+                                storage_id: ids[8].clone(),
+                                page: 1,
+                                row: 0,
+                                column: 0,
+                                ..Default::default()
+                            });
+                        }
+                        st.push_to(&w);
+                    }
+                }
+                "search" => w.invoke_debug_open_search("".into()),
+                "search-kb" => w.invoke_debug_open_search_kb("".into()),
+                "search-query" => w.invoke_debug_open_search("fi".into()),
+                "search-calc" => w.invoke_debug_open_search("24 * 7".into()),
+                "settings" => w.invoke_debug_open_settings(),
+                "settings-dialog" => w.invoke_debug_open_settings_dialog(),
+                _ => {}
+            }
+        });
+    }
+
+    // Debug env trigger: PLASMA_MOBILE_DEBUG_ABOUT=1 opens SettingsDialog directly on About System tab.
+    if env::var("PLASMA_MOBILE_DEBUG_ABOUT").ok().as_deref() == Some("1") {
+        let weak = window.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(250), move || {
+            if let Some(w) = weak.upgrade() {
+                w.invoke_debug_open_about_dialog();
+            }
+        });
+    }
+
+    // Debug env trigger: PLASMA_MOBILE_DEBUG_CLOSE_ANIM=1 freezes mid-flight reverse app close morph.
+    if env::var("PLASMA_MOBILE_DEBUG_CLOSE_ANIM").ok().as_deref() == Some("1") {
+        let weak = window.as_weak();
+        let state_dbg = state.clone();
+        slint::Timer::single_shot(Duration::from_millis(260), move || {
+            let Some(w) = weak.upgrade() else { return };
+            let mut st = state_dbg.borrow_mut();
+            if st.layout.placed.is_empty() {
+                let ids: Vec<String> = st
+                    .apps
+                    .iter()
+                    .take(12)
+                    .map(|a| a.storage_id.to_string())
+                    .collect();
+                st.layout.favourites = ids.iter().take(4).cloned().collect();
+                for (i, id) in ids.iter().take(8).enumerate() {
+                    st.layout.placed.push(PlacedEntry {
+                        storage_id: id.clone(),
+                        page: 0,
+                        row: (i / 4) as i32,
+                        column: (i % 4) as i32,
+                        ..Default::default()
+                    });
+                }
+                st.push_to(&w);
+            }
+            let sample = st
+                .layout
+                .placed
+                .iter()
+                .find(|e| !e.is_folder)
+                .and_then(|e| st.app(&e.storage_id))
+                .or_else(|| st.apps.first())
+                .cloned();
+            if let Some(app) = sample {
+                let (tx, ty, tw, th) = folio_icon_rect(&st, &w, app.storage_id.as_str());
+                drop(st);
+                w.invoke_debug_preview_close_anim(
+                    app.icon,
+                    slint::Image::default(),
+                    false,
+                    tx,
+                    ty,
+                    tw,
+                    th,
+                );
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let state = state.clone();
+        let last_fg = last_foreground_app.clone();
+        window.on_launch_app(move |storage_id| {
+            if let Some(app) = state.borrow().app(storage_id.as_str()) {
+                *last_fg.borrow_mut() = Some(ForegroundApp {
+                    window_id: String::new(),
+                    storage_id: app.storage_id.to_string(),
+                    app_name: app.name.to_string(),
+                    icon: app.icon.clone(),
+                    thumbnail: None,
+                });
+            }
+            launch_desktop_entry(storage_id.as_str());
+            // Once the app is up the drawer should not still be open behind it.
+            let weak = weak.clone();
+            slint::Timer::single_shot(Duration::from_millis(900), move || {
+                if let Some(window) = weak.upgrade() {
+                    window.invoke_close_transients();
+                }
+            });
+        });
+    }
+
+    {
+        let state = state.clone();
+        window.on_cell_occupied(move |page, row, column| {
+            state
+                .borrow()
+                .layout
+                .cell_occupied(page, row, column)
+                .map(|index| index as i32)
+                .unwrap_or(-1)
+        });
+    }
+
+    {
+        let state = state.clone();
+        let weak = window.as_weak();
+        window.on_place_app(move |storage_id, page, row, column, src_kind, src_index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let cols = window.get_columns().max(2);
+            let rows = window.get_rows().max(2);
+            let mut state = state.borrow_mut();
+            let moved = if src_kind == 1 && src_index >= 0 && (src_index as usize) < state.layout.placed.len() {
+                // Moving an existing app or folder keeps its contents and span.
+                Some(state.layout.placed.remove(src_index as usize))
+            } else {
+                state.remove_source(src_kind, src_index);
+                None
+            };
+            let mut entry = moved.unwrap_or_else(|| PlacedEntry {
+                storage_id: storage_id.to_string(),
+                ..Default::default()
+            });
+            let sc = entry.eff_span_cols().min(cols);
+            let sr = entry.eff_span_rows().min(rows);
+            entry.page = page.max(0);
+            entry.row = row.clamp(0, (rows - sr).max(0));
+            entry.column = column.clamp(0, (cols - sc).max(0));
+            state.layout.placed.push(entry);
+            let new_idx = state.layout.placed.len() - 1;
+            if state.layout.placed[new_idx].is_folder && (sc > 1 || sr > 1) {
+                state.layout.resize_folder(new_idx, sc, sr, cols, rows);
+            } else {
+                state.layout.reflow_for_grid(cols, rows);
+            }
+            state.commit(&window);
+        });
+    }
+
+    {
+        let state = state.clone();
+        let weak = window.as_weak();
+        window.on_fav_app(move |storage_id, index, src_kind, src_index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            state.remove_source(src_kind, src_index);
+            let at = (index.max(0) as usize).min(state.layout.favourites.len());
+            state.layout.favourites.insert(at, storage_id.to_string());
+            state.commit(&window);
+        });
+    }
+
+    {
+        let state = state.clone();
+        let weak = window.as_weak();
+        window.on_merge_app(move |storage_id, page, row, column, src_kind, src_index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            let id = storage_id.to_string();
+            state.remove_source(src_kind, src_index);
+            if let Some(target) = state
+                .layout
+                .placed
+                .iter_mut()
+                .find(|e| e.covers(page, row, column))
+            {
+                if target.is_folder {
+                    if !target.apps.contains(&id) {
+                        target.apps.push(id);
+                    }
+                } else if target.storage_id != id {
+                    let existing = std::mem::take(&mut target.storage_id);
+                    target.is_folder = true;
+                    target.span_cols = 1;
+                    target.span_rows = 1;
+                    target.name = "Folder".to_owned();
+                    target.apps = vec![existing, id];
+                }
+            } else {
+                state.layout.placed.push(PlacedEntry {
+                    storage_id: id,
+                    page,
+                    row,
+                    column,
+                    ..Default::default()
+                });
+            }
+            state.commit(&window);
+        });
+    }
+
+    {
+        let state = state.clone();
+        window.on_rename_folder(move |index, name| {
+            let mut state = state.borrow_mut();
+            if let Some(entry) = state.layout.placed.get_mut(index.max(0) as usize) {
+                if entry.is_folder {
+                    entry.name = name.to_string();
+                }
+            }
+            save_layout(&state.layout);
+        });
+    }
+
+    {
+        let state = state.clone();
+        let weak = window.as_weak();
+        window.on_resize_folder(move |index, span_cols, span_rows| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let cols = window.get_columns().max(2);
+            let rows = window.get_rows().max(2);
+            let mut state = state.borrow_mut();
+            if index >= 0
+                && state
+                    .layout
+                    .resize_folder(index as usize, span_cols, span_rows, cols, rows)
+            {
+                state.commit(&window);
+            }
+        });
+    }
+
+    {
+        let state = state.clone();
+        let weak = window.as_weak();
+        window.on_folder_closed(move || {
+            if let Some(window) = weak.upgrade() {
+                state.borrow().push_to(&window);
+            }
+        });
+    }
+
+    {
+        let state = state.clone();
+        let weak = window.as_weak();
+        window.on_remove_delegate(move |kind, index| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let mut state = state.borrow_mut();
+            state.remove_source(kind, index);
+            state.commit(&window);
+        });
+    }
+
+    plasma_mobile::snapshot::arm(&window, "folio");
+    plasma_mobile::snapshot::arm(&overlay, "folio-overlay");
+    window.run()?;
+    Ok(())
+}
+
+fn build_categories(
+    applications: &[(folio_ui::FolioApp, DesktopMeta)],
+) -> Vec<folio_ui::FolioCategory> {
+    // Matches KDE's /etc/xdg/menus/plasma-applications.menu order.
+    let order = [
+        "Development",
+        "Science & Math",
+        "Education",
+        "Games",
+        "Graphics",
+        "Internet",
+        "Multimedia",
+        "Office",
+        "System",
+        "Utilities",
+        "Help",
+        "Lost & Found",
+    ];
+    order
+        .iter()
+        .filter_map(|name| {
+            let apps: Vec<folio_ui::FolioApp> = applications
+                .iter()
+                .filter(|(_, meta)| meta.categories.iter().any(|c| c == name))
+                .map(|(app, _)| app.clone())
+                .collect();
+            if apps.is_empty() {
+                None
+            } else {
+                Some(folio_ui::FolioCategory {
+                    name: (*name).into(),
+                    apps: ModelRc::new(VecModel::from(apps)),
+                })
+            }
+        })
+        .collect()
+}
+

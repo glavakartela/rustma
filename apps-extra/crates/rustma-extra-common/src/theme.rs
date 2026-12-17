@@ -323,25 +323,25 @@ impl ThemeDef {
         };
 
         let window_bg = req_hex("window_bg")?;
-        let win_rgb = parse_hex_rgb(&window_bg).unwrap();
+        let win_rgb = parse_hex_rgb(&window_bg)
+            .ok_or_else(|| format!("invalid hex color for 'window_bg': {window_bg}"))?;
         let is_light = obj
             .get("is_light")
             .and_then(Value::as_bool)
             .unwrap_or_else(|| luminance(win_rgb) >= 140.0);
 
         let default_text = if is_light { "#232629" } else { "#fcfcfc" };
+        let default_text_rgb = if is_light { (35, 38, 41) } else { (252, 252, 252) };
         let text = opt_hex("text", default_text);
-        let text_rgb = parse_hex_rgb(&text).unwrap();
+        let text_rgb = parse_hex_rgb(&text).unwrap_or(default_text_rgb);
 
-        let card_bg = opt_hex(
-            "card_bg",
-            &format_hex(mix_rgb(
-                win_rgb,
-                if is_light { (255, 255, 255) } else { text_rgb },
-                0.06,
-            )),
+        let default_card_rgb = mix_rgb(
+            win_rgb,
+            if is_light { (255, 255, 255) } else { text_rgb },
+            0.06,
         );
-        let card_rgb = parse_hex_rgb(&card_bg).unwrap();
+        let card_bg = opt_hex("card_bg", &format_hex(default_card_rgb));
+        let card_rgb = parse_hex_rgb(&card_bg).unwrap_or(default_card_rgb);
         let field_bg = opt_hex(
             "field_bg",
             &format_hex(mix_rgb(
@@ -358,7 +358,7 @@ impl ThemeDef {
             &format_hex(mix_rgb(text_rgb, win_rgb, 0.35)),
         );
         let accent = opt_hex("accent", "#3daee9");
-        let accent_rgb = parse_hex_rgb(&accent).unwrap();
+        let accent_rgb = parse_hex_rgb(&accent).unwrap_or((61, 174, 233));
         let accent_pressed = opt_hex("accent_pressed", &format_hex(darken_rgb(accent_rgb, 0.2)));
         let positive = opt_hex("positive", "#27ae60");
         let warning = opt_hex("warning", if is_light { "#f67400" } else { "#fdbc4b" });

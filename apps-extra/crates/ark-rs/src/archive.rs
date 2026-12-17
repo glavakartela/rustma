@@ -100,13 +100,15 @@ impl ArchiveFormat {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "extracted".into());
-        let lower = name.to_lowercase();
         for ext in [
             ".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst", ".tgz", ".txz", ".tbz2", ".tzst", ".tar",
             ".zip", ".7z", ".rar",
         ] {
-            if lower.ends_with(ext) && name.len() > ext.len() {
-                return name[..name.len() - ext.len()].to_string();
+            if name.len() > ext.len() {
+                let split_at = name.len() - ext.len();
+                if name.is_char_boundary(split_at) && name[split_at..].eq_ignore_ascii_case(ext) {
+                    return name[..split_at].to_string();
+                }
             }
         }
         name
@@ -557,7 +559,7 @@ fn extract_tail_after_nth_token(line: &str, count: usize) -> Option<&str> {
         i += 1;
     }
     if i < bytes.len() {
-        Some(&line[i..])
+        line.get(i..)
     } else {
         None
     }
