@@ -145,6 +145,7 @@ export component Main inherits Window {
     public function trigger-home-settle() {
         root.home-settling = false;
         root.home-settle-p = 0.0;
+        home-settle-timer.running = true;
         home-settle-timer.restart();
     }
 
@@ -215,13 +216,12 @@ export component Main inherits Window {
 
     // MobileShell.HomeScreen
     home-screen := Rectangle {
-        private property <length> settle-inset: (1.0 - root.home-settle-p) * 12px;
-        x: self.settle-inset;
-        y: self.settle-inset;
-        width: parent.width - self.settle-inset * 2;
-        height: parent.height - self.settle-inset * 2;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
         background: transparent;
-        opacity: root.home-screen-content-opacity * (0.88 + 0.12 * root.home-settle-p);
+        opacity: root.home-screen-content-opacity * (0.94 + 0.06 * root.home-settle-p);
 
         home-screen-content := Rectangle {
             x: 0px;

@@ -3,10 +3,13 @@
 
 // Gesture bar kept above applications at the bottom edge (a window of its own, see
 // recents.rs), matching Plasma Mobile's GesturePanel.qml.
-//   tap / swipe up   -> home
-//   swipe up further -> recent apps
+//   quick swipe up / tap    -> home
+//   swipe up & hold briefly -> recent apps
 
 export component Main inherits Window {
+    in property <length> pill-width: 110px;
+    in property <length> pill-height: 4px;
+
     callback go-home();
     callback open-recents();
     callback toggle-keyboard();
@@ -19,24 +22,42 @@ export component Main inherits Window {
     preferred-height: 24px;
 
     private property <length> start-y: 0px;
+    private property <length> cur-y: 0px;
+    private property <length> last-y: 0px;
+    private property <float> vy: 0;
     private property <length> drag: 0px;
+    private property <bool> pulled-up: ta.pressed && (root.start-y - root.cur-y >= 24px);
     private property <bool> hold-fired: false;
 
     Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 + root.drag;
-        width: clamp(parent.width * 0.22, 72px, 120px);
-        height: 4px;
-        border-radius: 2px;
-        background: #fcfcfc;
-        opacity: ta.pressed ? 1.0 : 0.8;
+        width: clamp(root.pill-width, 60px, max(60px, min(180px, parent.width - 80px)))
+            + (root.hold-fired ? 18px : (root.pulled-up ? 10px : 0px));
+        height: root.pill-height;
+        border-radius: root.pill-height / 2;
+        background: root.hold-fired ? #ffffff : #fcfcfc;
+        opacity: (ta.pressed || root.pulled-up || root.hold-fired) ? 1.0 : 0.8;
         animate y { duration: root.drag == 0px ? 150ms : 0ms; }
+        animate width { duration: 140ms; easing: ease-out; }
         animate opacity { duration: 100ms; }
     }
 
+    // Decay velocity while stationary so pulling up & pausing arms the hold timer.
     Timer {
-        interval: 450ms;
-        running: ta.pressed && !root.hold-fired && abs(root.drag) < 4px;
+        interval: 40ms;
+        running: ta.pressed && !root.hold-fired && abs(root.vy) >= 0.5;
+        triggered => {
+            root.vy = root.vy * 0.4;
+            if (abs(root.vy) < 0.5) {
+                root.vy = 0;
+            }
+        }
+    }
+
+    Timer {
+        interval: 220ms;
+        running: ta.pressed && !root.hold-fired && (root.start-y - root.cur-y >= 24px) && abs(root.vy) < 4.5;
         triggered => {
             root.hold-fired = true;
             root.open-recents();
@@ -47,22 +68,28 @@ export component Main inherits Window {
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) {
                 root.start-y = self.mouse-y;
+                root.cur-y = self.mouse-y;
+                root.last-y = self.mouse-y;
+                root.vy = 0;
                 root.drag = 0px;
                 root.hold-fired = false;
             } else if (e.kind == PointerEventKind.up) {
                 root.drag = 0px;
+                root.vy = 0;
                 if (!root.hold-fired) {
-                    if (root.start-y - self.mouse-y > 120px) {
-                        root.open-recents();
-                    } else if (root.start-y - self.mouse-y > 16px || abs(root.start-y - self.mouse-y) <= 12px) {
+                    if (root.start-y - self.mouse-y >= 14px || abs(root.start-y - self.mouse-y) <= 10px) {
                         root.go-home();
                     }
                 }
             } else if (e.kind == PointerEventKind.cancel) {
                 root.drag = 0px;
+                root.vy = 0;
             }
         }
         moved => {
+            root.vy = root.vy * 0.5 + (self.mouse-y - root.last-y) / 1px * 0.5;
+            root.last-y = self.mouse-y;
+            root.cur-y = self.mouse-y;
             root.drag = clamp(self.mouse-y - root.start-y, -8px, 0px);
         }
     }

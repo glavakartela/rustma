@@ -105,7 +105,9 @@ export component HomeScreen inherits Rectangle {
         root.launch-visible = true;
         root.launch-opacity = 1.0;
         root.launch-p = 1.0;
+        launch-fade-timer.running = true;
         launch-fade-timer.restart();
+        launch-reset-timer.running = true;
         launch-reset-timer.restart();
         root.launch-app(storage-id);
     }

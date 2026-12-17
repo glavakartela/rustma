@@ -43,6 +43,7 @@ export component HomeScreenPages inherits Rectangle {
                     }
                 } else {
                     root.click-pending = true;
+                    double_click_window.running = true;
                     double_click_window.restart();
                 }
             }
@@ -52,6 +53,7 @@ export component HomeScreenPages inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
                 root.hold-fired = false;
+                hold_window.running = true;
                 hold_window.restart();
             } else if (event.kind == PointerEventKind.up) {
                 hold_window.stop();
@@ -63,6 +65,7 @@ export component HomeScreenPages inherits Rectangle {
         interval: 800ms;
         running: false;
         triggered => {
+            self.running = false;
             root.hold-fired = true;
             root.open-settings();
             root.button-vibrate();
@@ -73,6 +76,7 @@ export component HomeScreenPages inherits Rectangle {
         interval: 400ms;
         running: false;
         triggered => {
+            self.running = false;
             root.click-pending = false;
         }
     }

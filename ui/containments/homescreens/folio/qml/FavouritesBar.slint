@@ -36,6 +36,7 @@ export component FavouritesBar inherits Rectangle {
         interval: 800ms;
         running: false;
         triggered => {
+            self.running = false;
             root.open-settings();
             root.button-vibrate();
         }
@@ -85,6 +86,7 @@ export component FavouritesBar inherits Rectangle {
 
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down) {
+                hold-timer.running = true;
                 hold-timer.restart();
             } else if (event.kind == PointerEventKind.up) {
                 hold-timer.stop();

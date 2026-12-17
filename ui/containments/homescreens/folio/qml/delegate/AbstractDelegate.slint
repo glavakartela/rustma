@@ -48,6 +48,7 @@ export component AbstractDelegate inherits Rectangle {
             self.stop();
             if (!touch-area.pressed) {
                 root.shrinking = false;
+                grow-timer.running = true;
                 grow-timer.restart();
             }
         }
@@ -76,9 +77,11 @@ export component AbstractDelegate inherits Rectangle {
             if (self.pressed) {
                 grow-timer.stop();
                 root.shrinking = true;
+                shrink-timer.running = true;
                 shrink-timer.restart();
             } else if (!shrink-timer.running) {
                 root.shrinking = false;
+                grow-timer.running = true;
                 grow-timer.restart();
             }
         }
