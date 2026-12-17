@@ -55,6 +55,30 @@ pub(crate) fn apply_shell_theme(window: &overlay_ui::Main, pal: &plasma_mobile::
     state.set_negative_color(pal.negative);
 }
 
+pub(crate) fn apply_shell_editor_config(
+    window: &overlay_ui::Main,
+    cfg: &plasma_mobile::appconfig::EditorConfig,
+) {
+    let state = window.global::<overlay_ui::ShellState>();
+    state.set_qs_tile_radius(cfg.qs_tile_radius as f32);
+}
+
+pub(crate) fn apply_navbar_editor_config(
+    window: &navbar_ui::Main,
+    cfg: &plasma_mobile::appconfig::EditorConfig,
+    shown: bool,
+) {
+    window.set_pill_width(cfg.pill_width as f32);
+    window.set_pill_height(cfg.pill_height as f32);
+    if shown {
+        let wanted_h = cfg.navbar_height as f32;
+        let current = window.window().size().to_logical(window.window().scale_factor());
+        if current.width > 1.0 && (current.height - wanted_h).abs() > 0.5 {
+            window.window().set_size(slint::LogicalSize::new(current.width, wanted_h));
+        }
+    }
+}
+
 macro_rules! apply_kb_theme_fn {
     ($fn_name:ident, $ui:ident) => {
         pub(crate) fn $fn_name(window: &$ui::Main, pal: &plasma_mobile::theme::ThemePalette) {
@@ -112,6 +136,7 @@ macro_rules! shell_glue {
             let state = window.global::<ShellState>();
             let initial_pal = plasma_mobile::theme::active_theme().to_palette();
             apply_shell_theme(window, &initial_pal);
+            apply_shell_editor_config(window, &plasma_mobile::appconfig::editor_config());
             let last_pal = Rc::new(RefCell::new(initial_pal));
             state.set_status_bar_height(plasma_mobile::appconfig::statusbar_height());
             state.set_user_name(shellbackend::current_user_name().into());
@@ -832,18 +857,25 @@ impl KeyboardPanel {
 /// keeps its own bottom gestures) and never in docked mode, where apps are normal windows.
 pub(crate) struct NavBar {
     pub(crate) window: navbar_ui::Main,
-    shown: std::cell::Cell<bool>,
+    pub(crate) shown: Arc<AtomicBool>,
+    pub(crate) height_px: Arc<AtomicI32>,
 }
 
 impl NavBar {
     pub(crate) fn new(home_size: Rc<dyn Fn() -> (f32, f32)>, kb_panel: Rc<KeyboardPanel>) -> Rc<NavBar> {
         let window = navbar_ui::Main::new().expect("navigation bar window");
+        let editor = plasma_mobile::appconfig::editor_config();
+        apply_navbar_editor_config(&window, &editor, false);
         window.on_go_home(recents::go_home);
         window.on_toggle_keyboard(move || {
             kb_panel.toggle();
         });
         let _ = home_size;
-        Rc::new(NavBar { window, shown: std::cell::Cell::new(false) })
+        Rc::new(NavBar {
+            window,
+            shown: Arc::new(AtomicBool::new(false)),
+            height_px: Arc::new(AtomicI32::new(editor.navbar_height)),
+        })
     }
 
     pub(crate) fn update(&self, home_size: &dyn Fn() -> (f32, f32), app_visible: bool) {
@@ -851,17 +883,18 @@ impl NavBar {
             && app_visible
             && !shellbackend::flag("convergenceModeEnabled", false);
         let (width, _) = home_size();
-        if want && !self.shown.get() {
+        if want && !self.shown.load(Ordering::Acquire) {
             let _ = self.window.show();
-            self.shown.set(true);
-        } else if !want && self.shown.get() {
+            self.shown.store(true, Ordering::Release);
+        } else if !want && self.shown.load(Ordering::Acquire) {
             let _ = self.window.hide();
-            self.shown.set(false);
+            self.shown.store(false, Ordering::Release);
         }
         if want {
+            let wanted_h = self.height_px.load(Ordering::Relaxed) as f32;
             let current = self.window.window().size().to_logical(self.window.window().scale_factor());
-            if (current.width - width).abs() > 0.5 || (current.height - 24.0).abs() > 0.5 {
-                self.window.window().set_size(slint::LogicalSize::new(width, 24.0));
+            if (current.width - width).abs() > 0.5 || (current.height - wanted_h).abs() > 0.5 {
+                self.window.window().set_size(slint::LogicalSize::new(width, wanted_h));
             }
         }
     }

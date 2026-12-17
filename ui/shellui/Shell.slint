@@ -68,6 +68,7 @@ export global ShellState {
 
     // quick settings
     in property <[QsTile]> tiles: [];
+    in property <length> qs-tile-radius: 12px;
     in-out property <float> brightness: 0.5;
     in property <bool> brightness-available: true;
     in-out property <bool> brightness-dragging: false;
@@ -483,13 +484,13 @@ component TileView inherits Rectangle {
     // 1px soft shadow below tile
     Rectangle {
         y: 1px;
-        border-radius: 5px;
+        border-radius: ShellState.qs-tile-radius;
         background: #00000014;
     }
 
     // tile surface
     Rectangle {
-        border-radius: 5px;
+        border-radius: ShellState.qs-tile-radius;
         background: root.tile.on
             ? (ta.pressed ? ShellState.accent-pressed : root.on-bg)
             : (ta.pressed ? root.off-bg.darker(0.12) : root.off-bg);

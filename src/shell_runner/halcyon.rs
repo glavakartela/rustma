@@ -13,11 +13,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
-    apply_halcyon_kb_theme, apply_keyboard_panel_theme, apply_shell_theme, attach_overlay_shell,
-    backdrop_image, debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon_px,
-    load_wallpaper_pair, make_home_size, watch_config_and_themes, KeyboardPanel, NavBar,
+    apply_halcyon_kb_theme, apply_keyboard_panel_theme, apply_navbar_editor_config,
+    apply_shell_editor_config, apply_shell_theme, attach_overlay_shell, backdrop_image,
+    debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon_px, load_wallpaper_pair,
+    make_home_size, watch_config_and_themes, KeyboardPanel, NavBar,
 };
-use crate::{halcyon_ui, overlay_ui, recents};
+use crate::{halcyon_ui, overlay_ui, recents, shellbackend};
 
 fn apply_halcyon_theme(window: &halcyon_ui::Main) {
     let active = plasma_mobile::theme::active_theme();
@@ -584,7 +585,9 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let storage_id = storage_id.to_string();
         std::thread::spawn(move || {
             if let Some(desktop_file) = find_desktop_file(&storage_id) {
-                let _ = Command::new("kioclient").arg("exec").arg(desktop_file).spawn();
+                if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
+                    eprintln!("Could not launch {storage_id}: {error}");
+                }
             }
         });
     });
@@ -596,14 +599,7 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     });
     window.on_trigger_wallpaper_selector(|| {
-        std::thread::spawn(|| {
-            // Prefer Plasma's wallpaper KCM; fall back to the general settings app.
-            if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
-                if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
-                    eprintln!("Could not open the wallpaper settings: {error}");
-                }
-            }
-        });
+        std::thread::spawn(|| shellbackend::open_settings("native:themes"));
     });
 
     {
@@ -661,39 +657,79 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     let _shell = attach_overlay_shell(&overlay, backdrop_image(), home_size.clone(), kb_panel.clone());
     overlay.show()?;
     debug_open_drawer(overlay.as_weak());
-    // Event-driven theme watch via Linux inotify (replaces 1.5s polling timer).
+    let managed_nav = if recents::manage_windows() {
+        Some(NavBar::new(home_size.clone(), kb_panel.clone()))
+    } else {
+        None
+    };
+    // Event-driven theme & [Editor] watch via Linux inotify (replaces polling timers).
     {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
         let kb_weak = kb_panel.window.as_weak();
-        let last_stamp = Arc::new(Mutex::new(plasma_mobile::theme::theme_content_stamp()));
+        let nav_hooks = managed_nav
+            .as_ref()
+            .map(|n| (n.window.as_weak(), n.shown.clone(), n.height_px.clone()));
+        let last_stamp = Arc::new(Mutex::new((
+            plasma_mobile::theme::theme_content_stamp(),
+            plasma_mobile::appconfig::editor_config(),
+        )));
         watch_config_and_themes(move || {
-            let now = plasma_mobile::theme::theme_content_stamp();
-            let changed = last_stamp
+            let now_theme = plasma_mobile::theme::theme_content_stamp();
+            let now_editor = plasma_mobile::appconfig::editor_config();
+            let diff = last_stamp
                 .lock()
                 .map(|mut prev| {
-                    if *prev != now {
-                        *prev = now;
-                        true
-                    } else {
-                        false
+                    let theme_changed = prev.0 != now_theme;
+                    let editor_changed = prev.1 != now_editor;
+                    let prev_editor = prev.1;
+                    if theme_changed || editor_changed {
+                        *prev = (now_theme, now_editor);
                     }
+                    (theme_changed, editor_changed, prev_editor)
                 })
-                .unwrap_or(true);
-            if changed {
+                .unwrap_or((true, true, plasma_mobile::appconfig::EditorConfig::default()));
+            let (theme_changed, editor_changed, prev_editor) = diff;
+            if theme_changed || editor_changed {
                 let weak = weak.clone();
                 let overlay_weak = overlay_weak.clone();
                 let kb_weak = kb_weak.clone();
+                let nav_hooks = nav_hooks.clone();
                 let _ = slint::invoke_from_event_loop(move || {
-                    let pal = plasma_mobile::theme::active_theme().to_palette();
-                    if let Some(w) = weak.upgrade() {
-                        apply_halcyon_theme(&w);
+                    if theme_changed {
+                        let pal = plasma_mobile::theme::active_theme().to_palette();
+                        if let Some(w) = weak.upgrade() {
+                            apply_halcyon_theme(&w);
+                        }
+                        if let Some(ov) = overlay_weak.upgrade() {
+                            apply_shell_theme(&ov, &pal);
+                        }
+                        if let Some(kb) = kb_weak.upgrade() {
+                            apply_keyboard_panel_theme(&kb, &pal);
+                        }
                     }
-                    if let Some(ov) = overlay_weak.upgrade() {
-                        apply_shell_theme(&ov, &pal);
-                    }
-                    if let Some(kb) = kb_weak.upgrade() {
-                        apply_keyboard_panel_theme(&kb, &pal);
+                    if editor_changed {
+                        if let Some(ov) = overlay_weak.upgrade() {
+                            apply_shell_editor_config(&ov, &now_editor);
+                        }
+                        if let Some((nav_weak, nav_shown, nav_height_px)) = nav_hooks {
+                            nav_height_px.store(now_editor.navbar_height, Ordering::Relaxed);
+                            if let Some(nv) = nav_weak.upgrade() {
+                                apply_navbar_editor_config(
+                                    &nv,
+                                    &now_editor,
+                                    nav_shown.load(Ordering::Acquire),
+                                );
+                            }
+                        }
+                        if prev_editor.kwin_effects_differ(&now_editor) {
+                            recents::apply_editor_kwin_effects(now_editor);
+                        }
+                        if prev_editor.navbar_height != now_editor.navbar_height
+                            && recents::manage_windows()
+                        {
+                            recents::reload_policy();
+                        }
                     }
                 });
             }
@@ -710,7 +746,7 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             });
         }
     }
-    let _halcyon_recents_guard = if recents::manage_windows() {
+    let _halcyon_recents_guard = if let Some(nav) = managed_nav {
         let wake_pending = Arc::new(AtomicBool::new(false));
         let wake_flag = wake_pending.clone();
         let recents_backend = recents::start_with_wake(Arc::new(move || {
@@ -726,7 +762,6 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                 });
             }
         }));
-        let nav = NavBar::new(home_size.clone(), kb_panel.clone());
         {
             let weak = window.as_weak();
             nav.window.on_go_home(move || {

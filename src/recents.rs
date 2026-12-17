@@ -353,6 +353,51 @@ fn load_kwin_effect(conn: &zbus::blocking::Connection, effect: &str) {
     }
 }
 
+fn unload_kwin_effect(conn: &zbus::blocking::Connection, effect: &str) {
+    if let Ok(effects) =
+        zbus::blocking::Proxy::new(conn, KWIN_DEST, KWIN_EFFECTS_PATH, KWIN_EFFECTS_IFACE)
+    {
+        let _: Result<(), _> = effects.call("unloadEffect", &(effect,));
+    }
+}
+
+fn set_kwin_effect(conn: &zbus::blocking::Connection, effect: &str, enabled: bool) {
+    if enabled {
+        load_kwin_effect(conn, effect);
+    } else {
+        unload_kwin_effect(conn, effect);
+    }
+}
+
+fn apply_editor_kwin_effects_on(
+    conn: &zbus::blocking::Connection,
+    cfg: &plasma_mobile::appconfig::EditorConfig,
+) {
+    for (effect, enabled) in [
+        ("wobblywindows", cfg.kwin_wobbly_windows),
+        ("magiclamp", cfg.kwin_magic_lamp),
+        ("blur", cfg.kwin_blur),
+        ("diminactive", cfg.kwin_dim_inactive),
+        ("translucency", cfg.kwin_translucency),
+        ("cube", cfg.kwin_cube),
+    ] {
+        set_kwin_effect(conn, effect, enabled);
+    }
+}
+
+/// Applies optional KWin effects configured under `[Editor]` in `plasmamobilerc`
+/// (only active inside the mobile session where `manage_windows()` is true).
+pub fn apply_editor_kwin_effects(cfg: plasma_mobile::appconfig::EditorConfig) {
+    if !manage_windows() {
+        return;
+    }
+    thread::spawn(move || {
+        if let Ok(conn) = zbus::blocking::Connection::session() {
+            apply_editor_kwin_effects_on(&conn, &cfg);
+        }
+    });
+}
+
 fn reconfigure_kwin(conn: &zbus::blocking::Connection) {
     if let Ok(kwin) = zbus::blocking::Proxy::new(conn, KWIN_DEST, "/KWin", KWIN_DEST) {
         let _: Result<(), _> = kwin.call("reconfigure", &());
@@ -425,6 +470,7 @@ fn monitor_script() -> String {
     // "Auto Hide Panels": apps use the whole screen, the status bar is pulled in on demand.
     let autohide = crate::shellbackend::flag("autoHidePanelsEnabled", false);
     let top = plasma_mobile::appconfig::statusbar_height().round() as i32;
+    let nav = plasma_mobile::appconfig::editor_config().navbar_height;
     format!(
         r#"
 var ourPid = {pid};
@@ -433,7 +479,7 @@ var docked = {docked};
 var autohide = {autohide};
 var TOP = autohide ? 0 : {top};
 // Bottom strip kept free for the navigation bar (not in docked mode, which uses normal windows).
-var NAV = 24;
+var NAV = {nav};
 function dbg(m) {{ callDBus("{SERVICE}", "{PATH}", "{SERVICE}", "Log", String(m)); }}
 {JS_WINDOW_PREDICATES}
 var lastFocus = null;
@@ -780,6 +826,11 @@ pub fn start_with_wake(wake: WakeCallback) -> Recents {
                     ] {
                         load_kwin_effect(&connection, effect);
                     }
+                    // Apply optional KWin effects persisted by rustma-editor in [Editor].
+                    apply_editor_kwin_effects_on(
+                        &connection,
+                        &plasma_mobile::appconfig::editor_config(),
+                    );
                     // Enable KWin's virtual keyboard ONLY inside our isolated DE session
                     // so `plasma-mobile-keyboard` (--inputmethod) activates automatically.
                     vk_set_property(&connection, "enabled", true);

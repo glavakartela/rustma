@@ -11,6 +11,7 @@ import { RecentWindow } from "AppData.slint";
 export component RecentsView inherits Rectangle {
     in property <[RecentWindow]> windows: [];
     in property <float> progress: 0;
+    in property <length> card-radius: 12px;
     in property <image> icon-close;
     in property <image> icon-clear;
     in property <image> icon-none;
@@ -195,7 +196,7 @@ export component RecentsView inherits Rectangle {
             y: root.header-h;
             width: parent.width;
             height: parent.height - root.header-h;
-            border-radius: 12px;
+            border-radius: root.card-radius;
             background: Theme.card-bg;
             border-width: 1px;
             border-color: Theme.border;
@@ -230,6 +231,7 @@ export component RecentsView inherits Rectangle {
             triggered => {
                 self.running = false;
                 root.close-window(win.id);
+                restore-timer.running = true;
                 restore-timer.restart();
             }
         }
@@ -282,6 +284,7 @@ export component RecentsView inherits Rectangle {
                         if (card.lift < -root.card-h * 0.42 || (card.vy < -22 && card.lift < -root.card-h * 0.22)) {
                             card.dismissing = true;
                             card.lift = -root.height * 0.55;
+                            closing-timer.running = true;
                             closing-timer.restart();
                         } else {
                             card.lift = 0px;
@@ -331,6 +334,7 @@ export component RecentsView inherits Rectangle {
                 clicked => {
                     card.dismissing = true;
                     card.lift = -root.height * 0.55;
+                    closing-timer.running = true;
                     closing-timer.restart();
                 }
             }
@@ -371,6 +375,7 @@ export component RecentsView inherits Rectangle {
             clicked => {
                 if (!root.dismissing-all) {
                     root.dismissing-all = true;
+                    close-all-timer.running = true;
                     close-all-timer.restart();
                 }
             }

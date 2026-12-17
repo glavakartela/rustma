@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
-    apply_folio_kb_theme, apply_keyboard_panel_theme, apply_shell_theme, attach_overlay_shell,
-    backdrop_image, debug_open_drawer, desktop_meta_for, launch_desktop_entry, load_icon,
-    load_icon_px, load_wallpaper_pair, make_home_size, shrink_rgba, wallpaper_path,
-    watch_config_and_themes, DesktopMeta, KeyboardPanel, NavBar,
+    apply_folio_kb_theme, apply_keyboard_panel_theme, apply_navbar_editor_config,
+    apply_shell_editor_config, apply_shell_theme, attach_overlay_shell, backdrop_image,
+    debug_open_drawer, desktop_meta_for, launch_desktop_entry, load_icon, load_icon_px,
+    load_wallpaper_pair, make_home_size, shrink_rgba, wallpaper_path, watch_config_and_themes,
+    DesktopMeta, KeyboardPanel, NavBar,
 };
 use crate::{folio_ui, overlay_ui, recents, shellbackend, svgicon};
 
@@ -63,6 +64,19 @@ fn apply_folio_theme_def(window: &folio_ui::Main, active: &plasma_mobile::theme:
 fn apply_folio_theme(window: &folio_ui::Main) {
     let active = plasma_mobile::theme::active_theme();
     apply_folio_theme_def(window, &active);
+}
+
+fn apply_folio_editor_config(
+    window: &folio_ui::Main,
+    cfg: &plasma_mobile::appconfig::EditorConfig,
+) {
+    window.set_dock_radius(cfg.dock_radius as f32);
+    window.set_dock_margin_x(cfg.dock_margin_x as f32);
+    window.set_dock_bottom_offset(cfg.dock_bottom_offset as f32);
+    window.set_dock_opacity((cfg.dock_opacity as f32 / 100.0).clamp(0.0, 1.0));
+    window.set_pill_width(cfg.pill_width as f32);
+    window.set_pill_height(cfg.pill_height as f32);
+    window.set_recents_card_radius(cfg.recents_card_radius as f32);
 }
 
 struct FolioState {
@@ -248,6 +262,8 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
 
     let window = folio_ui::Main::new()?;
     apply_folio_theme(&window);
+    let initial_editor = plasma_mobile::appconfig::editor_config();
+    apply_folio_editor_config(&window, &initial_editor);
     // Keep the home screen content below the (configurable) status bar.
     window.set_top_margin(plasma_mobile::appconfig::statusbar_height());
 
@@ -372,6 +388,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     let shared_sync_stamp = Arc::new(Mutex::new((
         plasma_mobile::theme::theme_content_stamp(),
         grid_cfg,
+        initial_editor,
     )));
 
     {
@@ -426,13 +443,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     });
     window.on_open_wallpaper_selector(|| {
-        std::thread::spawn(|| {
-            if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
-                if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
-                    eprintln!("Could not open wallpaper settings: {error}");
-                }
-            }
-        });
+        std::thread::spawn(|| shellbackend::open_settings("native:themes"));
     });
 
     let categories_vec = build_categories(&apps_with_meta);
@@ -442,6 +453,8 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     state.borrow().push_to(&window);
     let folio_home_size = make_home_size(window.as_weak());
     let kb_panel = KeyboardPanel::new(folio_home_size.clone());
+    let nav_size = folio_home_size.clone();
+    let nav = NavBar::new(nav_size.clone(), kb_panel.clone());
     let overlay = overlay_ui::Main::new()?;
     let _shell = attach_overlay_shell(&overlay, backdrop_image(), folio_home_size.clone(), kb_panel.clone());
     overlay.show()?;
@@ -505,9 +518,13 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
         let kb_weak = kb_panel.window.as_weak();
+        let nav_weak = nav.window.as_weak();
+        let nav_shown = nav.shown.clone();
+        let nav_height_px = nav.height_px.clone();
         let state = state.clone();
         let last_ui_theme = RefCell::new(plasma_mobile::theme::theme_content_stamp());
         let last_ui_grid = RefCell::new(grid_cfg);
+        let last_ui_editor = RefCell::new(initial_editor);
         FOLIO_LIVE_SYNC_HANDLER.with(|slot| {
             *slot.borrow_mut() = Some(Box::new(move || {
                 let now_stamp = plasma_mobile::theme::theme_content_stamp();
@@ -535,6 +552,27 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                         st.push_to(&w);
                     }
                 }
+                let now_editor = plasma_mobile::appconfig::editor_config();
+                if *last_ui_editor.borrow() != now_editor {
+                    let prev_editor = *last_ui_editor.borrow();
+                    *last_ui_editor.borrow_mut() = now_editor;
+                    if let Some(w) = weak.upgrade() {
+                        apply_folio_editor_config(&w, &now_editor);
+                    }
+                    if let Some(ov) = overlay_weak.upgrade() {
+                        apply_shell_editor_config(&ov, &now_editor);
+                    }
+                    nav_height_px.store(now_editor.navbar_height, Ordering::Relaxed);
+                    if let Some(nv) = nav_weak.upgrade() {
+                        apply_navbar_editor_config(&nv, &now_editor, nav_shown.load(Ordering::Acquire));
+                    }
+                    if prev_editor.kwin_effects_differ(&now_editor) {
+                        recents::apply_editor_kwin_effects(now_editor);
+                    }
+                    if prev_editor.navbar_height != now_editor.navbar_height && recents::manage_windows() {
+                        recents::reload_policy();
+                    }
+                }
             }));
         });
         let sync_pending = Arc::new(AtomicBool::new(false));
@@ -544,6 +582,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             let now = (
                 plasma_mobile::theme::theme_content_stamp(),
                 plasma_mobile::appconfig::folio_grid_config(),
+                plasma_mobile::appconfig::editor_config(),
             );
             let changed = sync_stamp
                 .lock()
@@ -606,8 +645,6 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     let recents_model = Rc::new(VecModel::<folio_ui::RecentWindow>::default());
     window.set_recent_windows(ModelRc::from(recents_model.clone()));
     let recents_model = recents_model.clone();
-    let nav_size = folio_home_size.clone();
-    let nav = NavBar::new(nav_size.clone(), kb_panel.clone());
     {
         let weak = window.as_weak();
         nav.window.on_go_home(move || {

@@ -30,6 +30,10 @@ export component FolioHomeScreen inherits Rectangle {
     in property <length> bottom-margin: 0px;
     in property <length> left-margin: 0px;
     in property <length> right-margin: 0px;
+    in property <length> dock-radius: 0px;
+    in property <length> dock-margin-x: 0px;
+    in property <length> dock-bottom-offset: 0px;
+    in property <float> dock-opacity: 0.20;
     in property <bool> interactive: true;
 
     in property <[PlacedItem]> placed: [];
@@ -225,7 +229,7 @@ export component FolioHomeScreen inherits Rectangle {
         ? (root.delegate-icon-size + Theme.small-spacing + root.label-height + 20px)
         : max(root.delegate-icon-size + 22px, 68px);
     private property <length> fav-distance: root.bottom-margin > 0px ? 6px : 14px;
-    private property <length> fav-y: root.height - root.bottom-margin - root.fav-distance - root.fav-h;
+    private property <length> fav-y: root.height - root.bottom-margin - root.fav-distance - root.fav-h - root.dock-bottom-offset;
     private property <length> pages-x: root.left-margin;
     private property <length> pages-y: root.top-margin;
     private property <length> pages-w: max(0px, root.width - root.left-margin - root.right-margin);
@@ -377,7 +381,9 @@ export component FolioHomeScreen inherits Rectangle {
         root.launch-visible = true;
         root.launch-opacity = 1.0;
         root.launch-p = 1.0;
+        launch-fade-timer.running = true;
         launch-fade-timer.restart();
+        launch-reset-timer.running = true;
         launch-reset-timer.restart();
         root.launch(app.storage-id);
     }
@@ -579,6 +585,7 @@ export component FolioHomeScreen inherits Rectangle {
             if (right) {
                 root.g-long();
             } else if (kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 7 || kind == 10 || kind == 11) {
+                long-timer.running = true;
                 long-timer.restart();
             }
         }
@@ -805,6 +812,7 @@ export component FolioHomeScreen inherits Rectangle {
                             root.trigger-device-lock();
                         } else {
                             root.tap-armed = true;
+                            double-tap-timer.running = true;
                             double-tap-timer.restart();
                         }
                     }
@@ -1217,12 +1225,15 @@ export component FolioHomeScreen inherits Rectangle {
 
         // Favourites bar scrim (hidden in Settings mode).
         if root.show-favourites-background : Rectangle {
-            x: 0px;
+            x: root.dock-margin-x;
             y: root.fav-y;
-            width: parent.width;
-            height: parent.height - root.fav-y;
-            background: #ffffff33;
-            opacity: 1.0 - root.settings-progress;
+            width: max(0px, parent.width - root.dock-margin-x * 2);
+            height: (root.dock-bottom-offset > 0px || root.dock-radius > 0px || root.dock-margin-x > 0px)
+                ? root.fav-h
+                : (parent.height - root.fav-y);
+            border-radius: root.dock-radius;
+            background: #ffffff;
+            opacity: (1.0 - root.settings-progress) * root.dock-opacity;
         }
 
         // Favourites (hidden in Settings mode).

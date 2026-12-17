@@ -599,6 +599,161 @@ pub fn trigger_key_feedback(haptics_enabled: bool, sound_enabled: bool) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Live [Editor] customization settings ([Editor] in plasmamobilerc)
+// ---------------------------------------------------------------------------
+
+pub const EDITOR_GROUP: &str = "Editor";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EditorConfig {
+    pub corner_radius: i32,
+    pub dock_radius: i32,
+    pub dock_margin_x: i32,
+    pub dock_bottom_offset: i32,
+    pub dock_opacity: i32,
+    pub navbar_height: i32,
+    pub pill_width: i32,
+    pub pill_height: i32,
+    pub qs_tile_radius: i32,
+    pub recents_card_radius: i32,
+    pub kwin_wobbly_windows: bool,
+    pub kwin_magic_lamp: bool,
+    pub kwin_blur: bool,
+    pub kwin_dim_inactive: bool,
+    pub kwin_translucency: bool,
+    pub kwin_cube: bool,
+    pub kwin_animation_speed: f32,
+}
+
+impl Default for EditorConfig {
+    fn default() -> Self {
+        Self {
+            corner_radius: 12,
+            dock_radius: 0,
+            dock_margin_x: 0,
+            dock_bottom_offset: 0,
+            dock_opacity: 20,
+            navbar_height: 24,
+            pill_width: 110,
+            pill_height: 4,
+            qs_tile_radius: 12,
+            recents_card_radius: 12,
+            kwin_wobbly_windows: false,
+            kwin_magic_lamp: false,
+            kwin_blur: true,
+            kwin_dim_inactive: false,
+            kwin_translucency: false,
+            kwin_cube: false,
+            kwin_animation_speed: 1.0,
+        }
+    }
+}
+
+impl EditorConfig {
+    pub fn kwin_effects_differ(&self, other: &Self) -> bool {
+        self.kwin_wobbly_windows != other.kwin_wobbly_windows
+            || self.kwin_magic_lamp != other.kwin_magic_lamp
+            || self.kwin_blur != other.kwin_blur
+            || self.kwin_dim_inactive != other.kwin_dim_inactive
+            || self.kwin_translucency != other.kwin_translucency
+            || self.kwin_cube != other.kwin_cube
+    }
+}
+
+fn parse_i32_clamped(raw: Option<&str>, default: i32, min: i32, max: i32) -> i32 {
+    raw.and_then(|v| v.trim().parse::<i32>().ok())
+        .unwrap_or(default)
+        .clamp(min, max)
+}
+
+fn parse_f32_clamped(raw: Option<&str>, default: f32, min: f32, max: f32) -> f32 {
+    raw.and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(default)
+        .clamp(min, max)
+}
+
+fn parse_bool_str(raw: Option<&str>, default: bool) -> bool {
+    match raw.map(str::trim) {
+        Some("true") | Some("1") | Some("yes") => true,
+        Some("false") | Some("0") | Some("no") => false,
+        _ => default,
+    }
+}
+
+/// Parses an `[Editor]` config using a custom key lookup closure (accepts
+/// `snake_case`, `camelCase`, and `rustma-editor`'s unprefixed KWin keys,
+/// applying defaults and clamping).
+pub fn parse_editor_config<F: Fn(&str) -> Option<String>>(lookup: F) -> EditorConfig {
+    let get = |keys: &[&str]| keys.iter().find_map(|k| lookup(k));
+    let def = EditorConfig::default();
+    let raw_anim_speed = get(&["kwin_animation_speed", "kwinAnimationSpeed"])
+        .map(|s| parse_f32_clamped(Some(s.as_str()), def.kwin_animation_speed, 0.25, 2.0))
+        .or_else(|| {
+            get(&["animation_speed", "animationSpeed"]).map(|s| {
+                let parsed = s
+                    .trim()
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .map(|v| if v > 2.0 { v / 100.0 } else { v })
+                    .unwrap_or(def.kwin_animation_speed);
+                parsed.clamp(0.25, 2.0)
+            })
+        })
+        .unwrap_or(def.kwin_animation_speed);
+
+    EditorConfig {
+        corner_radius: parse_i32_clamped(get(&["corner_radius", "cornerRadius"]).as_deref(), def.corner_radius, 0, 28),
+        dock_radius: parse_i32_clamped(get(&["dock_radius", "dockRadius"]).as_deref(), def.dock_radius, 0, 28),
+        dock_margin_x: parse_i32_clamped(get(&["dock_margin_x", "dockMarginX"]).as_deref(), def.dock_margin_x, 0, 24),
+        dock_bottom_offset: parse_i32_clamped(get(&["dock_bottom_offset", "dockBottomOffset"]).as_deref(), def.dock_bottom_offset, 0, 36),
+        dock_opacity: parse_i32_clamped(get(&["dock_opacity", "dockOpacity"]).as_deref(), def.dock_opacity, 0, 100),
+        navbar_height: parse_i32_clamped(get(&["navbar_height", "navbarHeight"]).as_deref(), def.navbar_height, 16, 40),
+        pill_width: parse_i32_clamped(get(&["pill_width", "pillWidth"]).as_deref(), def.pill_width, 60, 180),
+        pill_height: parse_i32_clamped(get(&["pill_height", "pillHeight"]).as_deref(), def.pill_height, 2, 8),
+        qs_tile_radius: parse_i32_clamped(get(&["qs_tile_radius", "qsTileRadius"]).as_deref(), def.qs_tile_radius, 4, 24),
+        recents_card_radius: parse_i32_clamped(get(&["recents_card_radius", "recentsCardRadius"]).as_deref(), def.recents_card_radius, 4, 24),
+        kwin_wobbly_windows: parse_bool_str(get(&["kwin_wobbly_windows", "kwinWobblyWindows", "wobbly_windows", "wobblyWindows"]).as_deref(), def.kwin_wobbly_windows),
+        kwin_magic_lamp: parse_bool_str(get(&["kwin_magic_lamp", "kwinMagicLamp", "magic_lamp", "magicLamp"]).as_deref(), def.kwin_magic_lamp),
+        kwin_blur: parse_bool_str(get(&["kwin_blur", "kwinBlur", "blur"]).as_deref(), def.kwin_blur),
+        kwin_dim_inactive: parse_bool_str(get(&["kwin_dim_inactive", "kwinDimInactive", "dim_inactive", "dimInactive"]).as_deref(), def.kwin_dim_inactive),
+        kwin_translucency: parse_bool_str(get(&["kwin_translucency", "kwinTranslucency", "translucency"]).as_deref(), def.kwin_translucency),
+        kwin_cube: parse_bool_str(get(&["kwin_cube", "kwinCube", "cube"]).as_deref(), def.kwin_cube),
+        kwin_animation_speed: raw_anim_speed,
+    }
+}
+
+/// Reads live `[Editor]` customization settings from `~/.config/plasmamobilerc`.
+pub fn editor_config() -> EditorConfig {
+    let text = match fs::read_to_string(config_file()) {
+        Ok(t) => t,
+        Err(_) => return EditorConfig::default(),
+    };
+    let mut map = std::collections::HashMap::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if let Some(name) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            current = name.trim().to_string();
+            continue;
+        }
+        if current == EDITOR_GROUP {
+            if let Some((name, value)) = line.split_once('=') {
+                map.insert(name.trim().to_string(), value.trim().to_string());
+            }
+        }
+    }
+    parse_editor_config(|k| map.get(k).cloned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -633,5 +788,116 @@ mod tests {
         assert_eq!(parse_folio_grid(Some("5"), Some("7")), FolioGridConfig { columns: 5, rows: 7 });
         assert_eq!(parse_folio_grid(Some("1"), Some("20")), FolioGridConfig { columns: 3, rows: 8 });
         assert_eq!(parse_folio_grid(Some("bad"), Some("")), FolioGridConfig { columns: 4, rows: 6 });
+    }
+
+    #[test]
+    fn editor_config_defaults_match_spec() {
+        let cfg = parse_editor_config(|_| None);
+        assert_eq!(cfg, EditorConfig::default());
+        assert_eq!(cfg.corner_radius, 12);
+        assert_eq!(cfg.dock_radius, 0);
+        assert_eq!(cfg.dock_margin_x, 0);
+        assert_eq!(cfg.dock_bottom_offset, 0);
+        assert_eq!(cfg.dock_opacity, 20);
+        assert_eq!(cfg.navbar_height, 24);
+        assert_eq!(cfg.pill_width, 110);
+        assert_eq!(cfg.pill_height, 4);
+        assert_eq!(cfg.qs_tile_radius, 12);
+        assert_eq!(cfg.recents_card_radius, 12);
+        assert!(!cfg.kwin_wobbly_windows);
+        assert!(!cfg.kwin_magic_lamp);
+        assert!(cfg.kwin_blur);
+        assert!(!cfg.kwin_dim_inactive);
+        assert!(!cfg.kwin_translucency);
+        assert!(!cfg.kwin_cube);
+        assert!((cfg.kwin_animation_speed - 1.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn editor_config_clamps_out_of_range_and_parses_values() {
+        let low = parse_editor_config(|k| match k {
+            "corner_radius" => Some("-5".into()),
+            "dock_radius" => Some("-10".into()),
+            "dock_margin_x" => Some("-1".into()),
+            "dock_bottom_offset" => Some("-3".into()),
+            "dock_opacity" => Some("-20".into()),
+            "navbar_height" => Some("4".into()),
+            "pill_width" => Some("10".into()),
+            "pill_height" => Some("0".into()),
+            "qs_tile_radius" => Some("1".into()),
+            "recents_card_radius" => Some("0".into()),
+            "kwin_wobbly_windows" => Some("true".into()),
+            "kwin_magic_lamp" => Some("1".into()),
+            "kwin_blur" => Some("false".into()),
+            "kwin_dim_inactive" => Some("yes".into()),
+            "kwin_translucency" => Some("true".into()),
+            "kwin_cube" => Some("1".into()),
+            "kwin_animation_speed" => Some("0.01".into()),
+            _ => None,
+        });
+        assert_eq!(low.corner_radius, 0);
+        assert_eq!(low.dock_radius, 0);
+        assert_eq!(low.dock_margin_x, 0);
+        assert_eq!(low.dock_bottom_offset, 0);
+        assert_eq!(low.dock_opacity, 0);
+        assert_eq!(low.navbar_height, 16);
+        assert_eq!(low.pill_width, 60);
+        assert_eq!(low.pill_height, 2);
+        assert_eq!(low.qs_tile_radius, 4);
+        assert_eq!(low.recents_card_radius, 4);
+        assert!(low.kwin_wobbly_windows);
+        assert!(low.kwin_magic_lamp);
+        assert!(!low.kwin_blur);
+        assert!(low.kwin_dim_inactive);
+        assert!(low.kwin_translucency);
+        assert!(low.kwin_cube);
+        assert!((low.kwin_animation_speed - 0.25).abs() < f32::EPSILON);
+
+        let high = parse_editor_config(|k| match k {
+            "corner_radius" => Some("99".into()),
+            "dock_radius" => Some("99".into()),
+            "dock_margin_x" => Some("99".into()),
+            "dock_bottom_offset" => Some("99".into()),
+            "dock_opacity" => Some("250".into()),
+            "navbar_height" => Some("100".into()),
+            "pill_width" => Some("500".into()),
+            "pill_height" => Some("40".into()),
+            "qs_tile_radius" => Some("99".into()),
+            "recents_card_radius" => Some("99".into()),
+            "kwin_animation_speed" => Some("9.5".into()),
+            _ => None,
+        });
+        assert_eq!(high.corner_radius, 28);
+        assert_eq!(high.dock_radius, 28);
+        assert_eq!(high.dock_margin_x, 24);
+        assert_eq!(high.dock_bottom_offset, 36);
+        assert_eq!(high.dock_opacity, 100);
+        assert_eq!(high.navbar_height, 40);
+        assert_eq!(high.pill_width, 180);
+        assert_eq!(high.pill_height, 8);
+        assert_eq!(high.qs_tile_radius, 24);
+        assert_eq!(high.recents_card_radius, 24);
+        assert!((high.kwin_animation_speed - 2.0).abs() < f32::EPSILON);
+
+        // Non-finite floats fall back to default 1.0; camelCase and rustma-editor unprefixed keys work.
+        let camel = parse_editor_config(|k| match k {
+            "dockRadius" => Some("16".into()),
+            "qsTileRadius" => Some("18".into()),
+            "wobbly_windows" => Some("true".into()),
+            "blur" => Some("false".into()),
+            "animation_speed" => Some("150".into()),
+            _ => None,
+        });
+        assert_eq!(camel.dock_radius, 16);
+        assert_eq!(camel.qs_tile_radius, 18);
+        assert!(camel.kwin_wobbly_windows);
+        assert!(!camel.kwin_blur);
+        assert!((camel.kwin_animation_speed - 1.5).abs() < f32::EPSILON);
+
+        let nan_speed = parse_editor_config(|k| match k {
+            "kwinAnimationSpeed" => Some("NaN".into()),
+            _ => None,
+        });
+        assert!((nan_speed.kwin_animation_speed - 1.0).abs() < f32::EPSILON);
     }
 }
