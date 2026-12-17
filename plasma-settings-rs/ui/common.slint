@@ -1,0 +1,972 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Shared Theme, structs, NativeSettings global, and Kirigami-style widgets
+// (using plain SysCard without transform-scale+clip so software & FemtoVG render cleanly).
+
+export global Theme {
+    in-out property <bool> is-light: false;
+    in-out property <color> window: #1b1e20;
+    in-out property <color> header: #232629;
+    in-out property <color> view: #1b1e20;
+    in-out property <color> card: #232629;
+    in-out property <color> field: #292c30;
+    in-out property <color> border: #3e4349;
+    in-out property <color> divider: #31363b;
+    in-out property <color> text: #fcfcfc;
+    in-out property <color> subtle: #a1a9b1;
+    in-out property <color> secondary: #a1a9b1;
+    in-out property <color> highlight: #3daee9;
+    in-out property <color> accent-pressed: #2980b9;
+    in-out property <color> on-highlight: #ffffff;
+    in-out property <color> hover: #3daee922;
+    in-out property <color> pressed: #3daee948;
+    in-out property <color> separator: #31363b;
+    in-out property <color> positive: #27ae60;
+    in-out property <color> warning: #fdbc4b;
+    in-out property <color> negative: #da4453;
+    in-out property <string> font-family: "";
+    // Kirigami.Units
+    out property <length> grid-unit: 18px;
+    out property <length> small-spacing: 4px;
+    out property <length> large-spacing: 8px;
+    in-out property <length> corner-radius: 10px;
+    out property <length> header-height: 46px;
+    out property <duration> long: 200ms;
+}
+
+export struct ThemeCardItem {
+    id: string,
+    name: string,
+    author: string,
+    is-light: bool,
+    builtin: bool,
+    current: bool,
+    sw-bg: color,
+    sw-card: color,
+    sw-accent: color,
+    sw-text: color,
+}
+
+export struct KdeSchemeItem {
+    id: string,
+    name: string,
+    path: string,
+    is-light: bool,
+    sw-bg: color,
+    sw-card: color,
+    sw-accent: color,
+    sw-text: color,
+}
+
+export struct WifiNetRow {
+    ssid: string,
+    signal: int,
+    secured: bool,
+    security: string,
+    connected: bool,
+    saved: bool,
+}
+
+export struct WiredDevRow {
+    device: string,
+    state: string,
+    connection: string,
+    ip: string,
+    connected: bool,
+}
+
+export struct ApnRow {
+    name: string,
+    apn: string,
+    active: bool,
+}
+
+export struct BtDevRow {
+    mac: string,
+    name: string,
+    paired: bool,
+    connected: bool,
+}
+
+export struct AudioSinkRow {
+    id: string,
+    name: string,
+    is-default: bool,
+}
+
+export struct IconThemeRow {
+    id: string,
+    name: string,
+    comment: string,
+    current: bool,
+}
+
+export struct AutostartRow {
+    filename: string,
+    name: string,
+    comment: string,
+    enabled: bool,
+    is-user: bool,
+}
+
+export struct KbLayoutRow {
+    code: string,
+    name: string,
+    native-name: string,
+    enabled: bool,
+    is-default: bool,
+    can-disable: bool,
+}
+
+export global NativeSettings {
+    // ---- Built-in Virtual Keyboard
+    in-out property <bool> vkb-open: false;
+    in-out property <string> vkb-target: "";
+    in-out property <int> vkb-language: 0;
+    in property <[int]> vkb-enabled-languages: [0, 1, 2];
+    callback vkb-focus(string);
+    callback vkb-key(string);
+
+    // ---- Wi-Fi (detail 10)
+    in-out property <bool> wifi-enabled: false;
+    in property <bool> wifi-scanning: false;
+    in property <string> wifi-status: "";
+    in property <[WifiNetRow]> wifi-networks: [];
+    in-out property <string> wifi-connect-ssid: "";
+    in-out property <bool> wifi-connect-secured: true;
+    in-out property <string> wifi-connect-password: "";
+    callback wifi-toggle(bool);
+    callback wifi-rescan();
+    callback wifi-connect(string, string);
+    callback wifi-disconnect(string);
+    callback wifi-forget(string);
+
+    // ---- Hotspot (detail 11)
+    in-out property <bool> hotspot-active: false;
+    in-out property <string> hotspot-ssid: "PlasmaMobile";
+    in-out property <string> hotspot-password: "";
+    in property <string> hotspot-status: "";
+    callback hotspot-toggle(bool);
+    callback hotspot-save();
+
+    // ---- Wired / Ethernet (detail 12)
+    in property <[WiredDevRow]> wired-devices: [];
+    in property <string> wired-status: "";
+    callback wired-refresh();
+    callback wired-toggle(string, bool);
+
+    // ---- Cellular / Mobile Data (detail 13)
+    in property <string> cell-modem: "";
+    in property <string> cell-carrier: "";
+    in property <string> cell-sim: "";
+    in-out property <bool> cell-data-enabled: false;
+    in property <[ApnRow]> cell-apns: [];
+    in-out property <string> cell-new-name: "";
+    in-out property <string> cell-new-apn: "";
+    in property <string> cell-status: "";
+    callback cell-toggle-data(bool);
+    callback cell-add-apn(string, string);
+    callback cell-delete-apn(string);
+    callback cell-refresh();
+
+    // ---- Bluetooth (detail 14)
+    in-out property <bool> bt-powered: false;
+    in-out property <bool> bt-discoverable: false;
+    in property <bool> bt-scanning: false;
+    in property <string> bt-status: "";
+    in property <[BtDevRow]> bt-devices: [];
+    callback bt-toggle-power(bool);
+    callback bt-toggle-discoverable(bool);
+    callback bt-scan();
+    callback bt-connect(string);
+    callback bt-disconnect(string);
+    callback bt-pair(string);
+
+    // ---- Sound / Audio (detail 15)
+    in-out property <int> audio-out-vol: 75;
+    in-out property <bool> audio-out-mute: false;
+    in-out property <int> audio-in-vol: 80;
+    in-out property <bool> audio-in-mute: false;
+    in property <[AudioSinkRow]> audio-sinks: [];
+    in property <[AudioSinkRow]> audio-sources: [];
+    in property <string> audio-status: "";
+    callback audio-set-out-vol(int);
+    callback audio-set-out-mute(bool);
+    callback audio-set-in-vol(int);
+    callback audio-set-in-mute(bool);
+    callback audio-set-default-sink(string);
+    callback audio-set-default-source(string);
+    callback audio-refresh();
+
+    // ---- Display & Screen (detail 16)
+    in-out property <int> disp-brightness: 80;
+    in property <string> disp-output: "";
+    in property <string> disp-resolution: "";
+    in-out property <int> disp-scale-idx: 2;
+    in-out property <int> disp-orient-idx: 0;
+    in-out property <bool> disp-auto-rotate: true;
+    in property <string> disp-status: "";
+    callback disp-set-brightness(int);
+    callback disp-set-scale(int);
+    callback disp-set-orient(int);
+    callback disp-set-auto-rotate(bool);
+
+    // ---- Night Color (detail 17)
+    in-out property <bool> night-enabled: false;
+    in-out property <int> night-temp: 4500;
+    in-out property <int> night-mode-idx: 1;
+    in property <string> night-status: "";
+    callback night-apply();
+
+    // ---- Battery & Power (detail 18)
+    in property <bool> pwr-has-battery: false;
+    in property <int> pwr-percent: 100;
+    in property <string> pwr-status: "";
+    in property <string> pwr-draw: "";
+    in property <string> pwr-health: "";
+    in property <string> pwr-cycles: "";
+    in property <string> pwr-tech: "";
+    in property <string> pwr-model: "";
+    in-out property <int> pwr-profile-idx: 1;
+    in-out property <int> pwr-dim-idx: 1;
+    in-out property <int> pwr-suspend-idx: 1;
+    in property <string> pwr-note: "";
+    callback pwr-set-profile(int);
+    callback pwr-set-dim(int);
+    callback pwr-set-suspend(int);
+    callback pwr-refresh();
+
+    // ---- Virtual Keyboard & Input (detail 19)
+    in-out property <bool> kb-enabled: true;
+    in-out property <int> kb-lang-idx: 0;
+    in property <[KbLayoutRow]> kb-layouts: [];
+    in property <[KbLayoutRow]> kb-enabled-layouts: [];
+    in-out property <string> kb-default-layout: "en";
+    in-out property <int> kb-height-idx: 1;
+    in-out property <bool> kb-number-hints: true;
+    in-out property <bool> kb-magnifier: true;
+    in-out property <bool> kb-autocap: true;
+    in-out property <bool> kb-haptics: true;
+    in-out property <bool> kb-sound: false;
+    in-out property <int> kb-nav-idx: 0;
+    in property <string> kb-status: "";
+    callback kb-set-enabled(bool);
+    callback kb-set-lang(int);
+    callback kb-toggle-layout(string, bool);
+    callback kb-set-default-layout(string);
+    callback kb-set-height(int);
+    callback kb-set-number-hints(bool);
+    callback kb-set-magnifier(bool);
+    callback kb-set-autocap(bool);
+    callback kb-set-haptics(bool);
+    callback kb-set-sound(bool);
+    callback kb-set-nav(int);
+
+    // ---- Notifications (detail 20)
+    in-out property <bool> notif-dnd: false;
+    in-out property <bool> notif-popups: true;
+    in-out property <bool> notif-lockscreen: true;
+    in-out property <bool> notif-sounds: true;
+    callback notif-set-dnd(bool);
+    callback notif-set-popups(bool);
+    callback notif-set-lockscreen(bool);
+    callback notif-set-sounds(bool);
+
+    // ---- Screen Locking (detail 21)
+    in-out property <bool> lock-autolock: true;
+    in-out property <int> lock-timeout-idx: 2;
+    in-out property <bool> lock-on-resume: true;
+    callback lock-set-autolock(bool);
+    callback lock-set-timeout(int);
+    callback lock-set-on-resume(bool);
+
+    // ---- Time, Date & Region (detail 22)
+    in property <string> time-now: "";
+    in property <string> date-now: "";
+    in-out property <bool> time-24h: true;
+    in-out property <bool> time-ntp: true;
+    in property <string> time-zone: "";
+    in property <string> time-locale: "";
+    in-out property <string> tz-filter: "";
+    in property <[string]> tz-list: [];
+    in property <string> time-status: "";
+    callback time-set-24h(bool);
+    callback time-set-ntp(bool);
+    callback time-filter-tz(string);
+    callback time-set-tz(string);
+
+    // ---- Icons (detail 23)
+    in property <[IconThemeRow]> icon-themes: [];
+    in property <string> icon-status: "";
+    callback icon-apply(string);
+
+    // ---- Fonts (detail 24)
+    in-out property <int> font-family-idx: 0;
+    in-out property <int> font-size-idx: 2;
+    in property <string> font-spec: "";
+    callback font-apply(int, int);
+
+    // ---- Animations (detail 25)
+    in-out property <int> anim-speed-idx: 3;
+    in property <string> anim-status: "";
+    callback anim-set-speed(int);
+
+    // ---- Default Apps (detail 26)
+    in property <[string]> app-browsers: [];
+    in-out property <int> app-browser-idx: 0;
+    in property <[string]> app-terminals: [];
+    in-out property <int> app-terminal-idx: 0;
+    in property <[string]> app-fms: [];
+    in-out property <int> app-fm-idx: 0;
+    in property <string> app-status: "";
+    callback app-set-browser(int);
+    callback app-set-terminal(int);
+    callback app-set-fm(int);
+
+    // ---- Users (detail 27)
+    in property <string> user-initials: "U";
+    in property <string> user-fullname: "";
+    in property <string> user-name: "";
+    in property <string> user-uid-gid: "";
+    in property <string> user-home: "";
+    in property <string> user-shell: "";
+    in property <string> user-groups: "";
+    in property <string> user-type: "";
+
+    // ---- Autostart (detail 28)
+    in property <[AutostartRow]> autostart-apps: [];
+    in property <string> autostart-status: "";
+    callback autostart-toggle(string, bool);
+
+    // ---- Feedback & Accounts (detail 29)
+    in-out property <int> feedback-idx: 0;
+    in property <string> feedback-status: "";
+    callback feedback-set(int);
+
+    // ---- Multi-Theme Engine & Importer (detail 4: kcm_lookandfeel / kcm_colors)
+    in property <[ThemeCardItem]> themes: [];
+    in property <[KdeSchemeItem]> kde-schemes: [];
+    in-out property <string> theme-import-path: "";
+    in property <string> theme-status: "";
+    in-out property <bool> theme-auto-apply: true;
+    callback theme-apply(string);
+    callback theme-import-from-path(string);
+    callback theme-browse-file();
+    callback theme-export-current();
+    callback theme-delete(string);
+    callback theme-import-kde(string);
+    callback theme-set-auto-apply(bool);
+
+    // ---- Folio Homescreen Grid (detail 30: kcm_mobile_homescreen)
+    in-out property <int> folio-cols: 4;
+    in-out property <int> folio-rows: 6;
+    in-out property <int> folio-preset-idx: 1;
+    in property <string> folio-status: "";
+    in-out property <int> folio-homescreen-idx: 0;
+    callback folio-set-preset(int);
+    callback folio-set-cols(int);
+    callback folio-set-rows(int);
+    callback folio-reset();
+    callback folio-set-homescreen(int);
+
+    // ---- About this System (detail 5: native:system)
+    in property <image> sys-distro-logo;
+    in property <bool> sys-has-distro-logo: false;
+    in property <string> sys-os-name: "";
+    in property <string> sys-os-version: "";
+    in property <string> sys-os-url: "";
+    in property <string> sys-desktop: "Rustma Plasma Mobile 6";
+    in property <string> sys-window-system: "Wayland · Slint";
+    in property <string> sys-kernel: "";
+    in property <string> sys-arch: "";
+    in property <string> sys-cpu-model: "";
+    in property <string> sys-cpu-cores: "";
+    in property <string> sys-memory: "";
+    in property <string> sys-memory-detail: "";
+    in property <float> sys-memory-ratio: 0.0;
+    in property <string> sys-gpu: "";
+    in property <string> sys-storage-label: "Internal Storage";
+    in property <string> sys-storage: "";
+    in property <string> sys-storage-detail: "";
+    in property <float> sys-storage-ratio: 0.0;
+    in property <bool> sys-has-home-storage: false;
+    in property <string> sys-home-storage-label: "Home Storage";
+    in property <string> sys-home-storage: "";
+    in property <string> sys-home-storage-detail: "";
+    in property <float> sys-home-storage-ratio: 0.0;
+    in property <string> sys-cameras: "";
+    in property <string> sys-display: "";
+    in property <string> sys-hostname: "";
+    in property <string> sys-uptime: "";
+    in property <string> sys-copy-status: "";
+    callback copy-system-info();
+}
+
+// ========================================================================= Shared Widgets
+
+export component SysCard inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.corner-radius + 4px;
+    border-width: 1px;
+    border-color: Theme.is-light ? Theme.border : Theme.border.transparentize(0.35);
+    VerticalLayout {
+        @children
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.separator;
+}
+
+export component RowDivider inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.separator;
+    }
+}
+
+export component SectionTitle inherits Text {
+    color: Theme.highlight;
+    font-size: 12px;
+    font-weight: 700;
+    height: 28px;
+    vertical-alignment: bottom;
+}
+
+export component StatusBanner inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent: true;
+    visible: root.text != "";
+    height: root.text != "" ? banner-txt.preferred-height + 16px : 0px;
+    border-radius: Theme.corner-radius;
+    background: root.accent ? Theme.highlight.transparentize(0.86) : Theme.field;
+    border-width: 1px;
+    border-color: root.accent ? Theme.highlight.transparentize(0.55) : Theme.border;
+
+    banner-txt := Text {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 24px;
+        text: root.text;
+        color: root.accent ? (Theme.is-light ? Theme.accent-pressed : Theme.highlight) : Theme.subtle;
+        font-size: 12.5px;
+        font-weight: 500;
+        wrap: word-wrap;
+    }
+}
+
+export component InfoRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> subvalue: "";
+    in property <bool> separator: true;
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 2px;
+
+        Text {
+            text: root.label;
+            color: Theme.subtle;
+            font-size: 11.5px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-size: 13.5px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+        if root.subvalue != "" : Text {
+            text: root.subvalue;
+            color: Theme.subtle;
+            font-size: 11.5px;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.separator : Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.separator;
+    }
+}
+
+export component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle: "";
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    min-height: root.subtitle == "" ? 50px : 68px;
+    opacity: root.enabled ? 1.0 : 0.6;
+
+    private property <color> groove-bg: Theme.is-light ? #d5d9dc : #3c4045;
+    private property <color> handle-bg: Theme.is-light ? #fcfcfc : #292c30;
+    private property <color> frame-border: Theme.border;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 14.5px;
+                wrap: word-wrap;
+            }
+            if root.subtitle != "" : Text {
+                text: root.subtitle;
+                color: Theme.subtle;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        // Exact Plasma 6 Breeze SwitchIndicator (org/kde/desktop/private/SwitchIndicator.qml):
+        // 36x18px total, 12px groove centered vertically, 50%-alpha highlight fill, 18x18 handle.
+        // Light theme: #fcfcfc handle on #d5d9dc groove; Dark theme: #292c30 handle on #3c4045 groove.
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 36px;
+                height: 18px;
+                background: transparent;
+
+                // Inactive groove (height 12px centered at y: 3px)
+                Rectangle {
+                    x: 0px;
+                    y: 3px;
+                    width: parent.width;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: root.groove-bg;
+                    border-width: 1px;
+                    border-color: root.checked ? Theme.highlight : root.frame-border;
+                    animate border-color { duration: 120ms; }
+                }
+
+                // Active fill inside groove (left edge to handle center, 50% alpha highlight)
+                Rectangle {
+                    x: 1px;
+                    y: 4px;
+                    width: max(0px, min(parent.width - 2px, handle-rect.x + handle-rect.width / 2 - 1px));
+                    height: 10px;
+                    border-radius: 5px;
+                    background: Theme.highlight.transparentize(0.45);
+                    visible: handle-rect.x > 0.5px;
+                }
+
+                // Circular Breeze Button handle (18x18px)
+                handle-rect := Rectangle {
+                    x: root.checked ? parent.width - self.width : 0px;
+                    y: 0px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: root.handle-bg;
+                    border-width: 1px;
+                    border-color: (tog-ta.pressed || tog-ta.has-hover || root.checked) ? Theme.highlight : root.frame-border;
+                    animate x { duration: 120ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+                    animate border-color { duration: 120ms; }
+                }
+            }
+        }
+    }
+
+    tog-ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component ChoiceRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle: "";
+    in property <[string]> options;
+    in-out property <int> selected;
+    callback chosen(int);
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 12px;
+        spacing: 8px;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 14.5px;
+            wrap: word-wrap;
+        }
+        if root.subtitle != "" : Text {
+            text: root.subtitle;
+            color: Theme.subtle;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 36px;
+            border-radius: max(4px, Theme.corner-radius - 2px);
+            background: Theme.field;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            Rectangle {
+                visible: root.selected >= 0 && root.selected < root.options.length;
+                x: clamp(root.selected, 0, max(0, root.options.length - 1)) * (parent.width / max(1, root.options.length)) + 2px;
+                y: 2px;
+                width: max(4px, parent.width / max(1, root.options.length) - 4px);
+                height: parent.height - 4px;
+                background: Theme.highlight;
+                border-radius: max(3px, Theme.corner-radius - 4px);
+                animate x { duration: Theme.long; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+            }
+
+            for option[i] in root.options : Rectangle {
+                x: i * (parent.width / max(1, root.options.length));
+                width: parent.width / max(1, root.options.length);
+                height: parent.height;
+
+                Text {
+                    width: parent.width - 4px;
+                    x: 2px;
+                    height: parent.height;
+                    text: option;
+                    color: i == root.selected ? Theme.on-highlight : Theme.text;
+                    font-size: 12px;
+                    font-weight: i == root.selected ? 700 : 400;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                TouchArea {
+                    clicked => {
+                        root.selected = i;
+                        root.chosen(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SliderRow inherits Rectangle {
+    in property <string> title;
+    in property <string> value-label: "";
+    in property <int> min-val: 0;
+    in property <int> max-val: 100;
+    in-out property <int> value: 50;
+    in property <color> track-color: Theme.highlight;
+    callback changed(int);
+
+    private property <float> ratio: clamp((root.value - root.min-val) / max(1, root.max-val - root.min-val), 0.0, 1.0);
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 12px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 14.5px;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: root.value-label != "" ? root.value-label : (root.value + "%");
+                color: Theme.highlight;
+                font-size: 13.5px;
+                font-weight: 700;
+            }
+        }
+
+        track := Rectangle {
+            height: 30px;
+
+            // Breeze 6px groove
+            Rectangle {
+                x: 10px;
+                y: (parent.height - 6px) / 2;
+                width: parent.width - 20px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.is-light ? #d5d9dc : #3c4045;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                // Filled active bar
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * root.ratio;
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: root.track-color;
+                }
+            }
+
+            // Breeze 20x20 Button circular knob
+            Rectangle {
+                x: (parent.width - 20px) * root.ratio;
+                y: (parent.height - 20px) / 2;
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: Theme.is-light ? #fcfcfc : #292c30;
+                border-width: (sl-ta.pressed || sl-ta.has-hover) ? 1.5px : 1px;
+                border-color: (sl-ta.pressed || sl-ta.has-hover) ? root.track-color : Theme.border;
+                animate border-color { duration: 100ms; }
+            }
+
+            sl-ta := TouchArea {
+                private property <bool> dragging: false;
+                function update-from-x(mx: length) {
+                    if (parent.width > 20px) {
+                        root.value = round(root.min-val + clamp((mx - 10px) / (parent.width - 20px), 0.0, 1.0) * (root.max-val - root.min-val));
+                        root.changed(root.value);
+                    }
+                }
+                pointer-event(ev) => {
+                    if (ev.button == PointerEventButton.left) {
+                        if (ev.kind == PointerEventKind.down) {
+                            self.dragging = true;
+                            self.update-from-x(self.mouse-x);
+                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                            self.dragging = false;
+                        }
+                    }
+                }
+                moved => {
+                    if (self.dragging) {
+                        self.update-from-x(self.mouse-x);
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ActionButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 38px;
+    border-radius: Theme.corner-radius;
+    opacity: root.enabled ? 1.0 : 0.5;
+    border-width: (root.primary || root.danger) ? 0px : 1px;
+    border-color: Theme.border;
+    background: root.danger
+        ? (ab-ta.pressed ? Theme.negative.darker(0.15) : Theme.negative)
+        : (root.primary
+            ? (ab-ta.pressed ? Theme.accent-pressed : Theme.highlight)
+            : (ab-ta.pressed ? Theme.pressed : (ab-ta.has-hover ? Theme.hover : Theme.field)));
+    animate background { duration: 100ms; }
+
+    Text {
+        width: parent.width - 12px;
+        x: 6px;
+        height: parent.height;
+        text: root.label;
+        color: (root.primary || root.danger) ? Theme.on-highlight : Theme.text;
+        font-size: 13.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    ab-ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SmallButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    callback clicked();
+
+    height: 30px;
+    min-width: 70px;
+    border-radius: 7px;
+    background: root.danger
+        ? (sb-ta.pressed ? Theme.negative.darker(0.15) : Theme.negative.transparentize(0.84))
+        : (root.primary
+            ? (sb-ta.pressed ? Theme.accent-pressed : Theme.highlight)
+            : (sb-ta.pressed ? Theme.pressed : Theme.field));
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.danger ? Theme.negative : Theme.border;
+
+    Text {
+        width: parent.width - 14px;
+        x: 7px;
+        height: parent.height;
+        text: root.label;
+        color: root.primary ? Theme.on-highlight : (root.danger ? Theme.negative : Theme.text);
+        font-size: 12px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    sb-ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TextFieldRow inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder: "";
+    in-out property <string> text;
+    in property <string> vkb-id: "";
+    in property <bool> is-password: false;
+    private property <bool> reveal: false;
+    callback edited(string);
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 6px;
+
+        if root.label != "" : Text {
+            text: root.label;
+            color: Theme.subtle;
+            font-size: 12px;
+        }
+
+        Rectangle {
+            height: 38px;
+            border-radius: 8px;
+            background: Theme.field;
+            border-width: 1px;
+            border-color: (tf-in.has-focus || (root.vkb-id != "" && NativeSettings.vkb-open && NativeSettings.vkb-target == root.vkb-id))
+                ? Theme.highlight : Theme.border;
+
+            TouchArea {
+                clicked => {
+                    tf-in.focus();
+                    if (root.vkb-id != "") {
+                        NativeSettings.vkb-focus(root.vkb-id);
+                    }
+                }
+            }
+
+            if root.text == "" : Text {
+                x: 10px;
+                width: parent.width - (root.is-password ? 66px : 20px);
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.subtle;
+                font-size: 13.5px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            tf-in := TextInput {
+                x: 10px;
+                y: 0px;
+                width: parent.width - (root.is-password ? 66px : 20px);
+                height: parent.height;
+                text <=> root.text;
+                color: Theme.text;
+                font-size: 13.5px;
+                vertical-alignment: center;
+                single-line: true;
+                input-type: (root.is-password && !root.reveal) ? InputType.password : InputType.text;
+                edited => { root.edited(self.text); }
+            }
+
+            if root.is-password : Rectangle {
+                x: parent.width - 54px;
+                y: 4px;
+                width: 48px;
+                height: parent.height - 8px;
+                border-radius: 6px;
+                background: rev-ta.pressed ? Theme.pressed : transparent;
+                Text {
+                    text: root.reveal ? "Hide" : "Show";
+                    color: Theme.highlight;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                rev-ta := TouchArea {
+                    clicked => { root.reveal = !root.reveal; }
+                }
+            }
+        }
+    }
+}
+
+export component CheckMark inherits Path {
+    in property <bool> active: false;
+    width: 16px;
+    height: 13px;
+    viewbox-width: 16;
+    viewbox-height: 14;
+    commands: "M 1 7 L 6 12 L 15 2";
+    stroke: Theme.highlight;
+    stroke-width: 2.2px;
+    stroke-line-cap: round;
+    opacity: root.active ? 1.0 : 0.0;
+}
+
+export component RadioIndicator inherits Rectangle {
+    in property <bool> active: false;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: Theme.is-light ? #fcfcfc : #292c30;
+    border-width: root.active ? 1.5px : 1px;
+    border-color: root.active ? Theme.highlight : Theme.border;
+    animate border-color { duration: 120ms; }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.active ? 8px : 0px;
+        height: root.active ? 8px : 0px;
+        border-radius: 4px;
+        background: Theme.highlight;
+        animate width { duration: 120ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+        animate height { duration: 120ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    }
+}

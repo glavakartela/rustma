@@ -1,0 +1,1053 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Rust/Slint port of the interface of KDE Plasma Settings (Mobile). The page
+// structure mirrors the original QML: a categories page (search field + menu),
+// a sub-category page with a back header, a sidebar layout from 720px width, a
+// default page next to it, and the About pages. Metrics follow Kirigami's units
+// (gridUnit 18, smallSpacing 4, largeSpacing 8, smallMedium icons 22).
+
+import {
+    Theme, NativeSettings, SysCard, Divider, SectionTitle, ChoiceRow, ToggleRow, InfoRow,
+    WifiNetRow, WiredDevRow, ApnRow, BtDevRow, AudioSinkRow, IconThemeRow, AutostartRow, KbLayoutRow,
+    ThemeCardItem, KdeSchemeItem
+} from "common.slint";
+import { WifiPage, HotspotPage, WiredPage, CellularPage } from "pages/network.slint";
+import { BluetoothPage, AudioPage, DisplayPage, NightColorPage, PowerPage } from "pages/hardware.slint";
+import { KeyboardInputPage, NotificationsPage, ScreenLockerPage, RegionTimePage, HomescreenPage } from "pages/preferences.slint";
+import { IconsPage, FontsPage, AnimationsPage, DefaultAppsPage, UsersPage, AutostartPage, FeedbackAccountsPage } from "pages/appearance_system.slint";
+import { AppearancePage } from "pages/appearance.slint";
+import { AboutSystemPage } from "pages/system.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export {
+    Theme, NativeSettings,
+    WifiNetRow, WiredDevRow, ApnRow, BtDevRow, AudioSinkRow, IconThemeRow, AutostartRow, KbLayoutRow,
+    ThemeCardItem, KdeSchemeItem
+}
+
+export struct Row {
+    // 0 = section header, 1 = category, 2 = KCM module, 3 = native page
+    kind: int,
+    title: string,
+    subtitle: string,
+    icon: image,
+    id: string,
+}
+
+export global Settings {
+    in property <image> app-icon: @image-url("../data/org.kde.mobile.plasmasettings.svg");
+    in property <image> kde-logo: @image-url("../data/kde-logo.svg");
+    in property <image> plasma-logo: @image-url("../data/plasma-logo.svg");
+    in property <string> version: "";
+    in-out property <bool> show-all;
+    // values of the "Shell & display" page (indices into the option lists)
+    in-out property <int> homescreen;
+    in-out property <int> status-height;
+    in-out property <int> q-statusbar;
+    in-out property <int> q-shade;
+    in-out property <int> q-apps;
+    in-out property <int> q-recents;
+    in-out property <int> softness;
+    in-out property <bool> guard: true;
+    callback choice(string, int);
+    callback guard-changed(bool);
+    callback show-all-changed(bool);
+}
+
+// ---------------------------------------------------------------- small pieces
+
+component MenuPanel inherits Rectangle {
+    private property <float> appear: 0.0;
+    animate appear { duration: 160ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    init => { root.appear = 1.0; }
+    opacity: root.appear;
+    transform-scale: 0.94 + 0.06 * root.appear;
+    @children
+}
+
+component Chevron inherits Path {
+    in property <color> tint: Theme.text;
+    in property <bool> back: false;
+    width: 9px;
+    height: 16px;
+    viewbox-width: 9;
+    viewbox-height: 16;
+    commands: root.back ? "M 7 2 L 2 8 L 7 14" : "M 2 2 L 7 8 L 2 14";
+    stroke: root.tint;
+    stroke-width: 1.6px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+// Kirigami's "RoundedItemDelegate" as used by SidebarDelegate.qml
+component SidebarDelegate inherits Rectangle {
+    in property <Row> entry;
+    // position in the list, and whether the row should play its entrance
+    in property <int> order: 0;
+    in property <bool> play: false;
+    callback clicked();
+
+    private property <float> appear: root.play ? 0.0 : 1.0;
+    animate appear { duration: 240ms; delay: 24ms * min(root.order, 10); easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    init => { root.appear = 1.0; }
+    opacity: root.appear;
+    transform-scale: 0.95 + 0.05 * root.appear;
+
+    // 22px icon + padding (largeSpacing + smallSpacing) on both sides + 2px inset
+    height: 22px + (Theme.large-spacing + Theme.small-spacing) * 2 + 4px;
+
+    Rectangle {
+        x: Theme.small-spacing;
+        y: 2px;
+        width: parent.width - Theme.small-spacing * 2;
+        height: parent.height - 4px;
+        border-radius: Theme.corner-radius;
+        background: ta.pressed ? Theme.pressed : (ta.has-hover ? Theme.hover : transparent);
+        animate background { duration: 100ms; easing: ease-out; }
+        transform-scale: ta.pressed ? 0.975 : 1.0;
+        animate transform-scale { duration: 110ms; easing: ease-out; }
+
+        Image {
+            x: Theme.large-spacing + Theme.small-spacing + Theme.small-spacing;
+            y: (parent.height - self.height) / 2;
+            width: 22px;
+            height: 22px;
+            source: root.entry.icon;
+            image-fit: contain;
+        }
+
+        Text {
+            x: Theme.large-spacing + Theme.small-spacing * 2 + 22px + Theme.grid-unit;
+            width: parent.width - self.x - 22px - Theme.large-spacing * 2;
+            height: parent.height;
+            text: root.entry.title;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.entry.kind == 1 || root.entry.kind == 2 || root.entry.kind == 3 : Chevron {
+            x: parent.width - self.width - Theme.large-spacing * 2;
+            y: (parent.height - self.height) / 2;
+            tint: Theme.text;
+            opacity: 0.7;
+        }
+
+        ta := TouchArea {
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// Kirigami.ListSectionHeader
+component SectionHeader inherits Rectangle {
+    in property <string> label;
+    height: Theme.grid-unit * 2 + Theme.small-spacing;
+
+    Text {
+        x: Theme.large-spacing + Theme.small-spacing;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text;
+        font-size: 14px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: label-width.preferred-width + Theme.large-spacing * 2 + Theme.small-spacing;
+        y: parent.height / 2;
+        width: parent.width - self.x - Theme.large-spacing;
+        height: 1px;
+        background: Theme.separator;
+    }
+    label-width := Text {
+        visible: false;
+        text: root.label;
+        font-size: 14px;
+        font-weight: 700;
+    }
+}
+
+component CategoryList inherits Flickable {
+    in property <[Row]> rows;
+    in property <bool> play: false;
+    callback picked(string);
+
+    content-height: col.preferred-height;
+
+    col := VerticalLayout {
+        y: 0px;
+        width: parent.width;
+        alignment: start;
+
+        for r[i] in root.rows : Rectangle {
+            height: r.kind == 0 ? Theme.grid-unit * 2 + Theme.small-spacing : 22px + (Theme.large-spacing + Theme.small-spacing) * 2 + 4px;
+            if r.kind == 0 : SectionHeader {
+                label: r.title;
+            }
+            if r.kind != 0 : SidebarDelegate {
+                entry: r;
+                order: i;
+                play: root.play;
+                clicked => { root.picked(r.id); }
+            }
+        }
+    }
+}
+
+// Kirigami.SearchField
+component SearchField inherits Rectangle {
+    in-out property <string> text;
+    callback edited(string);
+
+    height: 32px;
+    border-radius: Theme.corner-radius;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.highlight : Theme.border;
+    animate border-color { duration: Theme.long; }
+
+    TouchArea {
+        clicked => {
+            input.focus();
+            NativeSettings.vkb-focus("search");
+        }
+    }
+
+    Path {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: "M 7 1.5 A 5.5 5.5 0 1 0 7 12.5 A 5.5 5.5 0 1 0 7 1.5 M 11 11 L 15 15";
+        stroke: Theme.subtle;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+    }
+
+    if root.text == "" : Text {
+        x: 32px;
+        width: parent.width - 64px;
+        height: parent.height;
+        text: "Search…";
+        color: Theme.subtle;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    input := TextInput {
+        x: 32px;
+        y: 0px;
+        width: parent.width - 64px;
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        edited => { root.edited(self.text); }
+    }
+
+    if root.text != "" : Rectangle {
+        x: parent.width - 30px;
+        width: 30px;
+        height: parent.height;
+        Path {
+            x: 9px;
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            commands: "M 1 1 L 11 11 M 11 1 L 1 11";
+            stroke: Theme.subtle;
+            stroke-width: 1.6px;
+            stroke-line-cap: round;
+        }
+        TouchArea {
+            clicked => {
+                root.text = "";
+                root.edited("");
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- list page
+
+// SidebarCategoriesPage / SidebarSubCategoryPage: each page carries its own header.
+component ListPage inherits Rectangle {
+    in property <[Row]> rows;
+    in property <bool> is-root;
+    in property <string> title;
+    in property <bool> entrance: false;
+    in-out property <string> search-text;
+    callback picked(string);
+    callback back();
+    callback search-changed(string);
+    callback menu-requested(length, length);
+
+    background: Theme.view;
+
+    // header
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: Theme.header-height;
+        background: Theme.header;
+        z: 2;
+
+        Rectangle {
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.separator;
+        }
+
+        if root.is-root : Rectangle {
+            SearchField {
+                x: Theme.large-spacing;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - Theme.large-spacing * 3 - 36px;
+                text <=> root.search-text;
+                edited(text) => { root.search-changed(text); }
+            }
+
+            // application-menu button
+            Rectangle {
+                x: parent.width - 36px - Theme.large-spacing;
+                y: (parent.height - 36px) / 2;
+                width: 36px;
+                height: 36px;
+                border-radius: Theme.corner-radius;
+                background: menu-ta.pressed ? Theme.pressed : (menu-ta.has-hover ? Theme.hover : transparent);
+
+                Path {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 14px;
+                    viewbox-width: 16;
+                    viewbox-height: 14;
+                    commands: "M 0 2 L 16 2 M 0 7 L 16 7 M 0 12 L 16 12";
+                    stroke: Theme.text;
+                    stroke-width: 1.6px;
+                    stroke-line-cap: round;
+                }
+                menu-ta := TouchArea {
+                    clicked => {
+                        root.menu-requested(parent.absolute-position.x + parent.width, parent.absolute-position.y + parent.height);
+                    }
+                }
+            }
+        }
+
+        // SubCategoryPage: the whole header is one back button with the heading
+        if !root.is-root : Rectangle {
+            background: back-ta.pressed ? Theme.pressed : (back-ta.has-hover ? Theme.hover : transparent);
+            animate background { duration: 100ms; }
+
+            Chevron {
+                x: Theme.large-spacing * 2;
+                y: (parent.height - self.height) / 2;
+                back: true;
+            }
+            Text {
+                x: Theme.large-spacing * 2 + 9px + Theme.large-spacing * 2;
+                width: parent.width - self.x - Theme.large-spacing;
+                height: parent.height;
+                text: root.title;
+                color: Theme.text;
+                font-size: 19px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            back-ta := TouchArea {
+                clicked => { root.back(); }
+            }
+        }
+    }
+
+    CategoryList {
+        x: 0px;
+        y: Theme.header-height;
+        width: parent.width;
+        height: parent.height - Theme.header-height;
+        rows: root.rows;
+        play: root.entrance;
+        picked(id) => { root.picked(id); }
+    }
+}
+
+// ---------------------------------------------------------------- detail pages
+
+// components/PageHeader.qml: icon-only back button + title heading
+component DetailFrame inherits Rectangle {
+    in property <string> title;
+    in property <bool> show-back;
+    callback back();
+
+    background: Theme.view;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: Theme.header-height;
+        background: Theme.header;
+        z: 2;
+
+        Rectangle {
+            x: 0px;
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.separator;
+        }
+
+        if root.show-back : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: Theme.header-height;
+            height: parent.height;
+            background: db-ta.pressed ? Theme.pressed : (db-ta.has-hover ? Theme.hover : transparent);
+            Chevron {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                back: true;
+            }
+            db-ta := TouchArea {
+                clicked => { root.back(); }
+            }
+        }
+
+        Text {
+            x: (root.show-back ? Theme.header-height : 0px) + Theme.large-spacing * 2;
+            width: parent.width - self.x - Theme.large-spacing;
+            height: parent.height;
+            text: root.title;
+            color: Theme.text;
+            font-size: 19px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: Theme.header-height;
+        width: parent.width;
+        height: parent.height - Theme.header-height;
+        @children
+    }
+}
+
+// Card aliases SysCard (no transform-scale + clip bug in software renderer)
+component Card inherits SysCard {
+    in property <int> order: 0;
+}
+
+component ShellPage inherits Flickable {
+    content-height: shell-page.preferred-height + 32px;
+
+    shell-page := VerticalLayout {
+        alignment: start;
+        y: 0px;
+        width: parent.width;
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 8px;
+        spacing: 8px;
+
+        Text {
+            text: "Changes are applied the next time the shell starts.";
+            color: Theme.subtle;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        SectionTitle { text: "HOMESCREEN"; }
+        Card {
+            order: 0;
+            ChoiceRow {
+                title: "Default homescreen";
+                subtitle: "Used when the shell is started without an explicit choice.";
+                options: ["Folio", "Halcyon"];
+                selected <=> Settings.homescreen;
+                chosen(i) => { Settings.choice("homescreen", i); }
+            }
+        }
+
+        SectionTitle { text: "STATUS BAR"; }
+        Card {
+            order: 1;
+            ChoiceRow {
+                title: "Height";
+                subtitle: "Auto follows the screen density, otherwise logical pixels.";
+                options: ["Auto", "28", "32", "36", "40", "44"];
+                selected <=> Settings.status-height;
+                chosen(i) => { Settings.choice("height", i); }
+            }
+        }
+
+        SectionTitle { text: "ICON QUALITY (PX)"; }
+        Card {
+            order: 2;
+            ChoiceRow {
+                title: "Status bar";
+                options: ["64", "96", "128", "192", "256", "384", "512"];
+                selected <=> Settings.q-statusbar;
+                chosen(i) => { Settings.choice("q-statusbar", i); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Shade & power menu";
+                options: ["64", "96", "128", "192", "256", "384", "512"];
+                selected <=> Settings.q-shade;
+                chosen(i) => { Settings.choice("q-shade", i); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Applications";
+                options: ["64", "96", "128", "192", "256", "384", "512"];
+                selected <=> Settings.q-apps;
+                chosen(i) => { Settings.choice("q-apps", i); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Recent apps previews";
+                subtitle: "Longest edge of the window thumbnails.";
+                options: ["640", "960", "1280", "1920"];
+                selected <=> Settings.q-recents;
+                chosen(i) => { Settings.choice("q-recents", i); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Limit to 2× on-screen size";
+                subtitle: "Oversized icons turn jagged when shrunk; the quality above is then only an upper limit.";
+                checked <=> Settings.guard;
+                toggled(on) => { Settings.guard-changed(on); }
+            }
+        }
+
+        SectionTitle { text: "SMOOTHING"; }
+        Card {
+            order: 3;
+            ChoiceRow {
+                title: "Icon softness";
+                subtitle: "A light blur hides stair-stepping on low-density screens. Auto decides by pixel density.";
+                options: ["Auto", "Off", "Light", "Medium", "Strong"];
+                selected <=> Settings.softness;
+                chosen(i) => { Settings.choice("softness", i); }
+            }
+        }
+    }
+}
+
+component AboutPage inherits Flickable {
+    content-height: about-col.preferred-height + 32px;
+
+    about-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 20px;
+        spacing: 6px;
+
+        Image {
+            source: Settings.app-icon;
+            height: 96px;
+            image-fit: contain;
+        }
+        Text {
+            text: "Settings";
+            color: Theme.text;
+            font-size: 22px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: Settings.version;
+            color: Theme.subtle;
+            font-size: 13px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "Touch-friendly settings application.";
+            color: Theme.text;
+            font-size: 14px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "© 2026 Kulesha Evgeniy · © 2011-2025 KDE Community";
+            color: Theme.subtle;
+            font-size: 12px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "License: GPL-2.0-or-later";
+            color: Theme.subtle;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+
+        SectionTitle { text: "AUTHORS"; }
+        Card {
+            for author in [
+                { name: "Kulesha Evgeniy", task: "Rustma Plasma Mobile 6 author & maintainer" },
+                { name: "Devin Lin", task: "KDE Plasma Mobile maintainer" },
+                { name: "Sebastian Kügler", task: "Previous maintainer" },
+                { name: "Marco Martin", task: "Previous maintainer" },
+            ] : Rectangle {
+                height: 56px;
+                VerticalLayout {
+                    x: 14px;
+                    height: parent.height;
+                    alignment: center;
+                    Text { text: author.name; color: Theme.text; font-size: 14px; }
+                    Text { text: author.task; color: Theme.subtle; font-size: 12px; }
+                }
+            }
+        }
+        Text {
+            text: "Rust port for the Plasma Mobile (Rust) shell.";
+            color: Theme.subtle;
+            font-size: 12px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component AboutKdePage inherits Flickable {
+    content-height: kde-col.preferred-height + 32px;
+
+    kde-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 20px;
+        spacing: 12px;
+
+        Image {
+            source: Settings.kde-logo;
+            height: 84px;
+            image-fit: contain;
+        }
+        Text {
+            text: "KDE";
+            color: Theme.text;
+            font-size: 24px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "KDE is a world-wide community of software engineers, artists, writers, translators and creators who are committed to Free Software development.";
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "KDE produces the Plasma desktop, Plasma Mobile and hundreds of applications. Everything is Free Software and open to anyone who wants to use it, learn from it or contribute.";
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "https://kde.org";
+            color: Theme.highlight;
+            font-size: 14px;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "Rustma Plasma Mobile 6 · © 2026 Kulesha Evgeniy & KDE Community";
+            color: Theme.subtle;
+            font-size: 12px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Main.qml's DefaultPage
+component DefaultPage inherits Rectangle {
+    private property <float> appear: 0.0;
+    animate appear { duration: 380ms; easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    init => { root.appear = 1.0; }
+    opacity: root.appear;
+    background: Theme.view;
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.grid-unit;
+        Image {
+            source: Settings.app-icon;
+            height: 128px;
+            image-fit: contain;
+            transform-scale: 0.85 + 0.15 * root.appear;
+        }
+        Text {
+            text: "System Settings";
+            color: Theme.text;
+            font-size: 22px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+        Text {
+            text: "Open a configuration page from the sidebar.";
+            color: Theme.subtle;
+            font-size: 16px;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component DetailContent inherits Rectangle {
+    in property <int> kind;
+    if root.kind == 1 : ShellPage {}
+    if root.kind == 2 : AboutPage {}
+    if root.kind == 3 : AboutKdePage {}
+    if root.kind == 4 : AppearancePage {}
+    if root.kind == 5 : AboutSystemPage {}
+    if root.kind == 10 : WifiPage {}
+    if root.kind == 11 : HotspotPage {}
+    if root.kind == 12 : WiredPage {}
+    if root.kind == 13 : CellularPage {}
+    if root.kind == 14 : BluetoothPage {}
+    if root.kind == 15 : AudioPage {}
+    if root.kind == 16 : DisplayPage {}
+    if root.kind == 17 : NightColorPage {}
+    if root.kind == 18 : PowerPage {}
+    if root.kind == 19 : KeyboardInputPage {}
+    if root.kind == 20 : NotificationsPage {}
+    if root.kind == 21 : ScreenLockerPage {}
+    if root.kind == 22 : RegionTimePage {}
+    if root.kind == 23 : IconsPage {}
+    if root.kind == 24 : FontsPage {}
+    if root.kind == 25 : AnimationsPage {}
+    if root.kind == 26 : DefaultAppsPage {}
+    if root.kind == 27 : UsersPage {}
+    if root.kind == 28 : AutostartPage {}
+    if root.kind == 29 : FeedbackAccountsPage {}
+    if root.kind == 30 : HomescreenPage {}
+}
+
+// ---------------------------------------------------------------- window
+
+export component Main inherits Window {
+    preferred-width: 420px;
+    preferred-height: 760px;
+    min-width: 320px;
+    min-height: 400px;
+    title: "Settings";
+    background: Theme.view;
+    default-font-family: Theme.font-family;
+
+    in property <[Row]> rows;
+    in property <[Row]> prev-rows;
+    in property <string> title-text;
+    in property <string> prev-title;
+    in property <bool> is-root: true;
+    in property <bool> prev-is-root: true;
+    in-out property <string> search-text;
+    // detail page: 0 = none, 1 = Shell & display, 2 = About, 3 = About KDE
+    in-out property <int> detail: 0;
+    in-out property <int> prev-detail: 0;
+
+    callback open(string);
+    callback back();
+    callback search-changed(string);
+    callback close-detail();
+    callback open-detail(int);
+
+    private property <bool> wide: root.width >= 720px;
+    private property <length> side-w: root.wide ? 300px : root.width;
+
+    // ---- list page transition (1 = pushed, -1 = popped)
+    in-out property <int> ldir: 1;
+    in-out property <float> lt: 1.0;
+    private property <bool> lsnap: false;
+    animate lt {
+        duration: root.lsnap ? 0ms : 280ms;
+        easing: cubic-bezier(0.33, 1, 0.68, 1);
+    }
+    public function slide-list(d: int) {
+        root.ldir = d;
+        root.lsnap = true;
+        root.lt = 0.0;
+        root.lsnap = false;
+        root.lt = 1.0;
+    }
+
+    // ---- detail page transition
+    in-out property <float> dt: 1.0;
+    private property <bool> dsnap: false;
+    animate dt {
+        duration: root.dsnap ? 0ms : 280ms;
+        easing: cubic-bezier(0.33, 1, 0.68, 1);
+    }
+    public function slide-detail() {
+        root.dsnap = true;
+        root.dt = 0.0;
+        root.dsnap = false;
+        root.dt = 1.0;
+    }
+    private property <bool> list-animating: root.lt < 0.999;
+    private property <bool> detail-animating: root.dt < 0.999;
+
+    // ---- context menu of the categories page
+    private property <length> menu-x: 0px;
+    private property <length> menu-y: 0px;
+    pure function title-for-detail(k: int) -> string {
+        if (k == 1) { return "Shell & display"; }
+        if (k == 2) { return "About Settings"; }
+        if (k == 3) { return "About KDE"; }
+        if (k == 4) { return "Appearance & Themes"; }
+        if (k == 5) { return "About this System"; }
+        if (k == 10) { return "Wi-Fi"; }
+        if (k == 11) { return "Wi-Fi Hotspot"; }
+        if (k == 12) { return "Wired Network"; }
+        if (k == 13) { return "Cellular Network"; }
+        if (k == 14) { return "Bluetooth"; }
+        if (k == 15) { return "Sound"; }
+        if (k == 16) { return "Display & Screen"; }
+        if (k == 17) { return "Night Color"; }
+        if (k == 18) { return "Battery & Power"; }
+        if (k == 19) { return "Keyboard & Input"; }
+        if (k == 20) { return "Notifications"; }
+        if (k == 21) { return "Screen Locking"; }
+        if (k == 22) { return "Time, Date & Region"; }
+        if (k == 23) { return "Icons"; }
+        if (k == 24) { return "Fonts"; }
+        if (k == 25) { return "Animations"; }
+        if (k == 26) { return "Default Applications"; }
+        if (k == 27) { return "Users"; }
+        if (k == 28) { return "Autostart"; }
+        if (k == 29) { return "Feedback & Accounts"; }
+        if (k == 30) { return "Homescreen"; }
+        return "Settings";
+    }
+    private property <string> detail-title: root.title-for-detail(root.detail);
+    private property <string> prev-detail-title: root.title-for-detail(root.prev-detail);
+    private property <float> vkb-t: NativeSettings.vkb-open ? 1.0 : 0.0;
+    animate vkb-t {
+        duration: 240ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    private property <length> vkb-h: NativeSettings.kb-height-idx == 0 ? 212px : (NativeSettings.kb-height-idx == 2 ? 264px : 236px);
+    private property <length> vkb-inset: root.vkb-h * root.vkb-t;
+
+    menu := PopupWindow {
+        x: max(0px, root.menu-x - self.width);
+        y: root.menu-y;
+        width: 300px;
+        height: 3 * 40px + 12px;
+
+        MenuPanel {
+            background: Theme.field;
+            border-radius: Theme.corner-radius + 2px;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: Theme.is-light ? #00000033 : #00000099;
+
+            VerticalLayout {
+                padding: 6px;
+
+                Rectangle {
+                    height: 40px;
+                    border-radius: max(4px, Theme.corner-radius - 3px);
+                    background: m1.pressed ? Theme.pressed : (m1.has-hover ? Theme.hover : transparent);
+                    if Settings.show-all : Path {
+                        x: 12px;
+                        y: (parent.height - self.height) / 2;
+                        width: 14px;
+                        height: 12px;
+                        viewbox-width: 16;
+                        viewbox-height: 14;
+                        commands: "M 1 7 L 6 12 L 15 2";
+                        stroke: Theme.highlight;
+                        stroke-width: 2px;
+                        stroke-line-cap: round;
+                    }
+                    Text {
+                        x: 38px;
+                        width: parent.width - 48px;
+                        height: parent.height;
+                        text: "Show Modules for All Platforms";
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    m1 := TouchArea {
+                        clicked => {
+                            Settings.show-all = !Settings.show-all;
+                            Settings.show-all-changed(Settings.show-all);
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 40px;
+                    border-radius: max(4px, Theme.corner-radius - 3px);
+                    background: m2.pressed ? Theme.pressed : (m2.has-hover ? Theme.hover : transparent);
+                    Text {
+                        x: 38px;
+                        width: parent.width - 48px;
+                        height: parent.height;
+                        text: "About Settings";
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    m2 := TouchArea {
+                        clicked => {
+                            menu.close();
+                            root.open-detail(2);
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 40px;
+                    border-radius: max(4px, Theme.corner-radius - 3px);
+                    background: m3.pressed ? Theme.pressed : (m3.has-hover ? Theme.hover : transparent);
+                    Text {
+                        x: 38px;
+                        width: parent.width - 48px;
+                        height: parent.height;
+                        text: "About KDE";
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+                    m3 := TouchArea {
+                        clicked => {
+                            menu.close();
+                            root.open-detail(3);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- list stack (the sidebar in wide mode)
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.side-w;
+        height: parent.height - root.vkb-inset;
+        clip: true;
+        background: Theme.view;
+
+        if root.list-animating : ListPage {
+            x: -root.ldir * root.side-w * 0.3 * root.lt;
+            width: parent.width;
+            height: parent.height;
+            opacity: 1.0 - root.lt;
+            rows: root.prev-rows;
+            is-root: root.prev-is-root;
+            title: root.prev-title;
+            search-text <=> root.search-text;
+        }
+
+        ListPage {
+            x: root.ldir * root.side-w * (1.0 - root.lt);
+            width: parent.width;
+            height: parent.height;
+            opacity: root.list-animating ? root.lt : 1.0;
+            entrance: root.list-animating;
+            rows: root.rows;
+            is-root: root.is-root;
+            title: root.title-text;
+            search-text <=> root.search-text;
+            picked(id) => { root.open(id); }
+            back => { root.back(); }
+            search-changed(text) => { root.search-changed(text); }
+            menu-requested(mx, my) => {
+                root.menu-x = mx;
+                root.menu-y = my;
+                menu.show();
+            }
+        }
+
+        // sidebar edge
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            height: parent.height;
+            background: Theme.separator;
+            visible: root.wide;
+        }
+    }
+
+    // ---- detail area: next to the sidebar (wide) or pushed over the list (narrow)
+    Rectangle {
+        x: root.wide ? root.side-w : 0px;
+        y: 0px;
+        width: root.wide ? parent.width - root.side-w : parent.width;
+        height: parent.height - root.vkb-inset;
+        clip: true;
+        visible: root.wide || root.detail != 0 || root.detail-animating;
+
+        if root.wide && root.detail == 0 : DefaultPage {}
+
+        // leaving page
+        if root.prev-detail != 0 && root.detail-animating : DetailFrame {
+            x: (!root.wide && root.detail == 0) ? parent.width * root.dt : 0px;
+            width: parent.width;
+            height: parent.height;
+            opacity: root.wide ? 1.0 - root.dt : 1.0;
+            title: root.prev-detail-title;
+            show-back: !root.wide;
+            DetailContent { kind: root.prev-detail; }
+        }
+
+        // current page
+        if root.detail != 0 : DetailFrame {
+            x: (!root.wide && root.prev-detail == 0) ? parent.width * (1.0 - root.dt) : 0px;
+            width: parent.width;
+            height: parent.height;
+            opacity: root.wide ? (root.detail-animating ? root.dt : 1.0) : 1.0;
+            title: root.detail-title;
+            show-back: !root.wide;
+            back => {
+                NativeSettings.vkb-open = false;
+                root.close-detail();
+            }
+            DetailContent { kind: root.detail; }
+        }
+    }
+
+    // ---- Built-in Breeze Dark Virtual Keyboard (smooth bottom-to-top slide)
+    if NativeSettings.vkb-open || root.vkb-t > 0.001 : VirtualKeyboard {
+        x: 0px;
+        y: parent.height - root.vkb-h * root.vkb-t;
+        width: parent.width;
+        height: root.vkb-h;
+        z: 100;
+        language <=> NativeSettings.vkb-language;
+        enabled-languages: NativeSettings.vkb-enabled-languages;
+        show-number-hints: NativeSettings.kb-number-hints;
+        magnifier-enabled: NativeSettings.kb-magnifier;
+        auto-capitalize: NativeSettings.kb-autocap;
+        kb-height-preset: NativeSettings.kb-height-idx;
+        key-pressed(k) => { NativeSettings.vkb-key(k); }
+        language-changed(l) => {
+            NativeSettings.kb-lang-idx = l;
+            NativeSettings.kb-set-lang(l);
+        }
+        hide-requested => { NativeSettings.vkb-open = false; }
+        open-settings => {
+            NativeSettings.vkb-open = false;
+            root.open("kcm_plasmakeyboard");
+        }
+    }
+}

@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import {
+    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    InfoRow, ToggleRow, ChoiceRow, CheckMark
+} from "../common.slint";
+
+// ========================================================================= Icons
+
+export component IconsPage inherits Flickable {
+    content-height: ic-col.preferred-height + 36px;
+
+    ic-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        StatusBanner {
+            text: NativeSettings.icon-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "INSTALLED ICON THEMES"; }
+        SysCard {
+            for theme[i] in NativeSettings.icon-themes : Rectangle {
+                min-height: 58px;
+                background: ic-ta.pressed ? Theme.pressed : (ic-ta.has-hover ? Theme.hover : transparent);
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: theme.name;
+                            color: theme.current ? Theme.highlight : Theme.text;
+                            font-size: 14.5px;
+                            font-weight: theme.current ? 700 : 500;
+                            overflow: elide;
+                        }
+                        if theme.comment != "" : Text {
+                            text: theme.comment;
+                            color: Theme.subtle;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    CheckMark {
+                        y: (parent.height - self.height) / 2;
+                        active: theme.current;
+                    }
+                }
+                ic-ta := TouchArea {
+                    clicked => { NativeSettings.icon-apply(theme.id); }
+                }
+                if i < NativeSettings.icon-themes.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Fonts
+
+export component FontsPage inherits Flickable {
+    content-height: fn-col.preferred-height + 36px;
+
+    private property <[string]> families: [
+        "Noto Sans", "DejaVu Sans", "Liberation Sans", "Inter",
+        "Roboto", "Ubuntu", "Cantarell", "Hack"
+    ];
+
+    fn-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 6px;
+                Text {
+                    text: "The quick brown fox jumps over the lazy dog.";
+                    color: Theme.text;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: "Active: " + NativeSettings.font-spec;
+                    color: Theme.highlight;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                }
+            }
+        }
+
+        SectionTitle { text: "INTERFACE FONT SIZE (PT)"; }
+        SysCard {
+            ChoiceRow {
+                title: "Base Text Size";
+                options: ["8", "9", "10", "11", "12", "14"];
+                selected <=> NativeSettings.font-size-idx;
+                chosen(si) => { NativeSettings.font-apply(NativeSettings.font-family-idx, si); }
+            }
+        }
+
+        SectionTitle { text: "FONT FAMILY"; }
+        SysCard {
+            for fam[i] in root.families : Rectangle {
+                height: 48px;
+                background: f-ta.pressed ? Theme.pressed : (f-ta.has-hover ? Theme.hover : transparent);
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: fam;
+                        color: i == NativeSettings.font-family-idx ? Theme.highlight : Theme.text;
+                        font-size: 14.5px;
+                        font-weight: i == NativeSettings.font-family-idx ? 700 : 400;
+                        vertical-alignment: center;
+                    }
+                    CheckMark {
+                        y: (parent.height - self.height) / 2;
+                        active: i == NativeSettings.font-family-idx;
+                    }
+                }
+                f-ta := TouchArea {
+                    clicked => {
+                        NativeSettings.font-family-idx = i;
+                        NativeSettings.font-apply(i, NativeSettings.font-size-idx);
+                    }
+                }
+                if i < root.families.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Animations
+
+export component AnimationsPage inherits Flickable {
+    content-height: an-col.preferred-height + 36px;
+
+    an-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SectionTitle { text: "ANIMATION SPEED"; }
+        SysCard {
+            ChoiceRow {
+                title: "Global Animation Duration";
+                subtitle: "Controls window and interface transition speed in Plasma & KWin.";
+                options: ["Instant", "V. Fast", "Fast", "Normal", "Slow", "V. Slow"];
+                selected <=> NativeSettings.anim-speed-idx;
+                chosen(i) => { NativeSettings.anim-set-speed(i); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.anim-status;
+            accent: true;
+        }
+    }
+}
+
+// ========================================================================= Default Applications
+
+export component DefaultAppsPage inherits Flickable {
+    content-height: da-col.preferred-height + 36px;
+
+    da-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        StatusBanner {
+            text: NativeSettings.app-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "WEB BROWSER"; }
+        SysCard {
+            for b[i] in NativeSettings.app-browsers : Rectangle {
+                height: 48px;
+                background: br-ta.pressed ? Theme.pressed : (br-ta.has-hover ? Theme.hover : transparent);
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: b;
+                        color: i == NativeSettings.app-browser-idx ? Theme.highlight : Theme.text;
+                        font-size: 14px;
+                        font-weight: i == NativeSettings.app-browser-idx ? 700 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    CheckMark { y: (parent.height - self.height) / 2; active: i == NativeSettings.app-browser-idx; }
+                }
+                br-ta := TouchArea {
+                    clicked => {
+                        NativeSettings.app-browser-idx = i;
+                        NativeSettings.app-set-browser(i);
+                    }
+                }
+                if i < NativeSettings.app-browsers.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "TERMINAL EMULATOR"; }
+        SysCard {
+            for t[i] in NativeSettings.app-terminals : Rectangle {
+                height: 48px;
+                background: tm-ta.pressed ? Theme.pressed : (tm-ta.has-hover ? Theme.hover : transparent);
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: t;
+                        color: i == NativeSettings.app-terminal-idx ? Theme.highlight : Theme.text;
+                        font-size: 14px;
+                        font-weight: i == NativeSettings.app-terminal-idx ? 700 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    CheckMark { y: (parent.height - self.height) / 2; active: i == NativeSettings.app-terminal-idx; }
+                }
+                tm-ta := TouchArea {
+                    clicked => {
+                        NativeSettings.app-terminal-idx = i;
+                        NativeSettings.app-set-terminal(i);
+                    }
+                }
+                if i < NativeSettings.app-terminals.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "FILE MANAGER"; }
+        SysCard {
+            for f[i] in NativeSettings.app-fms : Rectangle {
+                height: 48px;
+                background: fm-ta.pressed ? Theme.pressed : (fm-ta.has-hover ? Theme.hover : transparent);
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: f;
+                        color: i == NativeSettings.app-fm-idx ? Theme.highlight : Theme.text;
+                        font-size: 14px;
+                        font-weight: i == NativeSettings.app-fm-idx ? 700 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    CheckMark { y: (parent.height - self.height) / 2; active: i == NativeSettings.app-fm-idx; }
+                }
+                fm-ta := TouchArea {
+                    clicked => {
+                        NativeSettings.app-fm-idx = i;
+                        NativeSettings.app-set-fm(i);
+                    }
+                }
+                if i < NativeSettings.app-fms.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Users
+
+export component UsersPage inherits Flickable {
+    content-height: usr-col.preferred-height + 36px;
+
+    usr-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 72px;
+                        height: 72px;
+                        border-radius: 36px;
+                        background: Theme.highlight;
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: NativeSettings.user-initials;
+                            color: Theme.on-highlight;
+                            font-size: 28px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: NativeSettings.user-fullname;
+                    color: Theme.text;
+                    font-size: 19px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: NativeSettings.user-type;
+                    color: Theme.highlight;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        SectionTitle { text: "ACCOUNT DETAILS"; }
+        SysCard {
+            InfoRow { label: "Username"; value: NativeSettings.user-name; }
+            InfoRow { label: "Identifiers"; value: NativeSettings.user-uid-gid; }
+            InfoRow { label: "Home Directory"; value: NativeSettings.user-home; }
+            InfoRow { label: "Login Shell"; value: NativeSettings.user-shell; }
+            InfoRow { label: "Groups"; value: NativeSettings.user-groups; separator: false; }
+        }
+    }
+}
+
+// ========================================================================= Autostart
+
+export component AutostartPage inherits Flickable {
+    content-height: as-col.preferred-height + 36px;
+
+    as-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        StatusBanner {
+            text: NativeSettings.autostart-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "STARTUP APPLICATIONS"; }
+        if NativeSettings.autostart-apps.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 16px;
+                Text {
+                    text: "No autostart desktop entries found in ~/.config/autostart or /etc/xdg/autostart.";
+                    color: Theme.subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if NativeSettings.autostart-apps.length > 0 : SysCard {
+            for app[i] in NativeSettings.autostart-apps : VerticalLayout {
+                ToggleRow {
+                    title: app.name;
+                    subtitle: app.comment != "" ? app.comment : app.filename;
+                    checked: app.enabled;
+                    toggled(on) => { NativeSettings.autostart-toggle(app.filename, on); }
+                }
+                if i < NativeSettings.autostart-apps.length - 1 : Divider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Feedback & Accounts
+
+export component FeedbackAccountsPage inherits Flickable {
+    content-height: fb-col.preferred-height + 36px;
+
+    fb-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SectionTitle { text: "USER FEEDBACK & TELEMETRY"; }
+        SysCard {
+            ChoiceRow {
+                title: "Telemetry Level";
+                subtitle: "Choose how much anonymous system information you wish to share with KDE.";
+                options: ["Disabled", "Basic", "Usage", "Detailed"];
+                selected <=> NativeSettings.feedback-idx;
+                chosen(i) => { NativeSettings.feedback-set(i); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.feedback-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "ONLINE ACCOUNTS"; }
+        SysCard {
+            InfoRow {
+                label: "KDE Online Accounts";
+                value: "No cloud accounts connected";
+                subvalue: "Nextcloud, Google, and DAV accounts can be managed locally without telemetry.";
+                separator: false;
+            }
+        }
+    }
+}

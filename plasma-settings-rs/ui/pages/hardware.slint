@@ -1,0 +1,586 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import {
+    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    InfoRow, ToggleRow, ChoiceRow, SliderRow, ActionButton, SmallButton, CheckMark, RadioIndicator
+} from "../common.slint";
+
+// ========================================================================= Bluetooth
+
+export component BluetoothPage inherits Flickable {
+    content-height: bt-col.preferred-height + 36px;
+
+    bt-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            ToggleRow {
+                title: "Bluetooth";
+                subtitle: NativeSettings.bt-powered ? "Bluetooth adapter powered on" : "Turn on to connect wireless accessories";
+                checked <=> NativeSettings.bt-powered;
+                toggled(on) => { NativeSettings.bt-toggle-power(on); }
+            }
+            if NativeSettings.bt-powered : Divider {}
+            if NativeSettings.bt-powered : ToggleRow {
+                title: "Discoverable";
+                subtitle: "Allow nearby Bluetooth devices to find this device";
+                checked <=> NativeSettings.bt-discoverable;
+                toggled(on) => { NativeSettings.bt-toggle-discoverable(on); }
+            }
+        }
+
+        if NativeSettings.bt-powered : ActionButton {
+            label: NativeSettings.bt-scanning ? "Scanning nearby devices…" : "Scan for Devices";
+            primary: true;
+            enabled: !NativeSettings.bt-scanning;
+            clicked => { NativeSettings.bt-scan(); }
+        }
+
+        StatusBanner {
+            text: NativeSettings.bt-status;
+            accent: NativeSettings.bt-powered;
+        }
+
+        if NativeSettings.bt-powered : SectionTitle { text: "PAIRED & DISCOVERED DEVICES"; }
+        if NativeSettings.bt-powered && NativeSettings.bt-devices.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 16px;
+                Text {
+                    text: "No Bluetooth devices known yet. Tap Scan for Devices to search.";
+                    color: Theme.subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if NativeSettings.bt-powered && NativeSettings.bt-devices.length > 0 : SysCard {
+            for dev[i] in NativeSettings.bt-devices : Rectangle {
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: dev.name != "" ? dev.name : dev.mac;
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: dev.connected ? 700 : 500;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: dev.mac + (dev.connected ? " · Connected" : (dev.paired ? " · Paired" : " · Available"));
+                                color: dev.connected ? Theme.highlight : Theme.subtle;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                        }
+
+                        if dev.connected : SmallButton {
+                            label: "Disconnect";
+                            danger: true;
+                            clicked => { NativeSettings.bt-disconnect(dev.mac); }
+                        }
+                        if !dev.connected && dev.paired : SmallButton {
+                            label: "Connect";
+                            primary: true;
+                            clicked => { NativeSettings.bt-connect(dev.mac); }
+                        }
+                        if !dev.paired : SmallButton {
+                            label: "Pair";
+                            primary: true;
+                            clicked => { NativeSettings.bt-pair(dev.mac); }
+                        }
+                    }
+                }
+                if i < NativeSettings.bt-devices.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Sound / Audio
+
+export component AudioPage inherits Flickable {
+    content-height: aud-col.preferred-height + 36px;
+
+    aud-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        StatusBanner {
+            text: NativeSettings.audio-status;
+            accent: true;
+        }
+
+        HorizontalLayout {
+            alignment: space-between;
+            SectionTitle {
+                text: "OUTPUT DEVICES";
+                height: 30px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            SmallButton {
+                label: "Refresh";
+                clicked => { NativeSettings.audio-refresh(); }
+            }
+        }
+        if NativeSettings.audio-sinks.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "No PipeWire / PulseAudio output devices detected.";
+                    color: Theme.subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if NativeSettings.audio-sinks.length > 0 : SysCard {
+            for sink[i] in NativeSettings.audio-sinks : Rectangle {
+                min-height: 52px;
+                border-top-left-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-top-right-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-left-radius: i == NativeSettings.audio-sinks.length - 1 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-right-radius: i == NativeSettings.audio-sinks.length - 1 ? Theme.corner-radius + 4px : 0px;
+                background: sk-ta.pressed
+                    ? Theme.pressed
+                    : (sk-ta.has-hover
+                        ? Theme.hover
+                        : (sink.is-default ? Theme.highlight.transparentize(0.90) : transparent));
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        RadioIndicator {
+                            active: sink.is-default;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: sink.name;
+                            color: sink.is-default ? Theme.highlight : Theme.text;
+                            font-size: 14px;
+                            font-weight: sink.is-default ? 600 : 400;
+                            wrap: word-wrap;
+                        }
+                        if sink.is-default : Text {
+                            text: "Active output device";
+                            color: Theme.subtle;
+                            font-size: 11.5px;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        CheckMark {
+                            active: sink.is-default;
+                        }
+                    }
+                }
+                sk-ta := TouchArea {
+                    clicked => { NativeSettings.audio-set-default-sink(sink.id); }
+                }
+                if i < NativeSettings.audio-sinks.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "PLAYBACK VOLUME"; }
+        SysCard {
+            SliderRow {
+                title: "Output Volume";
+                value-label: NativeSettings.audio-out-mute ? "Muted" : (NativeSettings.audio-out-vol + "%");
+                min-val: 0;
+                max-val: 150;
+                value <=> NativeSettings.audio-out-vol;
+                track-color: NativeSettings.audio-out-mute ? Theme.subtle : (NativeSettings.audio-out-vol > 100 ? Theme.warning : Theme.highlight);
+                changed(v) => { NativeSettings.audio-set-out-vol(v); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Mute Output";
+                checked <=> NativeSettings.audio-out-mute;
+                toggled(m) => { NativeSettings.audio-set-out-mute(m); }
+            }
+        }
+
+        SectionTitle { text: "INPUT DEVICES (MICROPHONES)"; }
+        if NativeSettings.audio-sources.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Text {
+                    text: "No PipeWire / PulseAudio input devices (microphones) detected.";
+                    color: Theme.subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if NativeSettings.audio-sources.length > 0 : SysCard {
+            for src[i] in NativeSettings.audio-sources : Rectangle {
+                min-height: 52px;
+                border-top-left-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-top-right-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-left-radius: i == NativeSettings.audio-sources.length - 1 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-right-radius: i == NativeSettings.audio-sources.length - 1 ? Theme.corner-radius + 4px : 0px;
+                background: sr-ta.pressed
+                    ? Theme.pressed
+                    : (sr-ta.has-hover
+                        ? Theme.hover
+                        : (src.is-default ? Theme.highlight.transparentize(0.90) : transparent));
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        RadioIndicator {
+                            active: src.is-default;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: src.name;
+                            color: src.is-default ? Theme.highlight : Theme.text;
+                            font-size: 14px;
+                            font-weight: src.is-default ? 600 : 400;
+                            wrap: word-wrap;
+                        }
+                        if src.is-default : Text {
+                            text: "Active microphone";
+                            color: Theme.subtle;
+                            font-size: 11.5px;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        CheckMark {
+                            active: src.is-default;
+                        }
+                    }
+                }
+                sr-ta := TouchArea {
+                    clicked => { NativeSettings.audio-set-default-source(src.id); }
+                }
+                if i < NativeSettings.audio-sources.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "MICROPHONE VOLUME"; }
+        SysCard {
+            SliderRow {
+                title: "Microphone Volume";
+                value-label: NativeSettings.audio-in-mute ? "Muted" : (NativeSettings.audio-in-vol + "%");
+                min-val: 0;
+                max-val: 150;
+                value <=> NativeSettings.audio-in-vol;
+                track-color: NativeSettings.audio-in-mute ? Theme.subtle : Theme.highlight;
+                changed(v) => { NativeSettings.audio-set-in-vol(v); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Mute Microphone";
+                checked <=> NativeSettings.audio-in-mute;
+                toggled(m) => { NativeSettings.audio-set-in-mute(m); }
+            }
+        }
+    }
+}
+
+// ========================================================================= Display & Screen
+
+export component DisplayPage inherits Flickable {
+    content-height: disp-col.preferred-height + 36px;
+
+    disp-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SectionTitle { text: "BRIGHTNESS"; }
+        SysCard {
+            SliderRow {
+                title: "Screen Brightness";
+                min-val: 5;
+                max-val: 100;
+                value <=> NativeSettings.disp-brightness;
+                changed(v) => { NativeSettings.disp-set-brightness(v); }
+            }
+        }
+
+        SectionTitle { text: "ACTIVE DISPLAY"; }
+        SysCard {
+            InfoRow { label: "Output"; value: NativeSettings.disp-output; }
+            InfoRow { label: "Resolution & Refresh"; value: NativeSettings.disp-resolution; separator: false; }
+        }
+
+        SectionTitle { text: "DISPLAY SCALING"; }
+        SysCard {
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                Text {
+                    text: "Scale interface elements for readability (50% – 300%).";
+                    color: Theme.subtle;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+
+                // 3 clean rows of 3 scale pills so nothing ever clips on 360px screens
+                for row-start in [0, 3, 6] : HorizontalLayout {
+                    spacing: 6px;
+                    for col-idx in [0, 1, 2] : Rectangle {
+                        private property <int> idx: row-start + col-idx;
+                        private property <[string]> labels: ["50%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%"];
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: NativeSettings.disp-scale-idx == self.idx
+                            ? Theme.highlight
+                            : (sc-ta.pressed ? Theme.pressed : Theme.field);
+
+                        Text {
+                            text: labels[parent.idx];
+                            color: NativeSettings.disp-scale-idx == parent.idx ? Theme.on-highlight : Theme.text;
+                            font-size: 13px;
+                            font-weight: NativeSettings.disp-scale-idx == parent.idx ? 700 : 400;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        sc-ta := TouchArea {
+                            clicked => {
+                                NativeSettings.disp-scale-idx = parent.idx;
+                                NativeSettings.disp-set-scale(parent.idx);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        SectionTitle { text: "ORIENTATION"; }
+        SysCard {
+            ToggleRow {
+                title: "Automatic Rotation";
+                subtitle: "Rotate screen using accelerometer when available";
+                checked <=> NativeSettings.disp-auto-rotate;
+                toggled(on) => { NativeSettings.disp-set-auto-rotate(on); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Screen Orientation";
+                options: ["Normal", "Left", "Right", "Inverted"];
+                selected <=> NativeSettings.disp-orient-idx;
+                chosen(i) => { NativeSettings.disp-set-orient(i); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.disp-status;
+            accent: false;
+        }
+    }
+}
+
+// ========================================================================= Night Color
+
+export component NightColorPage inherits Flickable {
+    content-height: nc-col.preferred-height + 36px;
+
+    private property <float> warmth: clamp((6500 - NativeSettings.night-temp) / 4800.0, 0.0, 1.0);
+
+    nc-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            ToggleRow {
+                title: "Activate Night Color";
+                subtitle: "Shift display colors warmer to reduce eye strain at night";
+                checked <=> NativeSettings.night-enabled;
+                toggled(_) => { NativeSettings.night-apply(); }
+            }
+        }
+
+        SectionTitle { text: "COLOR TEMPERATURE"; }
+        SysCard {
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 12px;
+                spacing: 8px;
+
+                // Visual temperature preview strip
+                Rectangle {
+                    height: 18px;
+                    border-radius: 9px;
+                    background: @linear-gradient(90deg, #ff8a3d 0%, #ffd7a6 50%, #e6f2ff 100%);
+                }
+            }
+
+            SliderRow {
+                title: "Night Temperature";
+                value-label: NativeSettings.night-temp + " K";
+                min-val: 1700;
+                max-val: 6500;
+                value <=> NativeSettings.night-temp;
+                track-color: #f69342;
+                changed(_) => { NativeSettings.night-apply(); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Activation Schedule";
+                options: ["Always", "Sunset–Sunrise", "Manual"];
+                selected <=> NativeSettings.night-mode-idx;
+                chosen(_) => { NativeSettings.night-apply(); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.night-status;
+            accent: NativeSettings.night-enabled;
+        }
+    }
+}
+
+// ========================================================================= Battery & Power
+
+export component PowerPage inherits Flickable {
+    content-height: pwr-col.preferred-height + 36px;
+
+    pwr-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        // Hero battery level card
+        SysCard {
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text {
+                        text: NativeSettings.pwr-has-battery ? (NativeSettings.pwr-percent + "%") : "AC Power";
+                        color: Theme.text;
+                        font-size: 32px;
+                        font-weight: 700;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: NativeSettings.pwr-status;
+                            color: NativeSettings.pwr-percent <= 20 ? Theme.negative : Theme.highlight;
+                            font-size: 14px;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: NativeSettings.pwr-draw;
+                            color: Theme.subtle;
+                            font-size: 12px;
+                            horizontal-alignment: right;
+                        }
+                    }
+                }
+
+                // Battery bar gauge
+                Rectangle {
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Theme.field;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width * clamp(NativeSettings.pwr-percent / 100.0, 0.0, 1.0);
+                        height: parent.height;
+                        border-radius: 6px;
+                        background: NativeSettings.pwr-percent <= 20 ? Theme.negative
+                            : (NativeSettings.pwr-percent <= 45 ? Theme.warning : Theme.positive);
+                    }
+                }
+            }
+        }
+
+        if NativeSettings.pwr-has-battery : SectionTitle { text: "BATTERY HEALTH & DETAILS"; }
+        if NativeSettings.pwr-has-battery : SysCard {
+            InfoRow { label: "Battery Health / Capacity"; value: NativeSettings.pwr-health; }
+            InfoRow { label: "Power Draw"; value: NativeSettings.pwr-draw; }
+            InfoRow { label: "Charge Cycles"; value: NativeSettings.pwr-cycles; }
+            InfoRow { label: "Chemistry & Model"; value: NativeSettings.pwr-tech + " · " + NativeSettings.pwr-model; separator: false; }
+        }
+
+        SectionTitle { text: "POWER PROFILE"; }
+        SysCard {
+            ChoiceRow {
+                title: "Performance Mode";
+                subtitle: "Balances battery life and system responsiveness.";
+                options: ["Power Saver", "Balanced", "Performance"];
+                selected <=> NativeSettings.pwr-profile-idx;
+                chosen(i) => { NativeSettings.pwr-set-profile(i); }
+            }
+        }
+
+        SectionTitle { text: "SCREEN & SLEEP TIMEOUTS"; }
+        SysCard {
+            ChoiceRow {
+                title: "Dim Screen After";
+                options: ["1 min", "2 min", "5 min", "10 min", "Never"];
+                selected <=> NativeSettings.pwr-dim-idx;
+                chosen(i) => { NativeSettings.pwr-set-dim(i); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Suspend Session After";
+                options: ["2 min", "5 min", "10 min", "30 min", "Never"];
+                selected <=> NativeSettings.pwr-suspend-idx;
+                chosen(i) => { NativeSettings.pwr-set-suspend(i); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.pwr-note;
+            accent: false;
+        }
+    }
+}

@@ -1,0 +1,305 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import {
+    Theme, NativeSettings, SysCard, SectionTitle, StatusBanner, InfoRow, ActionButton
+} from "../common.slint";
+
+component SoftwareGridCell inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> subvalue: "";
+
+    // Equal 50/50 column widths in the 2x2 Software Card so vertical dividers stay 100% aligned
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 2px;
+
+        Text {
+            text: root.label;
+            color: Theme.subtle;
+            font-size: 11px;
+            overflow: elide;
+        }
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        if root.subvalue != "" : Text {
+            text: root.subvalue;
+            color: Theme.subtle;
+            font-size: 10.5px;
+            overflow: elide;
+        }
+    }
+}
+
+component UsageBarRow inherits Rectangle {
+    in property <string> label;
+    in property <string> summary;
+    in property <string> detail;
+    in property <float> ratio: 0.0;
+    in property <bool> separator: true;
+
+    private property <color> bar-color: root.ratio >= 0.90
+        ? Theme.negative
+        : (root.ratio >= 0.78 ? Theme.warning : Theme.highlight);
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 9px;
+        padding-bottom: 10px;
+        spacing: 5px;
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+
+            Text {
+                text: root.label;
+                color: Theme.subtle;
+                font-size: 11.5px;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                color: Theme.subtle;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        Text {
+            text: root.summary;
+            color: Theme.text;
+            font-size: 13.5px;
+            font-weight: 500;
+            wrap: word-wrap;
+        }
+
+        // Crisp Breeze 6px usage progress bar
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.is-light ? #d5d9dc : #3c4045;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * clamp(root.ratio, 0.0, 1.0);
+                height: parent.height;
+                border-radius: 3px;
+                background: root.bar-color;
+            }
+        }
+    }
+
+    if root.separator : Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.separator;
+    }
+}
+
+export component AboutSystemPage inherits Flickable {
+    content-height: sys-col.preferred-height + 24px;
+
+    sys-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 8px;
+
+        // Flagship Hero Card
+        SysCard {
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 14px;
+                alignment: start;
+
+                // Rounded 56x56 distro emblem badge (never squished or clipped)
+                VerticalLayout {
+                    alignment: center;
+
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 14px;
+                        background: Theme.is-light ? #edf1f5 : #2b2f35;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        clip: true;
+
+                        Image {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 38px;
+                            height: 38px;
+                            source: NativeSettings.sys-has-distro-logo
+                                ? NativeSettings.sys-distro-logo
+                                : @image-url("../../data/plasma-logo.svg");
+                            image-fit: contain;
+                        }
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+
+                    Text {
+                        text: NativeSettings.sys-os-name != "" ? NativeSettings.sys-os-name : "Linux";
+                        color: Theme.text;
+                        font-size: 19px;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+
+                    if NativeSettings.sys-os-version != "" : Text {
+                        text: NativeSettings.sys-os-version;
+                        color: Theme.subtle;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+
+                    HorizontalLayout {
+                        alignment: start;
+                        padding-top: 3px;
+
+                        Rectangle {
+                            height: 21px;
+                            width: shell-txt.preferred-width + 16px;
+                            border-radius: 10.5px;
+                            background: Theme.highlight.transparentize(0.84);
+                            border-width: 1px;
+                            border-color: Theme.highlight.transparentize(0.55);
+
+                            shell-txt := Text {
+                                x: 8px;
+                                height: parent.height;
+                                text: NativeSettings.sys-desktop;
+                                color: Theme.is-light ? Theme.accent-pressed : Theme.highlight;
+                                font-size: 10.5px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "© 2026 Kulesha Evgeniy";
+                        color: Theme.subtle;
+                        font-size: 10.5px;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        SectionTitle { text: "SOFTWARE"; height: 22px; }
+        SysCard {
+            HorizontalLayout {
+                SoftwareGridCell {
+                    label: "Linux Kernel";
+                    value: NativeSettings.sys-kernel;
+                    subvalue: NativeSettings.sys-arch;
+                }
+                Rectangle { width: 1px; background: Theme.separator; }
+                SoftwareGridCell {
+                    label: "Graphics / Session";
+                    value: NativeSettings.sys-window-system;
+                    subvalue: NativeSettings.sys-os-name;
+                }
+            }
+            Rectangle { height: 1px; background: Theme.separator; }
+            HorizontalLayout {
+                SoftwareGridCell {
+                    label: "Hostname";
+                    value: NativeSettings.sys-hostname;
+                }
+                Rectangle { width: 1px; background: Theme.separator; }
+                SoftwareGridCell {
+                    label: "Uptime";
+                    value: NativeSettings.sys-uptime != "" ? NativeSettings.sys-uptime : "—";
+                }
+            }
+        }
+
+        SectionTitle { text: "HARDWARE"; height: 22px; }
+        SysCard {
+            InfoRow {
+                label: "Processor";
+                value: NativeSettings.sys-cpu-model;
+                subvalue: NativeSettings.sys-cpu-cores;
+            }
+            InfoRow {
+                label: "Graphics";
+                value: NativeSettings.sys-gpu;
+            }
+            UsageBarRow {
+                label: "Memory";
+                summary: NativeSettings.sys-memory;
+                detail: NativeSettings.sys-memory-detail;
+                ratio: NativeSettings.sys-memory-ratio;
+                separator: NativeSettings.sys-storage != ""
+                    || NativeSettings.sys-has-home-storage
+                    || NativeSettings.sys-cameras != ""
+                    || NativeSettings.sys-display != "";
+            }
+            if NativeSettings.sys-storage != "" : UsageBarRow {
+                label: NativeSettings.sys-storage-label != "" ? NativeSettings.sys-storage-label : "Internal Storage";
+                summary: NativeSettings.sys-storage;
+                detail: NativeSettings.sys-storage-detail;
+                ratio: NativeSettings.sys-storage-ratio;
+                separator: NativeSettings.sys-has-home-storage
+                    || NativeSettings.sys-cameras != ""
+                    || NativeSettings.sys-display != "";
+            }
+            if NativeSettings.sys-has-home-storage : UsageBarRow {
+                label: NativeSettings.sys-home-storage-label != "" ? NativeSettings.sys-home-storage-label : "Home Storage";
+                summary: NativeSettings.sys-home-storage;
+                detail: NativeSettings.sys-home-storage-detail;
+                ratio: NativeSettings.sys-home-storage-ratio;
+                separator: NativeSettings.sys-cameras != "" || NativeSettings.sys-display != "";
+            }
+            if NativeSettings.sys-cameras != "" : InfoRow {
+                label: "Cameras";
+                value: NativeSettings.sys-cameras;
+                separator: NativeSettings.sys-display != "";
+            }
+            if NativeSettings.sys-display != "" : InfoRow {
+                label: "Display";
+                value: NativeSettings.sys-display;
+                separator: false;
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.sys-copy-status;
+            accent: true;
+        }
+
+        ActionButton {
+            label: "Copy System Info";
+            primary: true;
+            clicked => { NativeSettings.copy-system-info(); }
+        }
+    }
+}

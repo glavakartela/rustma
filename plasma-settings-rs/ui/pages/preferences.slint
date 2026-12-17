@@ -1,0 +1,663 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import {
+    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    InfoRow, ToggleRow, ChoiceRow, TextFieldRow, ActionButton, CheckMark, RadioIndicator
+} from "../common.slint";
+
+// ========================================================================= Virtual Keyboard & Input
+
+export component KeyboardInputPage inherits Flickable {
+    content-height: kb-col.preferred-height + 36px;
+
+    kb-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SectionTitle { text: "VIRTUAL KEYBOARD"; }
+        SysCard {
+            ToggleRow {
+                title: "Enable Virtual Keyboard";
+                subtitle: "Automatically show the on-screen keyboard when typing";
+                checked <=> NativeSettings.kb-enabled;
+                toggled(on) => { NativeSettings.kb-set-enabled(on); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.kb-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "ENABLED KEYBOARD LAYOUTS"; }
+        SysCard {
+            for lay[i] in NativeSettings.kb-layouts : Rectangle {
+                VerticalLayout {
+                    ToggleRow {
+                        title: lay.name;
+                        subtitle: lay.native-name + (!lay.can-disable ? " · Last active layout" : "");
+                        checked: lay.enabled;
+                        enabled: lay.can-disable;
+                        toggled(on) => { NativeSettings.kb-toggle-layout(lay.code, on); }
+                    }
+                }
+                if i < NativeSettings.kb-layouts.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "DEFAULT LAYOUT"; }
+        SysCard {
+            for lay[i] in NativeSettings.kb-enabled-layouts : Rectangle {
+                min-height: 48px;
+                border-top-left-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-top-right-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-left-radius: i == NativeSettings.kb-enabled-layouts.length - 1 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-right-radius: i == NativeSettings.kb-enabled-layouts.length - 1 ? Theme.corner-radius + 4px : 0px;
+                background: dl-ta.pressed
+                    ? Theme.pressed
+                    : (dl-ta.has-hover
+                        ? Theme.hover
+                        : (lay.is-default ? Theme.highlight.transparentize(0.90) : transparent));
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        RadioIndicator {
+                            active: lay.is-default;
+                        }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: lay.name;
+                        color: lay.is-default ? Theme.highlight : Theme.text;
+                        font-size: 14px;
+                        font-weight: lay.is-default ? 600 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 34px;
+                            height: 22px;
+                            border-radius: 5px;
+                            background: lay.is-default ? Theme.highlight.transparentize(0.75) : Theme.field;
+                            border-width: 1px;
+                            border-color: lay.is-default ? Theme.highlight : Theme.separator;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: lay.code;
+                                color: lay.is-default ? Theme.highlight : Theme.subtle;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                dl-ta := TouchArea {
+                    clicked => { NativeSettings.kb-set-default-layout(lay.code); }
+                }
+                if i < NativeSettings.kb-enabled-layouts.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "APPEARANCE & TYPING"; }
+        SysCard {
+            ChoiceRow {
+                title: "Keyboard Height";
+                subtitle: "Adjust the vertical size of on-screen keyboard rows.";
+                options: ["Compact", "Normal", "Tall"];
+                selected <=> NativeSettings.kb-height-idx;
+                chosen(i) => { NativeSettings.kb-set-height(i); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Number Row Hints (1–0)";
+                subtitle: "Show 1–0 digit hints in the corner of top-row letter keys";
+                checked <=> NativeSettings.kb-number-hints;
+                toggled(on) => { NativeSettings.kb-set-number-hints(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Key Press Magnifier Popup";
+                subtitle: "Show a magnified key preview above your finger while typing";
+                checked <=> NativeSettings.kb-magnifier;
+                toggled(on) => { NativeSettings.kb-set-magnifier(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Auto-Capitalize";
+                subtitle: "Automatically capitalize the first letter of new sentences";
+                checked <=> NativeSettings.kb-autocap;
+                toggled(on) => { NativeSettings.kb-set-autocap(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Haptic Vibration";
+                subtitle: "Vibrate lightly when pressing virtual keys";
+                checked <=> NativeSettings.kb-haptics;
+                toggled(on) => { NativeSettings.kb-set-haptics(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Key Press Sound";
+                subtitle: "Play a subtle click sound when pressing keys";
+                checked <=> NativeSettings.kb-sound;
+                toggled(on) => { NativeSettings.kb-set-sound(on); }
+            }
+        }
+
+        SectionTitle { text: "SYSTEM NAVIGATION"; }
+        SysCard {
+            ChoiceRow {
+                title: "Navigation Mode";
+                subtitle: "Switch between edge swipe gestures and the classic 3-button bar.";
+                options: ["Gestures", "Buttons"];
+                selected <=> NativeSettings.kb-nav-idx;
+                chosen(i) => { NativeSettings.kb-set-nav(i); }
+            }
+        }
+    }
+}
+
+// ========================================================================= Notifications
+
+export component NotificationsPage inherits Flickable {
+    content-height: nf-col.preferred-height + 36px;
+
+    nf-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            ToggleRow {
+                title: "Do Not Disturb";
+                subtitle: "Silence notification popups and alerts until turned off";
+                checked <=> NativeSettings.notif-dnd;
+                toggled(on) => { NativeSettings.notif-set-dnd(on); }
+            }
+        }
+
+        SectionTitle { text: "NOTIFICATION BEHAVIOR"; }
+        SysCard {
+            ToggleRow {
+                title: "Show Heads-Up Popups";
+                subtitle: "Display incoming notification banners at the top of the screen";
+                checked <=> NativeSettings.notif-popups;
+                toggled(on) => { NativeSettings.notif-set-popups(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Show on Lock Screen";
+                subtitle: "Allow notification previews while the device is locked";
+                checked <=> NativeSettings.notif-lockscreen;
+                toggled(on) => { NativeSettings.notif-set-lockscreen(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Notification Sounds";
+                subtitle: "Play an alert tone when new notifications arrive";
+                checked <=> NativeSettings.notif-sounds;
+                toggled(on) => { NativeSettings.notif-set-sounds(on); }
+            }
+        }
+    }
+}
+
+// ========================================================================= Screen Locking
+
+export component ScreenLockerPage inherits Flickable {
+    content-height: lk-col.preferred-height + 36px;
+
+    lk-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SectionTitle { text: "AUTOMATIC LOCKING"; }
+        SysCard {
+            ToggleRow {
+                title: "Lock Screen Automatically";
+                subtitle: "Lock the screen after a period of inactivity";
+                checked <=> NativeSettings.lock-autolock;
+                toggled(on) => { NativeSettings.lock-set-autolock(on); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Lock Timeout";
+                options: ["1 min", "2 min", "5 min", "10 min", "15 min"];
+                selected <=> NativeSettings.lock-timeout-idx;
+                chosen(i) => { NativeSettings.lock-set-timeout(i); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Lock After Waking from Sleep";
+                subtitle: "Require unlocking immediately when resuming from suspend";
+                checked <=> NativeSettings.lock-on-resume;
+                toggled(on) => { NativeSettings.lock-set-on-resume(on); }
+            }
+        }
+    }
+}
+
+// ========================================================================= Time, Date & Region
+
+export component RegionTimePage inherits Flickable {
+    content-height: rt-col.preferred-height + 36px;
+
+    rt-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        // Live Clock Hero Card
+        SysCard {
+            VerticalLayout {
+                padding: 18px;
+                spacing: 4px;
+
+                Text {
+                    text: NativeSettings.time-now;
+                    color: Theme.text;
+                    font-size: 32px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: NativeSettings.date-now;
+                    color: Theme.highlight;
+                    font-size: 14px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: NativeSettings.time-zone;
+                    color: Theme.subtle;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        SectionTitle { text: "CLOCK & SYNC"; }
+        SysCard {
+            ToggleRow {
+                title: "24-Hour Time Format";
+                subtitle: "Display time as 14:30 instead of 2:30 PM";
+                checked <=> NativeSettings.time-24h;
+                toggled(on) => { NativeSettings.time-set-24h(on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Automatic Date & Time (NTP)";
+                subtitle: "Synchronize system clock over the network";
+                checked <=> NativeSettings.time-ntp;
+                toggled(on) => { NativeSettings.time-set-ntp(on); }
+            }
+            Divider {}
+            InfoRow {
+                label: "System Locale";
+                value: NativeSettings.time-locale;
+                separator: false;
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.time-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "TIME ZONE"; }
+        SysCard {
+            TextFieldRow {
+                label: "Filter Time Zones";
+                placeholder: "Search e.g. Europe, Kyiv, America…";
+                text <=> NativeSettings.tz-filter;
+                vkb-id: "tz-search";
+                edited(q) => { NativeSettings.time-filter-tz(q); }
+            }
+            Divider {}
+            for tz[i] in NativeSettings.tz-list : Rectangle {
+                height: 46px;
+                background: tz-ta.pressed ? Theme.pressed : (tz-ta.has-hover ? Theme.hover : transparent);
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: tz;
+                        color: tz == NativeSettings.time-zone ? Theme.highlight : Theme.text;
+                        font-size: 13.5px;
+                        font-weight: tz == NativeSettings.time-zone ? 700 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        CheckMark {
+                            active: tz == NativeSettings.time-zone;
+                        }
+                    }
+                }
+                tz-ta := TouchArea {
+                    clicked => {
+                        NativeSettings.vkb-open = false;
+                        NativeSettings.time-set-tz(tz);
+                    }
+                }
+                if i < NativeSettings.tz-list.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Folio Homescreen Grid
+
+component GridStepperRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <int> value;
+    in property <int> min-val;
+    in property <int> max-val;
+    callback decrement();
+    callback increment();
+
+    min-height: 62px;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 14.5px;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.subtle;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+
+            // Minus button
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 8px;
+                opacity: root.value > root.min-val ? 1.0 : 0.4;
+                background: dec-ta.pressed ? Theme.pressed : Theme.field;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "−";
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                dec-ta := TouchArea {
+                    enabled: root.value > root.min-val;
+                    clicked => { root.decrement(); }
+                }
+            }
+
+            // Current numeric badge
+            Rectangle {
+                width: 36px;
+                height: 34px;
+                border-radius: 8px;
+                background: Theme.highlight.transparentize(0.86);
+                border-width: 1px;
+                border-color: Theme.highlight.transparentize(0.55);
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.value;
+                    color: Theme.is-light ? Theme.accent-pressed : Theme.highlight;
+                    font-size: 15px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            // Plus button
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 8px;
+                opacity: root.value < root.max-val ? 1.0 : 0.4;
+                background: inc-ta.pressed ? Theme.pressed : Theme.field;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "+";
+                    color: Theme.text;
+                    font-size: 18px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                inc-ta := TouchArea {
+                    enabled: root.value < root.max-val;
+                    clicked => { root.increment(); }
+                }
+            }
+        }
+    }
+}
+
+export component HomescreenPage inherits Flickable {
+    content-height: hs-col.preferred-height + 36px;
+
+    private property <[int]> row-slots: [0, 1, 2, 3, 4, 5, 6, 7];
+    private property <[int]> col-slots: [0, 1, 2, 3, 4, 5];
+
+    hs-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        // Live Folio miniature phone screen grid preview
+        SysCard {
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 16px;
+                alignment: center;
+
+                // Phone frame mockup
+                Rectangle {
+                    width: 112px;
+                    height: 174px;
+                    border-radius: 16px;
+                    background: Theme.window;
+                    border-width: 2px;
+                    border-color: Theme.border;
+
+                    // Top status bar indicator
+                    Rectangle {
+                        x: (parent.width - 28px) / 2;
+                        y: 6px;
+                        width: 28px;
+                        height: 3px;
+                        border-radius: 1.5px;
+                        background: Theme.subtle.transparentize(0.5);
+                    }
+
+                    // Dynamic columns x rows app icon grid
+                    Rectangle {
+                        x: 9px;
+                        y: 16px;
+                        width: parent.width - 18px;
+                        height: parent.height - 44px;
+
+                        for r in root.row-slots : Rectangle {
+                            visible: r < NativeSettings.folio-rows;
+                            x: 0px;
+                            y: r * (parent.height / max(1, NativeSettings.folio-rows));
+                            width: parent.width;
+                            height: parent.height / max(1, NativeSettings.folio-rows);
+
+                            for c in root.col-slots : Rectangle {
+                                visible: c < NativeSettings.folio-cols;
+                                x: c * (parent.width / max(1, NativeSettings.folio-cols)) + (parent.width / max(1, NativeSettings.folio-cols) - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: min(14px, parent.width / max(1, NativeSettings.folio-cols) - 4px);
+                                height: min(14px, parent.height - 3px);
+                                border-radius: 3.5px;
+                                background: mod(r + c, 3) == 0
+                                    ? Theme.highlight.transparentize(0.25)
+                                    : Theme.text.transparentize(0.75);
+                            }
+                        }
+                    }
+
+                    // Bottom dock pill
+                    Rectangle {
+                        x: 12px;
+                        y: parent.height - 22px;
+                        width: parent.width - 24px;
+                        height: 14px;
+                        border-radius: 7px;
+                        background: Theme.field;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 4px;
+
+                    Text {
+                        text: "Folio Homescreen";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: NativeSettings.folio-cols + " × " + NativeSettings.folio-rows + " Grid";
+                        color: Theme.is-light ? Theme.accent-pressed : Theme.highlight;
+                        font-size: 20px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: (NativeSettings.folio-cols * NativeSettings.folio-rows) + " app icons per page";
+                        color: Theme.subtle;
+                        font-size: 12px;
+                    }
+                    Text {
+                        text: NativeSettings.folio-preset-idx == 1 ? "Default layout" : (NativeSettings.folio-preset-idx >= 0 ? "Preset layout" : "Custom layout");
+                        color: Theme.subtle;
+                        font-size: 11.5px;
+                    }
+                }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.folio-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "HOMESCREEN GRID SIZE"; }
+        SysCard {
+            ChoiceRow {
+                title: "Grid Presets";
+                subtitle: "Choose a balanced Folio app grid (4×6 is the default).";
+                options: ["4×5", "4×6", "5×6", "5×7"];
+                selected <=> NativeSettings.folio-preset-idx;
+                chosen(i) => { NativeSettings.folio-set-preset(i); }
+            }
+            Divider {}
+            GridStepperRow {
+                title: "Columns";
+                subtitle: "Icons per row (3–6)";
+                value: NativeSettings.folio-cols;
+                min-val: 3;
+                max-val: 6;
+                decrement => { NativeSettings.folio-set-cols(NativeSettings.folio-cols - 1); }
+                increment => { NativeSettings.folio-set-cols(NativeSettings.folio-cols + 1); }
+            }
+            Divider {}
+            GridStepperRow {
+                title: "Rows";
+                subtitle: "Icon rows per page (4–8)";
+                value: NativeSettings.folio-rows;
+                min-val: 4;
+                max-val: 8;
+                decrement => { NativeSettings.folio-set-rows(NativeSettings.folio-rows - 1); }
+                increment => { NativeSettings.folio-set-rows(NativeSettings.folio-rows + 1); }
+            }
+            Divider {}
+            HorizontalLayout {
+                padding: 12px;
+                ActionButton {
+                    horizontal-stretch: 1;
+                    label: "Reset to Default (4×6)";
+                    enabled: NativeSettings.folio-cols != 4 || NativeSettings.folio-rows != 6;
+                    clicked => { NativeSettings.folio-reset(); }
+                }
+            }
+        }
+
+        SectionTitle { text: "HOMESCREEN SHELL"; }
+        SysCard {
+            ChoiceRow {
+                title: "Default Homescreen";
+                subtitle: "Switch between Folio grid and Halcyon list launcher.";
+                options: ["Folio", "Halcyon"];
+                selected <=> NativeSettings.folio-homescreen-idx;
+                chosen(i) => { NativeSettings.folio-set-homescreen(i); }
+            }
+        }
+    }
+}

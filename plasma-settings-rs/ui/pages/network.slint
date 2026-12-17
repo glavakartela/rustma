@@ -1,0 +1,426 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import {
+    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    InfoRow, ToggleRow, ActionButton, SmallButton, TextFieldRow
+} from "../common.slint";
+
+// ========================================================================= Wi-Fi
+
+export component WifiPage inherits Flickable {
+    content-height: wifi-col.preferred-height + 36px;
+
+    wifi-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            ToggleRow {
+                title: "Wi-Fi";
+                subtitle: NativeSettings.wifi-enabled ? "Wireless networking enabled" : "Turn on to connect to wireless networks";
+                checked <=> NativeSettings.wifi-enabled;
+                toggled(on) => { NativeSettings.wifi-toggle(on); }
+            }
+        }
+
+        if NativeSettings.wifi-enabled : HorizontalLayout {
+            spacing: 8px;
+            ActionButton {
+                horizontal-stretch: 1;
+                label: NativeSettings.wifi-scanning ? "Scanning…" : "Scan Networks";
+                primary: true;
+                enabled: !NativeSettings.wifi-scanning;
+                clicked => { NativeSettings.wifi-rescan(); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.wifi-status;
+            accent: NativeSettings.wifi-enabled;
+        }
+
+        // Inline connect / password modal card when user taps a network
+        if NativeSettings.wifi-connect-ssid != "" : SysCard {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                Text {
+                    text: "Connect to " + NativeSettings.wifi-connect-ssid;
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if NativeSettings.wifi-connect-secured : TextFieldRow {
+                    label: "Wi-Fi Password";
+                    placeholder: "Enter password…";
+                    text <=> NativeSettings.wifi-connect-password;
+                    is-password: true;
+                    vkb-id: "wifi-pw";
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        label: "Cancel";
+                        clicked => {
+                            NativeSettings.wifi-connect-ssid = "";
+                            NativeSettings.wifi-connect-password = "";
+                            NativeSettings.vkb-open = false;
+                        }
+                    }
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        label: "Connect";
+                        primary: true;
+                        clicked => {
+                            NativeSettings.vkb-open = false;
+                            NativeSettings.wifi-connect(
+                                NativeSettings.wifi-connect-ssid,
+                                NativeSettings.wifi-connect-password
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        if NativeSettings.wifi-enabled : SectionTitle { text: "AVAILABLE NETWORKS"; }
+
+        if NativeSettings.wifi-enabled && NativeSettings.wifi-networks.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 16px;
+                Text {
+                    text: "No Wi-Fi networks found. Tap Scan Networks to search nearby access points.";
+                    color: Theme.subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if NativeSettings.wifi-enabled && NativeSettings.wifi-networks.length > 0 : SysCard {
+            for net[i] in NativeSettings.wifi-networks : Rectangle {
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 10px;
+                        alignment: space-between;
+
+                        // Signal strength indicator pill
+                        Rectangle {
+                            width: 36px;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: net.connected ? Theme.highlight.transparentize(0.80) : Theme.field;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: net.signal + "%";
+                                color: net.connected ? Theme.highlight : Theme.text;
+                                font-size: 10.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: net.ssid;
+                                    color: Theme.text;
+                                    font-size: 14px;
+                                    font-weight: net.connected ? 700 : 500;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if net.secured : Text {
+                                    text: "Locked";
+                                    color: Theme.subtle;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if net.connected : Text {
+                                    text: "Connected";
+                                    color: Theme.highlight;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                }
+                                if !net.connected && net.saved : Text {
+                                    text: "Saved";
+                                    color: Theme.subtle;
+                                    font-size: 12px;
+                                }
+                                Text {
+                                    text: net.security;
+                                    color: Theme.subtle;
+                                    font-size: 11.5px;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+
+                        if net.connected : SmallButton {
+                            label: "Disconnect";
+                            clicked => { NativeSettings.wifi-disconnect(net.ssid); }
+                        }
+                        if !net.connected : SmallButton {
+                            label: "Connect";
+                            primary: true;
+                            clicked => {
+                                if (!net.secured || net.saved) {
+                                    NativeSettings.wifi-connect(net.ssid, "");
+                                } else {
+                                    NativeSettings.wifi-connect-ssid = net.ssid;
+                                    NativeSettings.wifi-connect-secured = net.secured;
+                                    NativeSettings.wifi-connect-password = "";
+                                    NativeSettings.vkb-focus("wifi-pw");
+                                }
+                            }
+                        }
+                        if net.saved || net.connected : SmallButton {
+                            label: "Forget";
+                            danger: true;
+                            clicked => { NativeSettings.wifi-forget(net.ssid); }
+                        }
+                    }
+                }
+
+                if i < NativeSettings.wifi-networks.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
+
+// ========================================================================= Wi-Fi Hotspot
+
+export component HotspotPage inherits Flickable {
+    content-height: hs-col.preferred-height + 36px;
+
+    hs-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            ToggleRow {
+                title: "Wi-Fi Hotspot";
+                subtitle: "Share this device's internet connection over Wi-Fi";
+                checked <=> NativeSettings.hotspot-active;
+                toggled(on) => { NativeSettings.hotspot-toggle(on); }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.hotspot-status;
+            accent: NativeSettings.hotspot-active;
+        }
+
+        SectionTitle { text: "HOTSPOT CONFIGURATION"; }
+        SysCard {
+            TextFieldRow {
+                label: "Network Name (SSID)";
+                placeholder: "PlasmaMobile";
+                text <=> NativeSettings.hotspot-ssid;
+                vkb-id: "hotspot-ssid";
+            }
+            Divider {}
+            TextFieldRow {
+                label: "Password (min. 8 characters)";
+                placeholder: "Enter WPA2 password…";
+                text <=> NativeSettings.hotspot-password;
+                is-password: true;
+                vkb-id: "hotspot-pw";
+            }
+            Divider {}
+            VerticalLayout {
+                padding: 14px;
+                ActionButton {
+                    label: "Save Configuration";
+                    primary: true;
+                    clicked => {
+                        NativeSettings.vkb-open = false;
+                        NativeSettings.hotspot-save();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ========================================================================= Wired / Ethernet
+
+export component WiredPage inherits Flickable {
+    content-height: wired-col.preferred-height + 36px;
+
+    wired-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        ActionButton {
+            label: "Refresh Ethernet Interfaces";
+            primary: true;
+            clicked => { NativeSettings.wired-refresh(); }
+        }
+
+        StatusBanner {
+            text: NativeSettings.wired-status;
+            accent: NativeSettings.wired-devices.length > 0;
+        }
+
+        if NativeSettings.wired-devices.length > 0 : SectionTitle { text: "ETHERNET INTERFACES"; }
+
+        for dev in NativeSettings.wired-devices : SysCard {
+            InfoRow { label: "Interface"; value: dev.device; subvalue: dev.state; }
+            if dev.connection != "" : InfoRow { label: "Connection"; value: dev.connection; }
+            if dev.ip != "" : InfoRow { label: "IPv4 Address"; value: dev.ip; separator: false; }
+            Divider {}
+            VerticalLayout {
+                padding: 12px;
+                ActionButton {
+                    label: dev.connected ? "Disconnect" : "Connect";
+                    primary: !dev.connected;
+                    danger: dev.connected;
+                    clicked => { NativeSettings.wired-toggle(dev.device, !dev.connected); }
+                }
+            }
+        }
+    }
+}
+
+// ========================================================================= Cellular / Mobile Data
+
+export component CellularPage inherits Flickable {
+    content-height: cell-col.preferred-height + 36px;
+
+    cell-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        SysCard {
+            ToggleRow {
+                title: "Mobile Data";
+                subtitle: "Allow internet connectivity over cellular network";
+                checked <=> NativeSettings.cell-data-enabled;
+                toggled(on) => { NativeSettings.cell-toggle-data(on); }
+            }
+        }
+
+        SectionTitle { text: "MODEM & SIM"; }
+        SysCard {
+            InfoRow { label: "Modem"; value: NativeSettings.cell-modem; }
+            InfoRow { label: "SIM Status"; value: NativeSettings.cell-sim; }
+            InfoRow { label: "Carrier"; value: NativeSettings.cell-carrier; separator: false; }
+        }
+
+        StatusBanner {
+            text: NativeSettings.cell-status;
+            accent: NativeSettings.cell-data-enabled;
+        }
+
+        SectionTitle { text: "ACCESS POINT NAMES (APN)"; }
+        if NativeSettings.cell-apns.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 14px;
+                Text {
+                    text: "No cellular APN profiles saved yet.";
+                    color: Theme.subtle;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if NativeSettings.cell-apns.length > 0 : SysCard {
+            for apn[i] in NativeSettings.cell-apns : Rectangle {
+                HorizontalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: apn.name + (apn.active ? " (Active)" : "");
+                            color: apn.active ? Theme.highlight : Theme.text;
+                            font-size: 14px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: apn.apn != "" ? apn.apn : "Default APN";
+                            color: Theme.subtle;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+                    SmallButton {
+                        label: "Delete";
+                        danger: true;
+                        clicked => { NativeSettings.cell-delete-apn(apn.name); }
+                    }
+                }
+                if i < NativeSettings.cell-apns.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "ADD APN PROFILE"; }
+        SysCard {
+            TextFieldRow {
+                label: "Profile Name";
+                placeholder: "e.g. Carrier Internet";
+                text <=> NativeSettings.cell-new-name;
+                vkb-id: "apn-name";
+            }
+            Divider {}
+            TextFieldRow {
+                label: "APN";
+                placeholder: "e.g. internet";
+                text <=> NativeSettings.cell-new-apn;
+                vkb-id: "apn-apn";
+            }
+            Divider {}
+            VerticalLayout {
+                padding: 14px;
+                ActionButton {
+                    label: "Add APN Profile";
+                    primary: true;
+                    clicked => {
+                        NativeSettings.vkb-open = false;
+                        NativeSettings.cell-add-apn(NativeSettings.cell-new-name, NativeSettings.cell-new-apn);
+                    }
+                }
+            }
+        }
+    }
+}

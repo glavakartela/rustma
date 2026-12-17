@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import {
+    Theme, NativeSettings, ThemeCardItem, KdeSchemeItem, SysCard, Divider, RowDivider,
+    SectionTitle, StatusBanner, ToggleRow, TextFieldRow, ActionButton, SmallButton, CheckMark
+} from "../common.slint";
+
+component SwatchBar inherits Rectangle {
+    in property <color> c-bg;
+    in property <color> c-card;
+    in property <color> c-accent;
+    in property <color> c-text;
+
+    width: 60px;
+    height: 24px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    HorizontalLayout {
+        spacing: 0px;
+        Rectangle { horizontal-stretch: 1; background: root.c-bg; }
+        Rectangle { horizontal-stretch: 1; background: root.c-card; }
+        Rectangle { horizontal-stretch: 1; background: root.c-accent; }
+        Rectangle { horizontal-stretch: 1; background: root.c-text; }
+    }
+}
+
+component ModeBadge inherits Rectangle {
+    in property <bool> is-light;
+    width: 44px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.is-light ? Theme.warning.transparentize(0.80) : Theme.field;
+    border-width: 1px;
+    border-color: root.is-light ? Theme.warning.transparentize(0.45) : Theme.border;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.is-light ? "Light" : "Dark";
+        color: root.is-light ? (Theme.is-light ? #8a4b00 : Theme.warning) : Theme.subtle;
+        font-size: 10px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component AppearancePage inherits Flickable {
+    content-height: app-col.preferred-height + 36px;
+
+    app-col := VerticalLayout {
+        alignment: start;
+        width: parent.width;
+        padding: 12px;
+        spacing: 10px;
+
+        StatusBanner {
+            text: NativeSettings.theme-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "THEMES"; }
+
+        SysCard {
+            for th[i] in NativeSettings.themes : Rectangle {
+                min-height: 52px;
+                border-top-left-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-top-right-radius: i == 0 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-left-radius: i == NativeSettings.themes.length - 1 ? Theme.corner-radius + 4px : 0px;
+                border-bottom-right-radius: i == NativeSettings.themes.length - 1 ? Theme.corner-radius + 4px : 0px;
+                background: th-ta.pressed
+                    ? Theme.pressed
+                    : (th-ta.has-hover
+                        ? Theme.hover
+                        : (th.current ? Theme.highlight.transparentize(0.88) : transparent));
+                animate background { duration: 100ms; }
+
+                th-ta := TouchArea {
+                    clicked => { NativeSettings.theme-apply(th.id); }
+                }
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        SwatchBar {
+                            c-bg: th.sw-bg;
+                            c-card: th.sw-card;
+                            c-accent: th.sw-accent;
+                            c-text: th.sw-text;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: th.name;
+                            color: th.current ? (Theme.is-light ? Theme.accent-pressed : Theme.highlight) : Theme.text;
+                            font-size: 14px;
+                            font-weight: th.current ? 700 : 500;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: th.builtin ? th.author : (th.author + " · Custom");
+                            color: Theme.subtle;
+                            font-size: 11.5px;
+                            overflow: elide;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        ModeBadge { is-light: th.is-light; }
+                    }
+
+                    if !th.builtin : VerticalLayout {
+                        alignment: center;
+                        SmallButton {
+                            label: "Delete";
+                            min-width: 56px;
+                            danger: true;
+                            clicked => { NativeSettings.theme-delete(th.id); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        CheckMark { active: th.current; }
+                    }
+                }
+
+                if i < NativeSettings.themes.length - 1 : RowDivider {}
+            }
+        }
+
+        SectionTitle { text: "IMPORT & EXPORT THEME"; }
+
+        SysCard {
+            ToggleRow {
+                title: "Auto-Apply Imported Themes";
+                subtitle: "Immediately switch to a theme after importing a .json or KDE .colors file";
+                checked <=> NativeSettings.theme-auto-apply;
+                toggled(on) => { NativeSettings.theme-set-auto-apply(on); }
+            }
+            Divider {}
+            TextFieldRow {
+                label: "Theme File Path (.json or KDE .colors)";
+                placeholder: "/usr/share/color-schemes/BreezeLight.colors";
+                text <=> NativeSettings.theme-import-path;
+                vkb-id: "theme-import-path";
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-bottom: 12px;
+                spacing: 8px;
+
+                ActionButton {
+                    horizontal-stretch: 1;
+                    label: "Import";
+                    primary: true;
+                    clicked => {
+                        NativeSettings.vkb-open = false;
+                        NativeSettings.theme-import-from-path(NativeSettings.theme-import-path);
+                    }
+                }
+                ActionButton {
+                    horizontal-stretch: 1;
+                    label: "Browse…";
+                    clicked => {
+                        NativeSettings.vkb-open = false;
+                        NativeSettings.theme-browse-file();
+                    }
+                }
+            }
+            Divider {}
+            HorizontalLayout {
+                padding: 12px;
+                ActionButton {
+                    horizontal-stretch: 1;
+                    label: "Export Current Theme (.json)";
+                    clicked => { NativeSettings.theme-export-current(); }
+                }
+            }
+        }
+
+        SectionTitle { text: "DISCOVER SYSTEM KDE COLOR SCHEMES"; }
+
+        if NativeSettings.kde-schemes.length == 0 : SysCard {
+            VerticalLayout {
+                padding: 14px;
+                Text {
+                    text: "No system KDE .colors files found in /usr/share/color-schemes or ~/.local/share/color-schemes.";
+                    color: Theme.subtle;
+                    font-size: 12.5px;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if NativeSettings.kde-schemes.length > 0 : SysCard {
+            for ks[i] in NativeSettings.kde-schemes : Rectangle {
+                min-height: 58px;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        SwatchBar {
+                            c-bg: ks.sw-bg;
+                            c-card: ks.sw-card;
+                            c-accent: ks.sw-accent;
+                            c-text: ks.sw-text;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: ks.name;
+                            color: Theme.text;
+                            font-size: 13.5px;
+                            font-weight: 500;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: ks.is-light ? "KDE Light Scheme" : "KDE Dark Scheme";
+                            color: Theme.subtle;
+                            font-size: 11.5px;
+                            overflow: elide;
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        SmallButton {
+                            label: "Import";
+                            primary: true;
+                            min-width: 64px;
+                            clicked => { NativeSettings.theme-import-kde(ks.path); }
+                        }
+                    }
+                }
+
+                if i < NativeSettings.kde-schemes.length - 1 : RowDivider {}
+            }
+        }
+    }
+}
