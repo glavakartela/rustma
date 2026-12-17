@@ -356,7 +356,7 @@ export component DisplayPage inherits Flickable {
                 spacing: 8px;
 
                 Text {
-                    text: "Scale interface elements for readability (50% – 300%).";
+                    text: "Scale interface elements for readability (75% – 300%).";
                     color: Theme.subtle;
                     font-size: 12px;
                     wrap: word-wrap;
@@ -367,7 +367,7 @@ export component DisplayPage inherits Flickable {
                     spacing: 6px;
                     for col-idx in [0, 1, 2] : Rectangle {
                         private property <int> idx: row-start + col-idx;
-                        private property <[string]> labels: ["50%", "75%", "100%", "125%", "150%", "175%", "200%", "250%", "300%"];
+                        private property <[string]> labels: ["75%", "100%", "125%", "150%", "175%", "200%", "225%", "250%", "300%"];
                         horizontal-stretch: 1;
                         height: 36px;
                         border-radius: 8px;

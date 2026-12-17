@@ -121,6 +121,78 @@ pub fn set_dark_mode(enabled: bool) {
 
 const BRIGHTNESS_SERVICE: &str = "org.kde.Solid.PowerManagement";
 const BRIGHTNESS_PATH: &str = "/org/kde/Solid/PowerManagement/Actions/BrightnessControl";
+const LOGIND_DEST: &str = "org.freedesktop.login1";
+const LOGIND_SESSION_PATH: &str = "/org/freedesktop/login1/session/auto";
+const LOGIND_SESSION_IFACE: &str = "org.freedesktop.login1.Session";
+
+struct BacklightDevice {
+    name: String,
+    path: PathBuf,
+    current: f32,
+    maximum: f32,
+}
+
+fn backlight_devices() -> Vec<BacklightDevice> {
+    let Ok(directory) = fs::read_dir("/sys/class/backlight") else {
+        return Vec::new();
+    };
+    let mut devs = Vec::new();
+    for entry in directory.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(current) = fs::read_to_string(path.join("brightness")) else {
+            continue;
+        };
+        let Ok(maximum) = fs::read_to_string(path.join("max_brightness")) else {
+            continue;
+        };
+        let Ok(current) = current.trim().parse::<f32>() else {
+            continue;
+        };
+        let Ok(maximum) = maximum.trim().parse::<f32>() else {
+            continue;
+        };
+        if maximum > 0.0 {
+            devs.push(BacklightDevice {
+                name,
+                path,
+                current,
+                maximum,
+            });
+        }
+    }
+    devs.sort_by(|a, b| {
+        let rank = |p: &PathBuf| -> u8 {
+            match fs::read_to_string(p.join("type")).ok().as_deref().map(str::trim) {
+                Some("raw") => 0,
+                Some("platform") => 1,
+                Some("firmware") => 2,
+                _ => 3,
+            }
+        };
+        rank(&a.path)
+            .cmp(&rank(&b.path))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    devs
+}
+
+fn logind_set_brightness(device_name: &str, raw: u32) -> bool {
+    let Ok(conn) = zbus::blocking::Connection::system() else {
+        return false;
+    };
+    let Ok(proxy) = zbus::blocking::Proxy::new(
+        &conn,
+        LOGIND_DEST,
+        LOGIND_SESSION_PATH,
+        LOGIND_SESSION_IFACE,
+    ) else {
+        return false;
+    };
+    proxy
+        .call::<_, _, ()>("SetBrightness", &("backlight", device_name, raw))
+        .is_ok()
+}
 
 fn dbus_brightness() -> Option<(f32, f32)> {
     for program in ["qdbus6", "qdbus"] {
@@ -173,68 +245,65 @@ fn dbus_set_brightness(raw: u32) -> bool {
 }
 
 pub fn brightness() -> Option<(f32, f32)> {
-    if let Some(value) = dbus_brightness() {
-        return Some(value);
+    // Prefer direct sysfs read (instant, zero subprocesses, world-readable on Linux).
+    if let Some(dev) = backlight_devices().into_iter().next() {
+        return Some((dev.current, dev.maximum));
     }
-
-    let directory = fs::read_dir("/sys/class/backlight").ok()?;
-    for entry in directory.flatten() {
-        let path = entry.path();
-        let Ok(current) = fs::read_to_string(path.join("brightness")) else {
-            continue;
-        };
-        let Ok(maximum) = fs::read_to_string(path.join("max_brightness")) else {
-            continue;
-        };
-        let Ok(current) = current.trim().parse::<f32>() else {
-            continue;
-        };
-        let Ok(maximum) = maximum.trim().parse::<f32>() else {
-            continue;
-        };
-        if maximum > 0.0 {
-            return Some((current, maximum));
-        }
-    }
-    None
+    // Fallback for external/DDC monitors managed by PowerDevil.
+    dbus_brightness()
 }
 
 pub fn set_brightness_percent(percent: f32) {
     let percent = percent.clamp(0.0, 100.0);
+    let devices = backlight_devices();
 
-    if let Some((_, maximum)) = brightness() {
-        let raw = (percent / 100.0 * maximum).round() as u32;
-        if dbus_set_brightness(raw) {
+    // 1. Native systemd-logind D-Bus SetBrightness (works without root, without
+    //    `video` group, and without Plasma PowerDevil).
+    for dev in &devices {
+        let raw = if percent <= 0.0 {
+            0
+        } else {
+            (percent / 100.0 * dev.maximum)
+                .round()
+                .clamp(1.0, dev.maximum) as u32
+        };
+        if logind_set_brightness(&dev.name, raw) {
             return;
         }
     }
 
-    let maximum = fs::read_dir("/sys/class/backlight")
-        .ok()
-        .and_then(|directory| {
-            directory.flatten().find_map(|entry| {
-                fs::read_to_string(entry.path().join("max_brightness"))
-                    .ok()
-                    .and_then(|raw| raw.trim().parse::<f32>().ok())
-                    .filter(|maximum| *maximum > 0.0)
-            })
-        });
-    if let Some(maximum) = maximum {
-        let directory = fs::read_dir("/sys/class/backlight").ok();
-        if let Some(directory) = directory {
-            for entry in directory.flatten() {
-                let path = entry.path().join("brightness");
-                let raw = (percent / 100.0 * maximum).round() as u32;
-                if fs::write(&path, raw.to_string()).is_ok() {
-                    return;
-                }
-            }
+    // 2. Fallback: brightnessctl CLI
+    if Command::new("brightnessctl")
+        .args(["-q", "set", &format!("{percent:.0}%")])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+    {
+        return;
+    }
+
+    // 3. Fallback: direct sysfs write (when user has write permission / video group)
+    for dev in &devices {
+        let raw = if percent <= 0.0 {
+            0
+        } else {
+            (percent / 100.0 * dev.maximum)
+                .round()
+                .clamp(1.0, dev.maximum) as u32
+        };
+        if fs::write(dev.path.join("brightness"), raw.to_string()).is_ok() {
+            return;
         }
     }
 
-    let _ = Command::new("brightnessctl")
-        .args(["set", &format!("{percent:.0}%")])
-        .status();
+    // 4. Fallback: PowerDevil D-Bus (if running)
+    if let Some((_, maximum)) = dbus_brightness() {
+        let raw = (percent / 100.0 * maximum).round() as u32;
+        let _ = dbus_set_brightness(raw);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -688,7 +757,92 @@ pub fn saved_wifi_ssids() -> Vec<String> {
 
 pub const SCALING_OPTIONS: [i32; 11] = [50, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300];
 
+fn strip_ansi(text: &str) -> String {
+    let mut clean = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                let _ = chars.next();
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            clean.push(c);
+        }
+    }
+    clean
+}
+
+/// Parses `kscreen-doctor -o` output and returns the first **enabled** output's
+/// `(name, scale_percent)`. Disabled ports are strictly skipped.
+pub fn parse_first_enabled_kscreen_output(raw: &str) -> Option<(String, i32)> {
+    let clean = strip_ansi(raw);
+    let mut current_name: Option<String> = None;
+    let mut current_enabled = false;
+    let mut current_scale = 1.0_f64;
+
+    let flush = |name: Option<String>, enabled: bool, scale: f64| -> Option<(String, i32)> {
+        if enabled {
+            name.map(|n| (n, (scale * 100.0).round() as i32))
+        } else {
+            None
+        }
+    };
+
+    for line in clean.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Output:") {
+            if let Some(found) = flush(current_name.take(), current_enabled, current_scale) {
+                return Some(found);
+            }
+            current_name = trimmed.split_whitespace().nth(2).map(str::to_owned);
+            current_enabled = false;
+            current_scale = 1.0;
+            continue;
+        }
+        if current_name.is_none() {
+            continue;
+        }
+        if trimmed.eq_ignore_ascii_case("enabled") {
+            current_enabled = true;
+        } else if trimmed.eq_ignore_ascii_case("disabled") {
+            current_enabled = false;
+        } else if let Some(rest) = trimmed
+            .strip_prefix("Scale:")
+            .or_else(|| trimmed.strip_prefix("scale:"))
+        {
+            if let Ok(val) = rest.trim().parse::<f64>() {
+                if val > 0.0 {
+                    current_scale = val;
+                }
+            }
+        }
+    }
+    flush(current_name, current_enabled, current_scale)
+}
+
+fn format_kscreen_scale(percent: i32) -> String {
+    let scale = f64::from(percent) / 100.0;
+    let s = format!("{scale:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 fn primary_kscreen_output() -> Option<(String, i32)> {
+    // 1. Primary: parse `kscreen-doctor -o` and pick the first `enabled` output.
+    if let Ok(output) = localized_command("kscreen-doctor").arg("-o").output() {
+        if output.status.success() {
+            let text = String::from_utf8_lossy(&output.stdout);
+            if let Some(found) = parse_first_enabled_kscreen_output(&text) {
+                return Some(found);
+            }
+        }
+    }
+
+    // 2. Fallback: `kscreen-doctor -j` (strictly requiring `enabled == true`).
     let output = localized_command("kscreen-doctor")
         .arg("-j")
         .output()
@@ -701,7 +855,7 @@ fn primary_kscreen_output() -> Option<(String, i32)> {
 
     let mut best: Option<(u64, String, i32)> = None;
     for item in outputs {
-        let enabled = item.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+        let enabled = item.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
         if !enabled {
             continue;
         }
@@ -734,10 +888,13 @@ pub fn set_display_scaling(percent: i32) -> bool {
     let Some((name, _)) = primary_kscreen_output() else {
         return false;
     };
-    let scale = f64::from(percent) / 100.0;
-    let arg = format!("output.{name}.scale.{scale:.2}");
+    let val = format_kscreen_scale(percent);
+    let arg = format!("output.{name}.scale.{val}");
     localized_command("kscreen-doctor")
         .arg(arg)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
@@ -864,5 +1021,32 @@ mod tests {
         assert!(updated.contains("baz=true"));
         assert!(updated.contains("[Other]"));
         assert!(updated.contains("bar=2"));
+    }
+
+    #[test]
+    fn kscreen_doctor_picks_first_enabled_output_skipping_disabled() {
+        let sample = "\
+\x1b[01;32mOutput: \x1b[0;0m1 HDMI-A-1 00000000-0000-0000-0000-000000000000
+\tdisabled
+\tdisconnected
+\tpriority 0
+\tScale: 1
+\x1b[01;32mOutput: \x1b[0;0m2 eDP-1 12345678-1234-1234-1234-123456789abc
+\tenabled
+\tconnected
+\tpriority 1
+\tScale: 1.5
+\x1b[01;32mOutput: \x1b[0;0m3 DP-1 aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee
+\tenabled
+\tconnected
+\tScale: 2
+";
+        assert_eq!(
+            parse_first_enabled_kscreen_output(sample),
+            Some(("eDP-1".to_string(), 150))
+        );
+        assert_eq!(format_kscreen_scale(150), "1.5");
+        assert_eq!(format_kscreen_scale(125), "1.25");
+        assert_eq!(format_kscreen_scale(100), "1");
     }
 }

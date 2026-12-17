@@ -335,7 +335,7 @@ pub fn load_about_system_page(window: &Main) {
     let ns = window.global::<NativeSettings>();
 
     if let Some(logo_path) = info.logo_path_for(is_light) {
-        let img = svgicon::png_for(logo_path, 96)
+        let img = svgicon::png_for(logo_path, 128)
             .and_then(|png| Image::load_from_path(&png).ok())
             .or_else(|| Image::load_from_path(logo_path).ok());
         if let Some(img) = img {
@@ -346,12 +346,13 @@ pub fn load_about_system_page(window: &Main) {
         ns.set_sys_has_distro_logo(false);
     }
 
+    let bits = if std::mem::size_of::<usize>() == 8 { "64-bit" } else { "32-bit" };
     ns.set_sys_os_name(info.os_name.clone().into());
     ns.set_sys_os_version(info.os_version.clone().into());
     ns.set_sys_os_url(info.os_url.clone().into());
     ns.set_sys_desktop(info.desktop_env.clone().into());
     ns.set_sys_window_system(info.window_system.clone().into());
-    ns.set_sys_kernel(info.kernel_release.clone().into());
+    ns.set_sys_kernel(format!("{} ({bits})", info.kernel_release).into());
     ns.set_sys_arch(info.kernel_arch.clone().into());
     ns.set_sys_cpu_model(info.cpu_model.clone().into());
     ns.set_sys_cpu_cores(info.cpu_cores_summary.clone().into());
@@ -1049,13 +1050,40 @@ pub fn wire_all(window: &Main, on_theme_switched: Rc<dyn Fn(&Main, bool)>) -> sl
         });
     }
 
-    // ---- Display & Screen
+    // ---- Display & Screen (off-UI-thread with latest-value coalescing for smooth sliding)
     {
         let weak = window.as_weak();
+        let queue = std::sync::Arc::new(std::sync::Mutex::new((None::<i32>, false)));
         ns.on_disp_set_brightness(move |v| {
-            let msg = display::set_brightness(v);
-            if let Some(w) = weak.upgrade() {
-                w.global::<NativeSettings>().set_disp_status(msg.into());
+            let should_spawn = {
+                let mut guard = queue.lock().unwrap_or_else(|e| e.into_inner());
+                guard.0 = Some(v);
+                if guard.1 {
+                    false
+                } else {
+                    guard.1 = true;
+                    true
+                }
+            };
+            if should_spawn {
+                let queue_bg = queue.clone();
+                let weak_bg = weak.clone();
+                std::thread::spawn(move || loop {
+                    let next_val = {
+                        let mut guard = queue_bg.lock().unwrap_or_else(|e| e.into_inner());
+                        match guard.0.take() {
+                            Some(val) => val,
+                            None => {
+                                guard.1 = false;
+                                break;
+                            }
+                        }
+                    };
+                    let msg = display::set_brightness(next_val);
+                    let _ = weak_bg.upgrade_in_event_loop(move |w| {
+                        w.global::<NativeSettings>().set_disp_status(msg.into());
+                    });
+                });
             }
         });
     }
@@ -1063,20 +1091,34 @@ pub fn wire_all(window: &Main, on_theme_switched: Rc<dyn Fn(&Main, bool)>) -> sl
         let weak = window.as_weak();
         ns.on_disp_set_scale(move |idx| {
             let out = CACHE.with(|c| c.borrow().display_output.clone());
-            let msg = display::set_display_scale(&out, idx);
             if let Some(w) = weak.upgrade() {
-                w.global::<NativeSettings>().set_disp_status(msg.into());
+                w.global::<NativeSettings>()
+                    .set_disp_status("Applying display scale…".into());
             }
+            let weak_bg = weak.clone();
+            std::thread::spawn(move || {
+                let msg = display::set_display_scale(&out, idx);
+                let _ = weak_bg.upgrade_in_event_loop(move |w| {
+                    w.global::<NativeSettings>().set_disp_status(msg.into());
+                });
+            });
         });
     }
     {
         let weak = window.as_weak();
         ns.on_disp_set_orient(move |idx| {
             let out = CACHE.with(|c| c.borrow().display_output.clone());
-            let msg = display::set_display_orientation(&out, idx);
             if let Some(w) = weak.upgrade() {
-                w.global::<NativeSettings>().set_disp_status(msg.into());
+                w.global::<NativeSettings>()
+                    .set_disp_status("Applying screen orientation…".into());
             }
+            let weak_bg = weak.clone();
+            std::thread::spawn(move || {
+                let msg = display::set_display_orientation(&out, idx);
+                let _ = weak_bg.upgrade_in_event_loop(move |w| {
+                    w.global::<NativeSettings>().set_disp_status(msg.into());
+                });
+            });
         });
     }
     ns.on_disp_set_auto_rotate(display::set_auto_rotate);

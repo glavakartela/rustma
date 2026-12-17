@@ -141,15 +141,22 @@ impl Backend {
             });
         }
 
-        // Brightness writes can be slow (D-Bus); coalesce to the latest value.
-        thread::spawn(move || {
-            while let Ok(mut value) = bright_rx.recv() {
-                while let Ok(newer) = bright_rx.try_recv() {
-                    value = newer;
+        // Brightness writes run off the UI thread (logind D-Bus / brightnessctl / sysfs);
+        // coalesce rapid slider drags to the latest value.
+        {
+            let shared = shared.clone();
+            thread::spawn(move || {
+                while let Ok(mut value) = bright_rx.recv() {
+                    while let Ok(newer) = bright_rx.try_recv() {
+                        value = newer;
+                    }
+                    system::set_brightness_percent((value * 100.0).clamp(1.0, 100.0));
+                    if let Ok(sender) = shared.wake.lock() {
+                        let _ = sender.send(());
+                    }
                 }
-                system::set_brightness_percent((value * 100.0).clamp(1.0, 100.0));
-            }
-        });
+            });
+        }
 
         // Volume writes: coalesce to the latest slider value.
         {
@@ -204,8 +211,13 @@ impl Backend {
 
     pub fn set_dnd(&self, enabled: bool) {
         self.shared.dnd.store(enabled, Ordering::Relaxed);
-        set_flag("doNotDisturb", enabled);
-        self.refresh(0);
+        let shared = self.shared.clone();
+        thread::spawn(move || {
+            set_flag("doNotDisturb", enabled);
+            if let Ok(sender) = shared.wake.lock() {
+                let _ = sender.send(());
+            }
+        });
     }
 
     pub fn set_brightness(&self, value: f32) {
@@ -296,7 +308,7 @@ impl Backend {
         });
     }
 
-    /// Long press on a tile: open the matching settings page.
+    /// Long press on a tile: open the matching settings page (off the UI thread).
     pub fn open_settings_for(&self, id: &str) {
         let module = match id {
             "wifi" | "airplane" | "mobiledata" | "hotspot" => "kcm_mobile_wifi",
@@ -308,7 +320,7 @@ impl Backend {
             "dnd" => "kcm_notifications",
             _ => "",
         };
-        open_settings(module);
+        thread::spawn(move || open_settings(module));
     }
 
     pub fn power(&self, action: &str) {
@@ -328,7 +340,7 @@ fn kscreen_outputs() -> Vec<String> {
     let Some(text) = run("kscreen-doctor", &["-o"]) else {
         return Vec::new();
     };
-    // strip ANSI colour codes, then lines look like "Output: 1 eDP-1 <uuid>"
+    // Strip ANSI colour codes, then collect only `enabled` outputs.
     let mut clean = String::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -342,11 +354,31 @@ fn kscreen_outputs() -> Vec<String> {
             clean.push(c);
         }
     }
-    clean
-        .lines()
-        .filter(|l| l.starts_with("Output:"))
-        .filter_map(|l| l.split_whitespace().nth(2).map(str::to_owned))
-        .collect()
+    let mut out = Vec::new();
+    let mut current: Option<String> = None;
+    let mut enabled = false;
+    for line in clean.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Output:") {
+            if enabled {
+                if let Some(name) = current.take() {
+                    out.push(name);
+                }
+            }
+            current = trimmed.split_whitespace().nth(2).map(str::to_owned);
+            enabled = false;
+        } else if trimmed.eq_ignore_ascii_case("enabled") {
+            enabled = true;
+        } else if trimmed.eq_ignore_ascii_case("disabled") {
+            enabled = false;
+        }
+    }
+    if enabled {
+        if let Some(name) = current {
+            out.push(name);
+        }
+    }
+    out
 }
 
 fn apply_rotation(orientation: &str) {
