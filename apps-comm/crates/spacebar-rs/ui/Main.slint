@@ -1,0 +1,739 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeToolButton,
+    InlineMessage,
+    PlaceholderMessage,
+    FormCard,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct ConversationRow {
+    phone: string,
+    display-name: string,
+    initials: string,
+    avatar-color: color,
+    last-preview: string,
+    timestamp: string,
+    unread-count: int,
+}
+
+export struct ChatBubbleRow {
+    id: string,
+    text: string,
+    outgoing: bool,
+    time-label: string,
+    status: string,
+}
+
+export struct RecipientContactRow {
+    name: string,
+    phone: string,
+    initials: string,
+    avatar-color: color,
+}
+
+export component MainWindow inherits Window {
+    title: "Spacebar";
+    default-font-family: "Noto Sans";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    min-width: 300px;
+    min-height: 520px;
+    background: Theme.window-bg;
+
+    // 0 = Conversations List, 1 = Chat Thread, 2 = New Conversation
+    in-out property <int> page: 0;
+    in-out property <bool> has-modem: false;
+    in property <[ConversationRow]> conversations: [];
+
+    // Kirigami InlineMessage banner (e.g. "No cellular modem detected")
+    in-out property <bool> banner-visible: false;
+    in-out property <string> banner-text: "";
+
+    // Active chat thread
+    in-out property <string> active-phone: "";
+    in-out property <string> active-title: "";
+    in-out property <string> active-initials: "";
+    in-out property <color> active-color: Theme.highlight;
+    in property <[ChatBubbleRow]> messages: [];
+    in-out property <string> composer-text: "";
+    in-out property <bool> show-keyboard: false;
+
+    // New conversation page
+    in-out property <string> new-recipient: "";
+    in property <[RecipientContactRow]> contacts: [];
+
+    // Toast
+    in-out property <string> toast-text: "";
+
+    // Breeze icons
+    in property <image> icon-add;
+    in property <image> icon-add-small;
+    in property <image> icon-back;
+    in property <image> icon-call;
+    in property <image> icon-send;
+    in property <image> icon-delete;
+    in property <image> icon-messages;
+    in property <image> icon-keyboard;
+    in property <image> icon-search;
+    in property <image> icon-warning;
+    in property <image> icon-contacts;
+
+    // Callbacks
+    callback open-conversation(string);
+    callback start-new-chat(string);
+    callback send-message(string);
+    callback call-peer(string);
+    callback delete-conversation(string);
+    callback filter-contacts(string);
+    callback vk-key(string);
+
+    // Clipped Animated Page Stack Root
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        background: Theme.window-bg;
+
+        // ============================================================
+        // PAGE 0: CONVERSATIONS LIST (Spacebar ChatsPage.qml style)
+        // ============================================================
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            x: root.page == 0 ? 0px : -24px;
+            opacity: root.page == 0 ? 1.0 : 0.35;
+            visible: root.page == 0 || self.x > -23px;
+            background: Theme.window-bg;
+            animate x, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                // Kirigami 48px Header with Breeze Toolbar Actions (NO demo badge, NO Material FAB!)
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 8px;
+                        alignment: space-between;
+
+                        Text {
+                            text: "Chats";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-add;
+                            icon-size: 20px;
+                            icon-color: Theme.highlight;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.new-recipient = "";
+                                root.filter-contacts("");
+                                root.page = 2;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.view-bg;
+
+                    if root.conversations.length == 0 : PlaceholderMessage {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: root.icon-messages;
+                        title: "No conversations";
+                        subtitle: "Start a new SMS conversation";
+                        action-text: "New Message";
+                        action-icon: root.icon-add-small;
+                        action-clicked => {
+                            root.new-recipient = "";
+                            root.filter-contacts("");
+                            root.page = 2;
+                        }
+                    }
+
+                    if root.conversations.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: conv-col.preferred-height;
+
+                        conv-col := VerticalLayout {
+                            width: parent.width;
+                            padding: 8px;
+                            spacing: 6px;
+
+                            for conv in root.conversations : FormCard {
+                                height: 68px;
+                                background: row-t.pressed ? Theme.button-hover : Theme.card-bg;
+                                border-color: row-t.pressed ? Theme.highlight
+                                    : conv.unread-count > 0 ? #3daee966
+                                    : Theme.border;
+                                animate background, border-color { duration: Theme.press-duration; }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 12px;
+                                    spacing: 12px;
+
+                                    Rectangle {
+                                        width: 42px; height: 42px; y: 13px; border-radius: 21px;
+                                        background: conv.avatar-color;
+                                        Text {
+                                            text: conv.initials;
+                                            color: #ffffff;
+                                            font-size: 15px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 3px;
+
+                                        Text {
+                                            text: conv.display-name;
+                                            color: Theme.text;
+                                            font-size: 14px;
+                                            font-weight: conv.unread-count > 0 ? 700 : 600;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: conv.last-preview;
+                                            color: conv.unread-count > 0 ? Theme.secondary-text : Theme.disabled-text;
+                                            font-size: 12px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 6px;
+
+                                        Text {
+                                            text: conv.timestamp;
+                                            color: conv.unread-count > 0 ? Theme.highlight : Theme.disabled-text;
+                                            font-size: 11px;
+                                            font-weight: conv.unread-count > 0 ? 600 : 400;
+                                            horizontal-alignment: right;
+                                        }
+
+                                        HorizontalLayout {
+                                            alignment: end;
+                                            if conv.unread-count > 0 : Rectangle {
+                                                min-width: 19px;
+                                                height: 19px;
+                                                border-radius: 9.5px;
+                                                background: Theme.highlight;
+
+                                                Text {
+                                                    text: conv.unread-count;
+                                                    color: #ffffff;
+                                                    font-size: 10px;
+                                                    font-weight: 700;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                row-t := TouchArea {
+                                    clicked => { root.open-conversation(conv.phone); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // PAGE 1: CHAT THREAD VIEW (240ms OutExpo horizontal slide from right)
+        // ============================================================
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            x: root.page == 1 ? 0px : 48px;
+            opacity: root.page == 1 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            background: Theme.window-bg;
+            clip: true;
+            animate x, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+            // Thread + Composer container smoothly resizes when VirtualKeyboard slides up
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: max(0px, parent.height - (root.show-keyboard ? 236px : 0px));
+                spacing: 0px;
+                animate height { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                // Thread Header: Back | Avatar + Name | Call | Delete
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        BreezeToolButton {
+                            icon: root.icon-back;
+                            icon-size: 20px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.show-keyboard = false;
+                                root.page = 0;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 32px; height: 32px; y: 8px; border-radius: 16px;
+                            background: root.active-color;
+                            Text {
+                                text: root.active-initials;
+                                color: #ffffff;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 1px;
+
+                            Text {
+                                text: root.active-title;
+                                color: Theme.text;
+                                font-size: 14.5px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if root.active-title != root.active-phone : Text {
+                                text: root.active-phone;
+                                color: Theme.disabled-text;
+                                font-size: 11px;
+                                overflow: elide;
+                            }
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-call;
+                            icon-size: 18px;
+                            icon-color: Theme.positive;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.call-peer(root.active-phone); }
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-delete;
+                            icon-size: 18px;
+                            icon-color: Theme.disabled-text;
+                            destructive: true;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.delete-conversation(root.active-phone); }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Authentic Kirigami InlineMessage banner when no modem is detected
+                InlineMessage {
+                    text: root.banner-text;
+                    icon: root.icon-warning;
+                    message-type: 1; // warning (#fdbc4b border on #292c30)
+                    shown: root.banner-visible;
+                    dismissed => { root.banner-visible = false; }
+                }
+
+                // Scrollable Message Bubbles Area
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.view-bg;
+
+                    if root.messages.length == 0 : PlaceholderMessage {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: root.icon-messages;
+                        title: "No messages yet";
+                        subtitle: "Write an SMS message below";
+                    }
+
+                    if root.messages.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: msg-col.preferred-height;
+
+                        msg-col := VerticalLayout {
+                            width: parent.width;
+                            padding: 12px;
+                            spacing: 10px;
+
+                            for m in root.messages : HorizontalLayout {
+                                alignment: m.outgoing ? end : start;
+
+                                VerticalLayout {
+                                    max-width: root.width * 0.78;
+                                    spacing: 3px;
+
+                                    // Spacebar message bubble (#292c30 incoming, #3daee9 outgoing)
+                                    Rectangle {
+                                        border-radius: 8px;
+                                        background: m.outgoing ? #2d91cc : Theme.button-bg;
+                                        border-width: 1px;
+                                        border-color: m.outgoing ? Theme.highlight : Theme.border;
+
+                                        VerticalLayout {
+                                            padding-left: 11px;
+                                            padding-right: 11px;
+                                            padding-top: 7px;
+                                            padding-bottom: 7px;
+
+                                            Text {
+                                                text: m.text;
+                                                color: m.outgoing ? #ffffff : Theme.text;
+                                                font-size: 13.5px;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: m.outgoing && m.status != "" ? (m.time-label + " · " + m.status) : m.time-label;
+                                        color: Theme.disabled-text;
+                                        font-size: 10px;
+                                        horizontal-alignment: m.outgoing ? right : left;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.separator; }
+
+                // Bottom Breeze Message Composer (5px corners)
+                Rectangle {
+                    height: 52px;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+
+                        BreezeToolButton {
+                            width: 36px; height: 36px;
+                            icon: root.icon-keyboard;
+                            icon-size: 18px;
+                            active: root.show-keyboard;
+                            clicked => { root.show-keyboard = !root.show-keyboard; }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 36px;
+                            border-radius: Theme.corner-radius;
+                            background: Theme.view-bg;
+                            border-width: 1px;
+                            border-color: msg-inp.has-focus ? Theme.highlight : Theme.border;
+                            animate border-color { duration: Theme.press-duration; }
+
+                            msg-inp := TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text <=> root.composer-text;
+                                color: Theme.text;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                                accepted => {
+                                    if (root.composer-text != "") {
+                                        root.send-message(root.composer-text);
+                                    }
+                                }
+                            }
+
+                            if root.composer-text == "" : Text {
+                                x: 10px;
+                                height: parent.height;
+                                text: "Write a message…";
+                                color: Theme.disabled-text;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        BreezeButton {
+                            width: 40px;
+                            height: 36px;
+                            icon: root.icon-send;
+                            primary: root.composer-text != "";
+                            enabled: root.composer-text != "";
+                            clicked => { root.send-message(root.composer-text); }
+                        }
+                    }
+                }
+            }
+
+            // Smoothly animated bottom-to-top VirtualKeyboard (240ms OutExpo)
+            Rectangle {
+                x: 0px;
+                width: parent.width;
+                height: 236px;
+                y: root.show-keyboard ? parent.height - self.height : parent.height;
+                opacity: root.show-keyboard ? 1.0 : 0.0;
+                visible: self.y < parent.height - 1px;
+                background: transparent;
+                animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VirtualKeyboard {
+                    width: parent.width;
+                    height: parent.height;
+                    show-gesture-pill: false;
+                    key-pressed(k) => { root.vk-key(k); }
+                    hide-requested => { root.show-keyboard = false; }
+                }
+            }
+        }
+
+        // ============================================================
+        // PAGE 2: NEW CONVERSATION SHEET (240ms OutExpo slide-up + fade)
+        // ============================================================
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            y: root.page == 2 ? 0px : 64px;
+            opacity: root.page == 2 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            background: Theme.window-bg;
+            animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 10px;
+                        spacing: 8px;
+
+                        BreezeToolButton {
+                            icon: root.icon-back;
+                            icon-size: 20px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.page = 0; }
+                        }
+
+                        Text {
+                            text: "New Conversation";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Recipient input + Breeze Chat button
+                Rectangle {
+                    height: 54px;
+                    background: Theme.window-bg;
+
+                    HorizontalLayout {
+                        padding: 9px;
+                        spacing: 8px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 36px;
+                            border-radius: Theme.corner-radius;
+                            background: Theme.view-bg;
+                            border-width: 1px;
+                            border-color: rec-inp.has-focus ? Theme.highlight : Theme.border;
+                            animate border-color { duration: Theme.press-duration; }
+
+                            rec-inp := TextInput {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                text <=> root.new-recipient;
+                                color: Theme.text;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                                edited => { root.filter-contacts(self.text); }
+                                accepted => {
+                                    if (root.new-recipient != "") {
+                                        root.start-new-chat(root.new-recipient);
+                                    }
+                                }
+                            }
+
+                            if root.new-recipient == "" : Text {
+                                x: 10px;
+                                height: parent.height;
+                                text: "Name or phone number…";
+                                color: Theme.disabled-text;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        BreezeButton {
+                            width: 66px;
+                            height: 36px;
+                            text: "Chat";
+                            primary: root.new-recipient != "";
+                            enabled: root.new-recipient != "";
+                            clicked => { root.start-new-chat(root.new-recipient); }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.view-bg;
+
+                    if root.contacts.length == 0 : PlaceholderMessage {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: root.icon-contacts;
+                        title: "No contacts";
+                        subtitle: "Enter a phone number above or add contacts in Phonebook";
+                    }
+
+                    if root.contacts.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: rec-col.preferred-height;
+
+                        rec-col := VerticalLayout {
+                            width: parent.width;
+                            padding: 8px;
+                            spacing: 6px;
+
+                            for c in root.contacts : FormCard {
+                                height: 58px;
+                                background: rc-t.pressed ? Theme.button-hover : Theme.card-bg;
+                                border-color: rc-t.pressed ? Theme.highlight : Theme.border;
+                                animate background, border-color { duration: Theme.press-duration; }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 12px;
+                                    spacing: 12px;
+
+                                    Rectangle {
+                                        width: 38px; height: 38px; y: 10px; border-radius: 19px;
+                                        background: c.avatar-color;
+                                        Text {
+                                            text: c.initials;
+                                            color: #ffffff;
+                                            font-size: 14px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text { text: c.name; color: Theme.text; font-size: 14px; font-weight: 600; overflow: elide; }
+                                        Text { text: c.phone; color: Theme.disabled-text; font-size: 12px; overflow: elide; }
+                                    }
+                                }
+
+                                rc-t := TouchArea {
+                                    clicked => { root.start-new-chat(c.phone); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Breeze Dark Toast Banner (animated)
+    Rectangle {
+        x: 16px;
+        y: root.toast-text != "" ? parent.height - 96px : parent.height + 10px;
+        width: parent.width - 32px;
+        height: 36px;
+        border-radius: Theme.corner-radius;
+        background: Theme.button-bg;
+        border-width: 1px;
+        border-color: Theme.highlight;
+        opacity: root.toast-text != "" ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate y, opacity { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        Text {
+            text: root.toast-text;
+            color: Theme.text;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
