@@ -35,27 +35,28 @@ export component FolderIcon inherits Rectangle {
     private property <bool> is-large: root.eff-sc == 2 && root.eff-sr == 2;
 
     private property <length> label-block: root.show-label ? (root.label-spacing + root.label-height) : 0px;
-    private property <length> content-height: root.icon-size + root.label-block;
+    private property <length> cell-h: root.height / root.eff-sr;
+    // Exact same top-y as neighboring 1x1 AppIconItem so 1x1, 2x1, and 2x2 boxes
+    // share the exact row-1 top edge and exact row-1 / row-2 label baselines.
+    private property <length> top-y: (root.cell-h - (root.icon-size + root.label-block)) / 2;
 
-    // 1x1 box dimensions
+    // 1x1 box dimensions: exact icon-size square aligned with neighboring 1x1 icons.
     private property <length> box1-w: root.icon-size;
     private property <length> box1-h: root.icon-size;
-    private property <length> box1-y: (root.height - root.content-height) / 2;
 
-    // 2x1 wide pill dimensions
+    // 2x1 wide pill dimensions: exact icon-size height & row-1 top edge.
     private property <length> wide-w: max(root.icon-size * 2, root.width - 14px);
-    private property <length> wide-h: clamp(root.icon-size + 10px, 46px, max(46px, root.height - root.label-block - 6px));
-    private property <length> wide-y: max(2px, (root.height - root.wide-h - root.label-block) / 2);
+    private property <length> wide-h: root.icon-size;
 
-    // 2x2 large square dimensions
-    private property <length> large-w: max(root.icon-size * 2, root.width - 16px);
-    private property <length> large-h: max(root.icon-size * 2, root.height - root.label-block - 12px);
-    private property <length> large-side: min(root.large-w, root.large-h);
-    private property <length> large-y: max(2px, (root.height - root.large-side - root.label-block) / 2);
+    // 2x2 large folder dimensions: spans row-1 top-y down to exact row-2 icon bottom edge
+    // (top-y + cell-h + icon-size == cell-h + top-y + icon-size) so its label sits on
+    // the exact row-2 label baseline.
+    private property <length> large-w: max(root.icon-size * 2, root.width - 14px);
+    private property <length> large-h: root.cell-h + root.icon-size;
 
-    private property <length> card-w: root.is-large ? root.large-side : (root.is-wide ? root.wide-w : root.box1-w);
-    private property <length> card-h: root.is-large ? root.large-side : (root.is-wide ? root.wide-h : root.box1-h);
-    private property <length> card-y: root.is-large ? root.large-y : (root.is-wide ? root.wide-y : root.box1-y);
+    private property <length> card-w: root.is-large ? root.large-w : (root.is-wide ? root.wide-w : root.box1-w);
+    private property <length> card-h: root.is-large ? root.large-h : (root.is-wide ? root.wide-h : root.box1-h);
+    private property <length> card-y: root.top-y;
     private property <length> card-radius: root.is-large ? 22px : (root.is-wide ? 16px : 12px);
 
     private property <color> card-fill: Theme.dark ? #ffffff36 : #ffffff6e;
@@ -202,9 +203,16 @@ export component FolderIcon inherits Rectangle {
             // ---- 2x2 Large iOS / HyperOS folder (3 large apps + 2x2 overflow, or 4 large apps if <=4) ----
             if root.is-large : large-grid := Rectangle {
                 private property <bool> has-overflow: root.apps.length > 4;
-                private property <length> pad: 12px;
-                private property <length> gap: 10px;
-                private property <length> slot: (parent.width - 2 * self.pad - self.gap) / 2;
+                private property <length> pad-x: 11px;
+                private property <length> pad-y: 10px;
+                private property <length> gap: 8px;
+                private property <length> slot-w: (parent.width - 2 * self.pad-x - self.gap) / 2;
+                private property <length> slot-h: (parent.height - 2 * self.pad-y - self.gap) / 2;
+                private property <length> slot: max(20px, min(self.slot-w, self.slot-h));
+                private property <length> grid-w: 2 * self.slot + self.gap;
+                private property <length> grid-h: 2 * self.slot + self.gap;
+                private property <length> ox: (parent.width - self.grid-w) / 2;
+                private property <length> oy: (parent.height - self.grid-h) / 2;
 
                 width: parent.width;
                 height: parent.height;
@@ -212,11 +220,11 @@ export component FolderIcon inherits Rectangle {
 
                 for app[j] in root.apps : lg-slot := Rectangle {
                     visible: large-grid.has-overflow ? j < 3 : j < 4;
-                    x: large-grid.pad + mod(j, 2) * (large-grid.slot + large-grid.gap);
-                    y: large-grid.pad + floor(j / 2) * (large-grid.slot + large-grid.gap);
+                    x: large-grid.ox + mod(j, 2) * (large-grid.slot + large-grid.gap);
+                    y: large-grid.oy + floor(j / 2) * (large-grid.slot + large-grid.gap);
                     width: large-grid.slot;
                     height: large-grid.slot;
-                    border-radius: 13px;
+                    border-radius: 12px;
                     background: lta.pressed ? #ffffff33 : transparent;
 
                     Image {
@@ -246,11 +254,11 @@ export component FolderIcon inherits Rectangle {
                     private property <length> mgap: 3px;
                     private property <length> msz: (self.width - 2 * self.mpad - self.mgap) / 2;
 
-                    x: large-grid.pad + large-grid.slot + large-grid.gap;
-                    y: large-grid.pad + large-grid.slot + large-grid.gap;
+                    x: large-grid.ox + large-grid.slot + large-grid.gap;
+                    y: large-grid.oy + large-grid.slot + large-grid.gap;
                     width: large-grid.slot;
                     height: large-grid.slot;
-                    border-radius: 13px;
+                    border-radius: 12px;
                     background: lov-ta.pressed ? #ffffff44 : #ffffff24;
                     border-width: 1px;
                     border-color: #ffffff28;
@@ -283,6 +291,7 @@ export component FolderIcon inherits Rectangle {
             font-size: 10.5px;
             font-weight: 700;
             horizontal-alignment: center;
+            vertical-alignment: top;
             overflow: elide;
             wrap: no-wrap;
         }
@@ -297,6 +306,7 @@ export component FolderIcon inherits Rectangle {
             font-size: 10.5px;
             font-weight: 700;
             horizontal-alignment: center;
+            vertical-alignment: top;
             overflow: elide;
             wrap: no-wrap;
         }
