@@ -21,6 +21,7 @@ members = [
     "apps-extra/crates/sysmon-rs",
     "apps-extra/crates/ark-rs",
     "apps-extra/crates/dolphin-rs",
+    "apps-extra/crates/rustma-editor",
 ]
 
 [workspace.package]

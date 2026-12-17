@@ -4182,6 +4182,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustma-editor"
+version = "0.1.0"
+dependencies = [
+ "rustma-extra-common",
+ "rustma-kit",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "zbus 4.4.0",
+]
+
+[[package]]
 name = "rustma-extra-common"
 version = "0.1.0"
 dependencies = [

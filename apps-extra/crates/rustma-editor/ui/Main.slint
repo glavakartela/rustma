@@ -1,0 +1,1453 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Rustma Editor — Pixel-Level Shell & KWin Effects Customization Studio
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    NavTabItem,
+    SwitchIndicator,
+} from "Kirigami.slint";
+import { KeyboardTheme, VirtualKeyboard } from "VirtualKeyboard.slint";
+export { Theme, KeyboardTheme }
+
+component SectionHeading inherits Text {
+    color: Theme.secondary-text;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+}
+
+component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle: "";
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    preferred-height: root.subtitle == "" ? 42px : 52px;
+    background: row-touch.pressed ? Theme.button-pressed : transparent;
+    animate background { duration: Theme.press-duration; }
+
+    row-touch := TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 10px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 13.5px;
+                font-weight: 500;
+                overflow: elide;
+            }
+
+            if root.subtitle != "" : Text {
+                text: root.subtitle;
+                color: Theme.disabled-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        SwitchIndicator {
+            y: (parent.height - self.height) / 2;
+            checked <=> root.checked;
+            toggled(val) => { root.toggled(val); }
+        }
+    }
+}
+
+/// Authentic Plasma 6 Breeze Slider with thin 4px track, highlight active fill,
+/// 18px circular handle, and crisp -/+ fine-step buttons for pixel-exact touch control.
+component SliderRow inherits Rectangle {
+    in property <string> title;
+    in property <string> value-text;
+    in-out property <int> value: 0;
+    in property <int> min-val: 0;
+    in property <int> max-val: 100;
+    in property <int> step: 1;
+    in property <color> track-accent: Theme.highlight;
+    callback changed-val(int);
+
+    private property <float> ratio: root.max-val > root.min-val
+        ? max(0.0, min(1.0, (root.value - root.min-val) / (root.max-val - root.min-val)))
+        : 0.0;
+    private property <color> groove-bg: Theme.is-light ? #d5d9dc : #3c4045;
+    private property <color> frame-border: Theme.is-light ? #9ea7ae : #565b61;
+    private property <color> handle-bg: Theme.is-light ? #fcfcfc : #292c30;
+
+    preferred-height: 60px;
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                color: Theme.text;
+                font-size: 13px;
+                font-weight: 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                height: 20px;
+                border-radius: 4px;
+                background: Theme.button-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+                    Text {
+                        text: root.value-text;
+                        color: root.track-accent;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            height: 24px;
+
+            // Fine decrement button
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 4px;
+                background: dec-ta.pressed ? Theme.button-pressed : Theme.button-bg;
+                border-width: 1px;
+                border-color: dec-ta.pressed ? Theme.highlight : Theme.border;
+
+                Text {
+                    text: "−";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                dec-ta := TouchArea {
+                    clicked => {
+                        if (root.value > root.min-val) {
+                            root.value = max(root.min-val, root.value - root.step);
+                            root.changed-val(root.value);
+                        }
+                    }
+                }
+            }
+
+            // Breeze slider track & handle
+            track-area := Rectangle {
+                horizontal-stretch: 1;
+                height: 24px;
+                background: transparent;
+
+                // Inactive groove
+                Rectangle {
+                    x: 9px;
+                    y: (parent.height - 4px) / 2;
+                    width: max(0px, parent.width - 18px);
+                    height: 4px;
+                    border-radius: 2px;
+                    background: root.groove-bg;
+                    border-width: 1px;
+                    border-color: root.frame-border.transparentize(0.4);
+                }
+
+                // Active highlight fill
+                Rectangle {
+                    x: 9px;
+                    y: (parent.height - 4px) / 2;
+                    width: max(0px, (parent.width - 18px) * root.ratio);
+                    height: 4px;
+                    border-radius: 2px;
+                    background: root.track-accent;
+                }
+
+                // Circular Breeze 6 handle (18x18)
+                Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    x: (parent.width - 18px) * root.ratio;
+                    y: (parent.height - 18px) / 2;
+                    border-radius: 9px;
+                    background: root.handle-bg;
+                    border-width: 1.5px;
+                    border-color: (slider-ta.pressed || slider-ta.has-hover) ? root.track-accent : root.track-accent.transparentize(0.15);
+                }
+
+                slider-ta := TouchArea {
+                    private property <bool> dragging: false;
+
+                    function update-from-x(px: length) {
+                        if (track-area.width > 18px && root.max-val > root.min-val) {
+                            let rel = max(0.0, min(1.0, (px - 9px) / (track-area.width - 18px)));
+                            let raw = root.min-val + round(rel * (root.max-val - root.min-val));
+                            let snapped = root.min-val + round((raw - root.min-val) / root.step) * root.step;
+                            let clamped = max(root.min-val, min(root.max-val, snapped));
+                            if (clamped != root.value) {
+                                root.value = clamped;
+                                root.changed-val(clamped);
+                            }
+                        }
+                    }
+
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down) {
+                            self.dragging = true;
+                            self.update-from-x(self.mouse-x);
+                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                            self.dragging = false;
+                        }
+                    }
+
+                    moved => {
+                        if (self.dragging) {
+                            self.update-from-x(self.mouse-x);
+                        }
+                    }
+                }
+            }
+
+            // Fine increment button
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 4px;
+                background: inc-ta.pressed ? Theme.button-pressed : Theme.button-bg;
+                border-width: 1px;
+                border-color: inc-ta.pressed ? Theme.highlight : Theme.border;
+
+                Text {
+                    text: "+";
+                    color: Theme.text;
+                    font-size: 14px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                inc-ta := TouchArea {
+                    clicked => {
+                        if (root.value < root.max-val) {
+                            root.value = min(root.max-val, root.value + root.step);
+                            root.changed-val(root.value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ColorChip inherits Rectangle {
+    in property <string> label;
+    in property <color> swatch;
+    in property <bool> selected: false;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    height: 54px;
+    border-radius: Theme.corner-radius;
+    background: root.selected ? Theme.highlight-soft : (ta.pressed ? Theme.button-pressed : Theme.button-bg);
+    border-width: root.selected ? 1.5px : 1px;
+    border-color: root.selected ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        padding: 4px;
+
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: root.swatch;
+                border-width: 1.5px;
+                border-color: Theme.is-light ? #00000033 : #ffffff55;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.highlight : Theme.text;
+            font-size: 10.5px;
+            font-weight: root.selected ? 600 : 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Main inherits Window {
+    title: "Rustma Editor";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Breeze Icons
+    in property <image> icon-app;
+    in property <image> icon-effects;
+    in property <image> icon-layout;
+    in property <image> icon-colors;
+    in property <image> icon-save;
+    in property <image> icon-export;
+    in property <image> icon-import;
+    in property <image> icon-reset;
+    in property <image> icon-status;
+
+    // Navigation & feedback
+    in-out property <int> active-tab: 0; // 0 = Effects, 1 = Layout, 2 = Colors
+    in property <string> status-message: "";
+    in property <int> status-type: 0; // 0=info, 1=warn, 2=error
+    in property <string> active-layout-preset: "classic";
+
+    // --- KWin Effects & Physics ---
+    in-out property <bool> wobbly-windows: false;
+    in-out property <int> wobbly-stiffness: 10;
+    in-out property <int> wobbly-drag: 85;
+    in-out property <bool> wobbly-move: true;
+    in-out property <bool> wobbly-resize: true;
+
+    in-out property <bool> magic-lamp: false;
+    in-out property <bool> squash: true;
+    in-out property <bool> scale-effect: true;
+    in-out property <int> scale-duration: 240;
+    in-out property <int> scale-in: 82;
+    in-out property <int> scale-out: 72;
+    in-out property <int> animation-speed: 100;
+    in property <string> animation-speed-text: "1.00×";
+
+    in-out property <bool> blur-effect: true;
+    in-out property <int> blur-strength: 10;
+    in-out property <int> blur-noise: 0;
+    in-out property <bool> background-contrast: true;
+    in-out property <bool> translucency: false;
+    in-out property <bool> dim-inactive: false;
+    in-out property <bool> cube-effect: false;
+    in-out property <bool> zoom-effect: false;
+
+    // --- Pixel-Level Shell & Homescreen Geometry ---
+    in-out property <int> statusbar-height: 28;
+    in-out property <int> navbar-height: 24;
+    in-out property <int> pill-width: 110;
+    in-out property <int> pill-height: 4;
+    in-out property <int> dock-radius: 0;
+    in-out property <int> dock-margin-x: 0;
+    in-out property <int> dock-bottom-offset: 0;
+    in-out property <int> dock-opacity: 20;
+    in-out property <int> icon-size-px: 48;
+    in-out property <int> grid-columns: 4;
+    in-out property <int> grid-rows: 6;
+    in-out property <int> corner-radius: 12;
+    in-out property <int> qs-tile-radius: 12;
+    in-out property <int> recents-card-radius: 12;
+
+    // --- Theme Color Studio ---
+    in-out property <string> theme-name: "My Breeze Studio";
+    in-out property <bool> activate-saved-theme: true;
+    in-out property <string> preset-path: "~/.local/share/rustma/editor-preset.json";
+    in-out property <int> selected-color-slot: 0; // 0=Accent, 1=Window, 2=Card, 3=Border, 4=Text
+    in-out property <int> channel-r: 61;
+    in-out property <int> channel-g: 174;
+    in-out property <int> channel-b: 233;
+    in property <string> selected-color-hex: "#3daee9";
+    in property <string> preview-polarity-label: "Dark Theme";
+
+    in property <color> preview-accent: #3daee9;
+    in property <color> preview-window-bg: #1b1e20;
+    in property <color> preview-card-bg: #232629;
+    in property <color> preview-border: #3e4349;
+    in property <color> preview-text: #fcfcfc;
+    in property <color> preview-secondary-text: #a1a9b1;
+    in property <color> preview-on-accent: #ffffff;
+
+    // VirtualKeyboard
+    in-out property <bool> keyboard-open: false;
+    in-out property <int> focused-input: 0; // 0 = theme-name, 1 = preset-path
+
+    // Callbacks
+    callback effects-changed();
+    callback layout-changed();
+    callback apply-layout-preset(string);
+    callback select-color-slot(int);
+    callback color-channel-changed(int, int, int);
+    callback theme-name-changed(string);
+    callback activate-saved-toggled(bool);
+    callback save-custom-theme();
+    callback preset-path-changed(string);
+    callback export-preset();
+    callback import-preset();
+    callback reset-defaults();
+    callback dismiss-status();
+    callback kb-key-pressed(string);
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 8px;
+                spacing: 8px;
+
+                if root.icon-app.width > 0 : Image {
+                    source: root.icon-app;
+                    width: 26px;
+                    height: 26px;
+                    y: (parent.height - self.height) / 2;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 0px;
+
+                    Text {
+                        text: "Rustma Editor";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.active-tab == 0
+                            ? "KWin Effects & Physics"
+                            : root.active-tab == 1
+                                ? "Shell & Homescreen Geometry"
+                                : "Theme Color Studio";
+                        color: Theme.disabled-text;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-export;
+                    icon-size: 18px;
+                    clicked => { root.export-preset(); }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-reset;
+                    icon-size: 18px;
+                    destructive: true;
+                    clicked => { root.reset-defaults(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Inline feedback banner
+        InlineMessage {
+            text: root.status-message;
+            icon: root.icon-status;
+            message-type: root.status-type;
+            shown: root.status-message != "";
+            dismissed => { root.dismiss-status(); }
+        }
+
+        // Main Tab Content Area
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+            clip: true;
+
+            // =================================================================
+            // TAB 0: KWin Effects & Physics
+            // =================================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 0 ? 0px : -24px;
+                opacity: root.active-tab == 0 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: effects-col.preferred-height + 16px;
+
+                    effects-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 12px;
+                        spacing: 10px;
+
+                        SectionHeading { text: "WOBBLY WINDOWS & PHYSICS"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                ToggleRow {
+                                    title: "Wobbly Windows";
+                                    subtitle: "Spring physics on window move & resize";
+                                    checked <=> root.wobbly-windows;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Stiffness";
+                                    value-text: root.wobbly-stiffness + "";
+                                    value <=> root.wobbly-stiffness;
+                                    min-val: 1;
+                                    max-val: 100;
+                                    step: 1;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Drag Resistance";
+                                    value-text: root.wobbly-drag + "";
+                                    value <=> root.wobbly-drag;
+                                    min-val: 1;
+                                    max-val: 100;
+                                    step: 1;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Wobble on Move";
+                                    checked <=> root.wobbly-move;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Wobble on Resize";
+                                    checked <=> root.wobbly-resize;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "WINDOW ANIMATIONS"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                SliderRow {
+                                    title: "Animation Speed";
+                                    value-text: root.animation-speed-text;
+                                    value <=> root.animation-speed;
+                                    min-val: 25;
+                                    max-val: 200;
+                                    step: 5;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Magic Lamp";
+                                    subtitle: "Genie curve animation when minimizing windows";
+                                    checked <=> root.magic-lamp;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Squash Minimize";
+                                    subtitle: "Elastic squash transition into the panel";
+                                    checked <=> root.squash;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Scale Open / Close";
+                                    subtitle: "Smooth spring zoom for new and closing windows";
+                                    checked <=> root.scale-effect;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Scale Duration";
+                                    value-text: root.scale-duration + " ms";
+                                    value <=> root.scale-duration;
+                                    min-val: 80;
+                                    max-val: 600;
+                                    step: 10;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Scale In";
+                                    value-text: root.scale-in + "%";
+                                    value <=> root.scale-in;
+                                    min-val: 50;
+                                    max-val: 100;
+                                    step: 1;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Scale Out";
+                                    value-text: root.scale-out + "%";
+                                    value <=> root.scale-out;
+                                    min-val: 50;
+                                    max-val: 100;
+                                    step: 1;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "BLUR & TRANSLUCENCY"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                ToggleRow {
+                                    title: "Background Blur";
+                                    subtitle: "Frosted glass behind translucent surfaces";
+                                    checked <=> root.blur-effect;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Blur Strength";
+                                    value-text: root.blur-strength + " / 15";
+                                    value <=> root.blur-strength;
+                                    min-val: 1;
+                                    max-val: 15;
+                                    step: 1;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Blur Noise";
+                                    value-text: root.blur-noise + " / 15";
+                                    value <=> root.blur-noise;
+                                    min-val: 0;
+                                    max-val: 15;
+                                    step: 1;
+                                    changed-val(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Background Contrast";
+                                    subtitle: "Boost text legibility over blurred wallpaper";
+                                    checked <=> root.background-contrast;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Translucency";
+                                    subtitle: "Semi-transparent moving and inactive windows";
+                                    checked <=> root.translucency;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Dim Inactive";
+                                    subtitle: "Subtly darken unfocused windows";
+                                    checked <=> root.dim-inactive;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "DESKTOP & ZOOM"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                ToggleRow {
+                                    title: "Desktop Cube";
+                                    subtitle: "3D virtual desktop cube transition";
+                                    checked <=> root.cube-effect;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Screen Zoom";
+                                    subtitle: "GPU-accelerated display magnifier";
+                                    checked <=> root.zoom-effect;
+                                    toggled(_) => { root.effects-changed(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // TAB 1: Pixel-Level Shell & Homescreen Geometry
+            // =================================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 1 ? 0px : (root.active-tab < 1 ? 24px : -24px);
+                opacity: root.active-tab == 1 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: layout-col.preferred-height + 16px;
+
+                    layout-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 12px;
+                        spacing: 10px;
+
+                        SectionHeading { text: "LAYOUT PRESETS"; }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Classic";
+                                font-size: 12px;
+                                active: root.active-layout-preset == "classic";
+                                clicked => { root.apply-layout-preset("classic"); }
+                            }
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Floating Dock";
+                                font-size: 12px;
+                                active: root.active-layout-preset == "floating";
+                                clicked => { root.apply-layout-preset("floating"); }
+                            }
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Compact";
+                                font-size: 12px;
+                                active: root.active-layout-preset == "compact";
+                                clicked => { root.apply-layout-preset("compact"); }
+                            }
+                        }
+
+                        // Live Shell Geometry Schematic Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Live Shell Geometry Preview";
+                                        color: Theme.text;
+                                        font-size: 12.5px;
+                                        font-weight: 600;
+                                    }
+                                    Text {
+                                        text: root.grid-columns + "×" + root.grid-rows + " · " + root.icon-size-px + "px";
+                                        color: Theme.highlight;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                    }
+                                }
+
+                                // Mini shell viewport
+                                Rectangle {
+                                    height: 112px;
+                                    border-radius: min(14px, root.corner-radius * 0.6px);
+                                    background: Theme.is-light ? #dce3ea : #111519;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    clip: true;
+
+                                    // Mini StatusBar
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width;
+                                        height: max(12px, root.statusbar-height * 0.55px);
+                                        background: Theme.header-bg.transparentize(0.15);
+
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: "12:00";
+                                                color: Theme.text;
+                                                font-size: 9px;
+                                                font-weight: 600;
+                                                vertical-alignment: center;
+                                            }
+                                            Text {
+                                                text: "5G · 94%";
+                                                color: Theme.secondary-text;
+                                                font-size: 9px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    // Mini app icons row
+                                    HorizontalLayout {
+                                        x: 16px;
+                                        y: max(18px, root.statusbar-height * 0.55px + 10px);
+                                        width: parent.width - 32px;
+                                        height: 28px;
+                                        spacing: 14px;
+                                        alignment: center;
+
+                                        for accent-c in [#3daee9, #27ae60, #fdbc4b, #da4453] : Rectangle {
+                                            width: max(18px, min(28px, root.icon-size-px * 0.48px));
+                                            height: self.width;
+                                            border-radius: min(self.width / 2, root.corner-radius * 0.45px);
+                                            background: accent-c.transparentize(0.18);
+                                            border-width: 1px;
+                                            border-color: accent-c;
+                                        }
+                                    }
+
+                                    // Mini Dock reflecting dock_radius, dock_margin_x, dock_bottom_offset, dock_opacity
+                                    Rectangle {
+                                        x: root.dock-margin-x * 0.8px;
+                                        width: max(60px, parent.width - root.dock-margin-x * 1.6px);
+                                        height: 24px;
+                                        y: parent.height - self.height - max(10px, root.navbar-height * 0.42px) - root.dock-bottom-offset * 0.32px;
+                                        border-radius: min(12px, root.dock-radius * 0.55px);
+                                        background: Theme.highlight.transparentize(1.0 - max(0.12, root.dock-opacity / 100.0 * 0.55));
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 16px;
+                                            for _ in 4 : Rectangle {
+                                                width: 12px;
+                                                height: 12px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: min(6px, root.qs-tile-radius * 0.3px);
+                                                background: Theme.text.transparentize(0.25);
+                                            }
+                                        }
+                                    }
+
+                                    // Mini NavBar & Gesture Pill
+                                    Rectangle {
+                                        x: 0px;
+                                        y: parent.height - max(10px, root.navbar-height * 0.45px);
+                                        width: parent.width;
+                                        height: max(10px, root.navbar-height * 0.45px);
+                                        background: transparent;
+
+                                        Rectangle {
+                                            width: max(36px, min(parent.width - 40px, root.pill-width * 0.58px));
+                                            height: max(2px, min(6px, root.pill-height * 0.85px));
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: self.height / 2;
+                                            background: Theme.text.transparentize(0.2);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "BARS & GESTURE PILL"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                SliderRow {
+                                    title: "Status Bar Height";
+                                    value-text: root.statusbar-height + " px";
+                                    value <=> root.statusbar-height;
+                                    min-val: 24;
+                                    max-val: 44;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Navigation Bar Height";
+                                    value-text: root.navbar-height + " px";
+                                    value <=> root.navbar-height;
+                                    min-val: 16;
+                                    max-val: 40;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Gesture Pill Width";
+                                    value-text: root.pill-width + " px";
+                                    value <=> root.pill-width;
+                                    min-val: 60;
+                                    max-val: 180;
+                                    step: 2;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Gesture Pill Height";
+                                    value-text: root.pill-height + " px";
+                                    value <=> root.pill-height;
+                                    min-val: 2;
+                                    max-val: 8;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "DOCK GEOMETRY"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                SliderRow {
+                                    title: "Dock Corner Radius";
+                                    value-text: root.dock-radius + " px";
+                                    value <=> root.dock-radius;
+                                    min-val: 0;
+                                    max-val: 28;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Dock Side Margin";
+                                    value-text: root.dock-margin-x + " px";
+                                    value <=> root.dock-margin-x;
+                                    min-val: 0;
+                                    max-val: 24;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Dock Bottom Offset";
+                                    value-text: root.dock-bottom-offset + " px";
+                                    value <=> root.dock-bottom-offset;
+                                    min-val: 0;
+                                    max-val: 36;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Dock Background Opacity";
+                                    value-text: root.dock-opacity + "%";
+                                    value <=> root.dock-opacity;
+                                    min-val: 0;
+                                    max-val: 100;
+                                    step: 2;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "HOMESCREEN GRID & RADII"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                SliderRow {
+                                    title: "App Icon Size";
+                                    value-text: root.icon-size-px + " px";
+                                    value <=> root.icon-size-px;
+                                    min-val: 32;
+                                    max-val: 64;
+                                    step: 2;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Grid Columns";
+                                    value-text: root.grid-columns + " cols";
+                                    value <=> root.grid-columns;
+                                    min-val: 3;
+                                    max-val: 6;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Grid Rows";
+                                    value-text: root.grid-rows + " rows";
+                                    value <=> root.grid-rows;
+                                    min-val: 4;
+                                    max-val: 8;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Global Corner Radius";
+                                    value-text: root.corner-radius + " px";
+                                    value <=> root.corner-radius;
+                                    min-val: 0;
+                                    max-val: 28;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Quick Settings Tile Radius";
+                                    value-text: root.qs-tile-radius + " px";
+                                    value <=> root.qs-tile-radius;
+                                    min-val: 4;
+                                    max-val: 24;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Recents Card Radius";
+                                    value-text: root.recents-card-radius + " px";
+                                    value <=> root.recents-card-radius;
+                                    min-val: 4;
+                                    max-val: 24;
+                                    step: 1;
+                                    changed-val(_) => { root.layout-changed(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // =================================================================
+            // TAB 2: Theme Color Studio & Presets
+            // =================================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 2 ? 0px : 24px;
+                opacity: root.active-tab == 2 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: colors-col.preferred-height + 16px;
+
+                    colors-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 12px;
+                        spacing: 10px;
+
+                        SectionHeading { text: "LIVE THEME PREVIEW"; }
+
+                        // Live theme preview card rendered using the studio's exact custom colors
+                        Rectangle {
+                            border-radius: Theme.corner-radius;
+                            background: root.preview-window-bg;
+                            border-width: 1px;
+                            border-color: root.preview-border;
+                            clip: true;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.theme-name == "" ? "Custom Theme" : root.theme-name;
+                                        color: root.preview-text;
+                                        font-size: 13.5px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Rectangle {
+                                        height: 20px;
+                                        border-radius: 4px;
+                                        background: root.preview-card-bg;
+                                        border-width: 1px;
+                                        border-color: root.preview-border;
+                                        HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: root.preview-polarity-label;
+                                                color: root.preview-secondary-text;
+                                                font-size: 10.5px;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Inner mock Kirigami card
+                                Rectangle {
+                                    border-radius: min(12px, max(4px, root.corner-radius * 0.55px));
+                                    background: root.preview-card-bg;
+                                    border-width: 1px;
+                                    border-color: root.preview-border;
+
+                                    HorizontalLayout {
+                                        padding: 10px;
+                                        spacing: 10px;
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text {
+                                                text: "Kirigami Surface Card";
+                                                color: root.preview-text;
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: "Accent · Card · Border · Text";
+                                                color: root.preview-secondary-text;
+                                                font-size: 10.5px;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            width: 68px;
+                                            height: 28px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 5px;
+                                            background: root.preview-accent;
+
+                                            Text {
+                                                text: "Apply";
+                                                color: root.preview-on-accent;
+                                                font-size: 11.5px;
+                                                font-weight: 600;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "PALETTE CHANNELS"; }
+
+                        HorizontalLayout {
+                            spacing: 5px;
+                            ColorChip {
+                                label: "Accent";
+                                swatch: root.preview-accent;
+                                selected: root.selected-color-slot == 0;
+                                clicked => { root.select-color-slot(0); }
+                            }
+                            ColorChip {
+                                label: "Window";
+                                swatch: root.preview-window-bg;
+                                selected: root.selected-color-slot == 1;
+                                clicked => { root.select-color-slot(1); }
+                            }
+                            ColorChip {
+                                label: "Card";
+                                swatch: root.preview-card-bg;
+                                selected: root.selected-color-slot == 2;
+                                clicked => { root.select-color-slot(2); }
+                            }
+                            ColorChip {
+                                label: "Border";
+                                swatch: root.preview-border;
+                                selected: root.selected-color-slot == 3;
+                                clicked => { root.select-color-slot(3); }
+                            }
+                            ColorChip {
+                                label: "Text";
+                                swatch: root.preview-text;
+                                selected: root.selected-color-slot == 4;
+                                clicked => { root.select-color-slot(4); }
+                            }
+                        }
+
+                        FormCard {
+                            VerticalLayout {
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    padding-top: 8px;
+                                    padding-bottom: 4px;
+                                    spacing: 8px;
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.selected-color-slot == 0 ? "Accent Color"
+                                            : root.selected-color-slot == 1 ? "Window Background"
+                                            : root.selected-color-slot == 2 ? "Card Background"
+                                            : root.selected-color-slot == 3 ? "Border Color"
+                                            : "Primary Text";
+                                        color: Theme.text;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: root.selected-color-hex;
+                                        color: Theme.highlight;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Red (R)";
+                                    value-text: root.channel-r + "";
+                                    value <=> root.channel-r;
+                                    min-val: 0;
+                                    max-val: 255;
+                                    step: 1;
+                                    track-accent: #e05a68;
+                                    changed-val(v) => { root.color-channel-changed(v, root.channel-g, root.channel-b); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Green (G)";
+                                    value-text: root.channel-g + "";
+                                    value <=> root.channel-g;
+                                    min-val: 0;
+                                    max-val: 255;
+                                    step: 1;
+                                    track-accent: #2ecc71;
+                                    changed-val(v) => { root.color-channel-changed(root.channel-r, v, root.channel-b); }
+                                }
+                                FormSeparator {}
+                                SliderRow {
+                                    title: "Blue (B)";
+                                    value-text: root.channel-b + "";
+                                    value <=> root.channel-b;
+                                    min-val: 0;
+                                    max-val: 255;
+                                    step: 1;
+                                    track-accent: #3daee9;
+                                    changed-val(v) => { root.color-channel-changed(root.channel-r, root.channel-g, v); }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "SAVE AS CUSTOM THEME"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: "Theme Name";
+                                        color: Theme.secondary-text;
+                                        font-size: 12px;
+                                        font-weight: 500;
+                                    }
+
+                                    BreezeInputBox {
+                                        text <=> root.theme-name;
+                                        placeholder: "e.g. Midnight Breeze";
+                                        active: root.keyboard-open && root.focused-input == 0;
+                                        tapped => {
+                                            root.focused-input = 0;
+                                            root.keyboard-open = true;
+                                        }
+                                        edited(t) => { root.theme-name-changed(t); }
+                                        accepted(_) => { root.keyboard-open = false; }
+                                    }
+                                }
+                                FormSeparator {}
+                                ToggleRow {
+                                    title: "Activate Theme Immediately";
+                                    subtitle: "Sets [Theme] activeTheme in plasmamobilerc";
+                                    checked <=> root.activate-saved-theme;
+                                    toggled(v) => { root.activate-saved-toggled(v); }
+                                }
+                                FormSeparator {}
+                                HorizontalLayout {
+                                    padding: 10px;
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        primary: true;
+                                        text: "Save as Custom Theme";
+                                        icon: root.icon-save;
+                                        clicked => {
+                                            root.keyboard-open = false;
+                                            root.save-custom-theme();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        SectionHeading { text: "PRESET EXPORT / IMPORT & RESET"; }
+
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: "Preset JSON Path";
+                                    color: Theme.secondary-text;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                }
+
+                                BreezeInputBox {
+                                    text <=> root.preset-path;
+                                    placeholder: "~/.local/share/rustma/editor-preset.json";
+                                    active: root.keyboard-open && root.focused-input == 1;
+                                    tapped => {
+                                        root.focused-input = 1;
+                                        root.keyboard-open = true;
+                                    }
+                                    edited(t) => { root.preset-path-changed(t); }
+                                    accepted(_) => { root.keyboard-open = false; }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Export Preset";
+                                        icon: root.icon-export;
+                                        clicked => {
+                                            root.keyboard-open = false;
+                                            root.export-preset();
+                                        }
+                                    }
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Import Preset";
+                                        icon: root.icon-import;
+                                        clicked => {
+                                            root.keyboard-open = false;
+                                            root.import-preset();
+                                        }
+                                    }
+                                }
+
+                                BreezeButton {
+                                    destructive: true;
+                                    text: "Reset All Defaults";
+                                    icon: root.icon-reset;
+                                    clicked => {
+                                        root.keyboard-open = false;
+                                        root.reset-defaults();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Kirigami 3-Tab Bottom Navigation Bar
+        Rectangle {
+            height: 54px;
+            background: Theme.header-bg;
+
+            Rectangle {
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                NavTabItem {
+                    label: "Effects";
+                    icon: root.icon-effects;
+                    selected: root.active-tab == 0;
+                    clicked => {
+                        root.keyboard-open = false;
+                        root.active-tab = 0;
+                    }
+                }
+
+                NavTabItem {
+                    label: "Layout";
+                    icon: root.icon-layout;
+                    selected: root.active-tab == 1;
+                    clicked => {
+                        root.keyboard-open = false;
+                        root.active-tab = 1;
+                    }
+                }
+
+                NavTabItem {
+                    label: "Colors";
+                    icon: root.icon-colors;
+                    selected: root.active-tab == 2;
+                    clicked => {
+                        root.keyboard-open = false;
+                        root.active-tab = 2;
+                    }
+                }
+            }
+        }
+    }
+
+    // Embedded smoothly animated canonical VirtualKeyboard
+    VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.keyboard-open ? parent.height - self.height : parent.height;
+        visible: self.y < parent.height;
+        animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => { root.kb-key-pressed(k); }
+        hide-requested => { root.keyboard-open = false; }
+    }
+}
