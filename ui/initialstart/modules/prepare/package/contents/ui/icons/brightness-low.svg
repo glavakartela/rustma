@@ -1,0 +1,12 @@
+<!-- file: icons/brightness-low.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 1.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"/>
+  <circle fill="#000000" cx="12" cy="4.5" r="1"/>
+  <circle fill="#000000" cx="12" cy="19.5" r="1"/>
+  <circle fill="#000000" cx="4.5" cy="12" r="1"/>
+  <circle fill="#000000" cx="19.5" cy="12" r="1"/>
+  <circle fill="#000000" cx="6.7" cy="6.7" r="1"/>
+  <circle fill="#000000" cx="17.3" cy="6.7" r="1"/>
+  <circle fill="#000000" cx="6.7" cy="17.3" r="1"/>
+  <circle fill="#000000" cx="17.3" cy="17.3" r="1"/>
+</svg>

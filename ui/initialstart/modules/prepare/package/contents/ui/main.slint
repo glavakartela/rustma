@@ -1,0 +1,383 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView, Slider } from "std-widgets.slint";
+
+export component PrepareModule inherits Rectangle {
+    out property <string> module-name: "Before we get started…";
+
+    in property <bool> brightness-available: true;
+    in property <float> max-brightness: 100;
+    in-out property <float> brightness: 50;
+    callback brightness-moved(float);
+
+    in property <[string]> scaling-options: ["100%", "125%", "150%", "175%", "200%"];
+    in-out property <int> current-scaling-index: 0;
+    callback scaling-activated(int);
+
+    in-out property <bool> dark-mode: false;
+    callback dark-mode-toggled(bool);
+
+    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <bool> scaling-dialog-open: false;
+
+    background: Theme.background;
+
+    scroll := ScrollView {
+        x: 0px;
+        y: Theme.grid-unit;
+        width: parent.width;
+        height: max(0px, parent.height - Theme.grid-unit);
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+        VerticalLayout {
+            width: scroll.visible-width;
+            spacing: Theme.grid-unit;
+            alignment: start;
+
+            if root.brightness-available : HorizontalLayout {
+                padding-left: Theme.grid-unit;
+                padding-right: Theme.grid-unit;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Adjust the screen brightness.";
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if root.brightness-available : HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: root.card-width;
+                    background: Theme.view-background;
+                    border-radius: Theme.corner-radius;
+                    border-width: 1px;
+                    border-color: Theme.text.transparentize(0.85);
+                    clip: true;
+
+                    HorizontalLayout {
+                        padding: Theme.large-spacing;
+                        spacing: Theme.grid-unit;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Image {
+                                width: Theme.icon-small-medium;
+                                height: Theme.icon-small-medium;
+                                source: @image-url("icons/brightness-low.svg");
+                                colorize: Theme.text;
+                            }
+                        }
+
+                        brightness-slider := Slider {
+                            horizontal-stretch: 1;
+                            minimum: 1;
+                            maximum: max(1, root.max-brightness);
+                            value <=> root.brightness;
+                            changed(val) => {
+                                root.brightness-moved(val);
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Image {
+                                width: Theme.icon-small-medium;
+                                height: Theme.icon-small-medium;
+                                source: @image-url("icons/brightness-high.svg");
+                                colorize: Theme.text;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: Theme.grid-unit;
+                padding-right: Theme.grid-unit;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Adjust the size of elements on the screen.";
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: root.card-width;
+                    background: Theme.view-background;
+                    border-radius: Theme.corner-radius;
+                    border-width: 1px;
+                    border-color: Theme.text.transparentize(0.85);
+                    clip: true;
+
+                    scaling-ta := TouchArea {
+                        clicked => {
+                            root.scaling-dialog-open = true;
+                        }
+                    }
+
+                    Rectangle {
+                        background: scaling-ta.pressed ? Theme.text.transparentize(0.9)
+                            : scaling-ta.has-hover ? Theme.text.transparentize(0.95)
+                            : transparent;
+                        animate background { duration: Theme.very-short-duration; }
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            padding-top: Theme.small-spacing * 2;
+                            padding-bottom: Theme.small-spacing * 2;
+                            spacing: Theme.large-spacing;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: Theme.small-spacing / 2;
+
+                                Text {
+                                    text: "Display Scaling";
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: root.current-scaling-index >= 0 && root.current-scaling-index < root.scaling-options.length
+                                        ? root.scaling-options[root.current-scaling-index]
+                                        : "";
+                                    color: Theme.disabled-text;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                Path {
+                                    width: 10px;
+                                    height: 10px;
+                                    viewbox-width: 10;
+                                    viewbox-height: 10;
+                                    fill: transparent;
+                                    stroke: Theme.disabled-text;
+                                    stroke-width: 1.5px;
+
+                                    MoveTo { x: 2; y: 3.5; }
+                                    LineTo { x: 5; y: 6.5; }
+                                    LineTo { x: 8; y: 3.5; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                Rectangle {
+                    width: root.card-width;
+                    background: Theme.view-background;
+                    border-radius: Theme.corner-radius;
+                    border-width: 1px;
+                    border-color: Theme.text.transparentize(0.85);
+                    clip: true;
+
+                    dark-ta := TouchArea {
+                        clicked => {
+                            root.dark-mode = !root.dark-mode;
+                            root.dark-mode-toggled(root.dark-mode);
+                        }
+                    }
+
+                    Rectangle {
+                        background: dark-ta.pressed ? Theme.text.transparentize(0.9)
+                            : dark-ta.has-hover ? Theme.text.transparentize(0.95)
+                            : transparent;
+                        animate background { duration: Theme.very-short-duration; }
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            padding-top: Theme.small-spacing * 2;
+                            padding-bottom: Theme.small-spacing * 2;
+                            spacing: Theme.large-spacing;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+
+                                Text {
+                                    text: "Dark Theme";
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+
+                                // Exact Plasma 6 Breeze SwitchIndicator (36x18, 12px groove, 18x18 handle)
+                                Rectangle {
+                                    width: 36px;
+                                    height: 18px;
+                                    background: transparent;
+
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 3px;
+                                        width: parent.width;
+                                        height: 12px;
+                                        border-radius: 6px;
+                                        background: Theme.dark ? #3c4045 : #d5d9dc;
+                                        border-width: 1px;
+                                        border-color: root.dark-mode ? Theme.highlight : (Theme.dark ? #565b61 : #8c949c);
+                                        animate border-color { duration: Theme.short-duration; }
+                                    }
+
+                                    Rectangle {
+                                        visible: dark-knob.x > 0.5px;
+                                        x: 0px;
+                                        y: 3px;
+                                        width: dark-knob.x + dark-knob.width / 2;
+                                        height: 12px;
+                                        border-radius: 6px;
+                                        background: #3daee980;
+                                        border-width: 1px;
+                                        border-color: Theme.highlight;
+                                    }
+
+                                    dark-knob := Rectangle {
+                                        width: 18px;
+                                        height: 18px;
+                                        y: 0px;
+                                        x: root.dark-mode ? parent.width - self.width : 0px;
+                                        border-radius: 9px;
+                                        background: Theme.dark ? #292c30 : #fcfcfc;
+                                        border-width: 1px;
+                                        border-color: (dark-ta.pressed || dark-ta.has-hover)
+                                            ? Theme.highlight
+                                            : (Theme.dark ? #565b61 : #8c949c);
+                                        animate x { duration: Theme.short-duration; easing: ease-out; }
+                                        animate border-color { duration: Theme.short-duration; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.scaling-dialog-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000.transparentize(0.5);
+        z: 10;
+
+        TouchArea {
+            clicked => {
+                root.scaling-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: root.card-width;
+            height: min(dialog-layout.preferred-height, max(0px, parent.height - Theme.grid-unit * 2));
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.text.transparentize(0.85);
+            clip: true;
+
+            TouchArea { }
+
+            dialog-layout := VerticalLayout {
+                padding-top: Theme.large-spacing;
+                padding-bottom: Theme.small-spacing;
+                spacing: Theme.small-spacing;
+
+                HorizontalLayout {
+                    padding-left: Theme.large-spacing;
+                    padding-right: Theme.large-spacing;
+                    padding-bottom: Theme.small-spacing;
+
+                    Text {
+                        text: "Display Scaling";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                    }
+                }
+
+                for option[idx] in root.scaling-options : Rectangle {
+                    height: option-row.preferred-height;
+                    background: option-ta.pressed ? Theme.text.transparentize(0.9)
+                        : option-ta.has-hover ? Theme.text.transparentize(0.95)
+                        : transparent;
+                    animate background { duration: Theme.very-short-duration; }
+
+                    option-ta := TouchArea {
+                        clicked => {
+                            root.current-scaling-index = idx;
+                            root.scaling-activated(idx);
+                            root.scaling-dialog-open = false;
+                        }
+                    }
+
+                    option-row := HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        padding-top: Theme.small-spacing * 2;
+                        padding-bottom: Theme.small-spacing * 2;
+                        spacing: Theme.large-spacing;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 8px;
+                                border-width: 2px;
+                                border-color: idx == root.current-scaling-index ? Theme.highlight : Theme.disabled-text;
+
+                                if idx == root.current-scaling-index : Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    x: 4px;
+                                    y: 4px;
+                                    border-radius: 4px;
+                                    background: Theme.highlight;
+                                }
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: option;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2026 KDE Community
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+/// Compact status bar for the standalone Initial Start window. The real Plasma
+/// Mobile shell paints the status bar as a compositor overlay; this wizard runs
+/// in its own window, so it draws the same information itself.
+export component WizardStatusBar inherits Rectangle {
+    in property <string> clock-text: "";
+    in property <int> battery-level: 100;
+    in property <bool> battery-charging: false;
+    in property <bool> wifi-enabled: true;
+    in property <bool> bluetooth-enabled: false;
+    in property <bool> mobile-data-enabled: false;
+    in property <bool> wifi-present: true;
+    in property <bool> bluetooth-present: true;
+    in property <bool> mobile-present: false;
+    in property <length> bar-height: 28px;
+
+    height: root.bar-height;
+    background: transparent;
+
+    Text {
+        x: Theme.small-spacing * 3;
+        y: 0px;
+        height: parent.height;
+        text: root.clock-text;
+        color: #ffffffee;
+        font-size: 12px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    HorizontalLayout {
+        x: Theme.small-spacing * 3;
+        y: 0px;
+        width: parent.width - Theme.small-spacing * 6;
+        height: parent.height;
+        spacing: Theme.medium-spacing;
+        alignment: end;
+
+        if root.wifi-present : VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: @image-url("../../quicksettings/wifi/contents/ui/icons/network-wireless.svg");
+                width: 15px;
+                height: 15px;
+                colorize: #ffffffee;
+                opacity: root.wifi-enabled ? 1.0 : 0.35;
+            }
+        }
+
+        if root.bluetooth-present : VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: @image-url("../../quicksettings/bluetooth/contents/ui/icons/network-bluetooth.svg");
+                width: 13px;
+                height: 15px;
+                colorize: #ffffffee;
+                opacity: root.bluetooth-enabled ? 1.0 : 0.35;
+            }
+        }
+
+        if root.mobile-present : VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: @image-url("../../quicksettings/mobiledata/contents/ui/icons/network-modem.svg");
+                width: 14px;
+                height: 15px;
+                colorize: #ffffffee;
+                opacity: root.mobile-data-enabled ? 1.0 : 0.35;
+            }
+        }
+
+        // Battery: a compact vertical cell, vertically centered in the bar.
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 14px;
+                height: 16px;
+                background: transparent;
+
+                Rectangle {
+                    x: 2px;
+                    y: 3px;
+                    width: 10px;
+                    height: 11px;
+                    border-width: 1.3px;
+                    border-color: #ffffffee;
+                    border-radius: 2px;
+                    background: transparent;
+
+                    Rectangle {
+                        x: 2px;
+                        y: parent.height - 2px - self.height;
+                        width: max(0px, parent.width - 4px);
+                        height: max(0px, (parent.height - 4px) * root.battery-level / 100.0);
+                        background: #ffffffee;
+                        border-radius: 1px;
+                        visible: !root.battery-charging;
+                    }
+
+                    Rectangle {
+                        x: (parent.width - 3px) / 2;
+                        y: parent.height * 0.28;
+                        width: 3px;
+                        height: parent.height * 0.44;
+                        background: #ffffffee;
+                        border-radius: 1.5px;
+                        visible: root.battery-charging;
+                    }
+                }
+
+                Rectangle {
+                    x: (parent.width - 5px) / 2;
+                    y: 1px;
+                    width: 5px;
+                    height: 2px;
+                    background: #ffffffee;
+                    border-radius: 1px;
+                }
+            }
+        }
+    }
+}

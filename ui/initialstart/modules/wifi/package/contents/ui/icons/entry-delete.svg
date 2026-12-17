@@ -1,0 +1,5 @@
+<!-- file: icons/entry-delete.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M9 3h6v1.5H9V3zM5 5.5h14V7H5V5.5z" fill="#000000"/>
+  <path fill-rule="evenodd" d="M6.5 8h11l-1 12.5a1 1 0 0 1-1 .9H8.5a1 1 0 0 1-1-.9L6.5 8zm3 2.5h1.5v8H9.5v-8zm3.5 0h1.5v8H13v-8z" fill="#000000"/>
+</svg>

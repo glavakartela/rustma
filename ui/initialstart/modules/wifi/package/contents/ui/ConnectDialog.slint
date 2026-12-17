@@ -1,0 +1,138 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Button, LineEdit } from "std-widgets.slint";
+
+export component ConnectDialog inherits Rectangle {
+    in property <int> security-type: 0;
+    in property <string> heading-text;
+    in property <string> device-path;
+    in property <string> specific-path;
+    in-out property <bool> is-open: false;
+
+    private property <bool> warning-visible: false;
+
+    callback done-pressed(string);
+    callback add-and-activate-connection(string, string, string);
+    callback check-acceptable-input(string, int) -> bool;
+    callback opened();
+    callback accepted();
+    callback rejected();
+
+    public function open() {
+        root.is-open = true;
+        root.opened();
+        password-field.focus();
+    }
+
+    public function close() {
+        root.is-open = false;
+    }
+
+    public function open-and-clear() {
+        root.warning-visible = false;
+        root.is-open = true;
+        password-field.text = "";
+        root.opened();
+        password-field.focus();
+    }
+
+    public function accept() {
+        if (root.check-acceptable-input(password-field.text, root.security-type)) {
+            root.close();
+            root.accepted();
+            root.add-and-activate-connection(root.device-path, root.specific-path, password-field.text);
+        } else {
+            root.warning-visible = true;
+        }
+    }
+
+    public function reject() {
+        root.close();
+        root.rejected();
+    }
+
+    width: 100%;
+    height: 100%;
+    visible: root.is-open;
+    z: 100;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000080;
+
+        TouchArea {
+            clicked => {
+                root.reject();
+            }
+        }
+    }
+
+    dialog-card := Rectangle {
+        width: max(0px, min(parent.width - Theme.large-spacing * 2, Theme.grid-unit * 24));
+        height: dialog-layout.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.background;
+        border-radius: Theme.corner-radius;
+        border-width: 1px;
+        border-color: Theme.disabled-text;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000040;
+        drop-shadow-offset-y: 4px;
+
+        TouchArea { }
+
+        dialog-layout := VerticalLayout {
+            padding: Theme.large-spacing;
+            spacing: Theme.large-spacing;
+
+            Text {
+                text: root.heading-text;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+
+            column := VerticalLayout {
+                spacing: Theme.large-spacing;
+
+                password-field := LineEdit {
+                    horizontal-stretch: 1;
+                    input-type: InputType.password;
+                    accepted => {
+                        root.accept();
+                    }
+                }
+
+                if root.warning-visible : warning := Text {
+                    text: @tr("Invalid input.");
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.small-spacing;
+
+                Button {
+                    text: @tr("OK");
+                    clicked => {
+                        root.accept();
+                    }
+                }
+
+                Button {
+                    text: @tr("Cancel");
+                    clicked => {
+                        root.reject();
+                    }
+                }
+            }
+        }
+    }
+}

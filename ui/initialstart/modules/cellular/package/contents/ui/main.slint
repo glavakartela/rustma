@@ -1,0 +1,359 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct CellularProfile {
+    connection-name: string,
+    connection-apn: string,
+    connection-uni: string,
+}
+
+component FormToolButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon-source;
+    callback clicked();
+
+    border-radius: Theme.corner-radius;
+    background: transparent;
+
+    bg := Rectangle {
+        border-radius: parent.border-radius;
+        background: Theme.highlight;
+        opacity: 0;
+        animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.small-spacing;
+        padding-right: Theme.small-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: center;
+
+        Image {
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            source: root.icon-source;
+            colorize: Theme.text;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            bg.opacity: 0.2;
+        }
+        hovered when ta.has-hover : {
+            bg.opacity: 0.1;
+        }
+    ]
+}
+
+export component CellularModule inherits Rectangle {
+    in property <bool> modem-available: false;
+    in property <bool> has-modem: false;
+    in property <bool> needs-apn-added: false;
+    in property <bool> mobile-data-supported: false;
+    in-out property <bool> mobile-data-enabled: false;
+    in property <bool> sim-empty: false;
+    in property <string> active-connection-uni: "";
+    in property <[CellularProfile]> profiles: [];
+
+    out property <string> module-name: "Cellular";
+    out property <bool> available: root.modem-available;
+
+    callback toggle-mobile-data();
+    callback activate-profile(string);
+    callback remove-profile(string);
+    callback open-edit-profile-dialog(string);
+
+    private property <length> card-width: min(Theme.grid-unit * 30, max(0px, root.width - Theme.grid-unit * 2));
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.large-spacing;
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+            vertical-stretch: 0;
+
+            Text {
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                color: Theme.text;
+                text: !root.has-modem ? "Your device does not have a modem available."
+                    : root.needs-apn-added ? "Please configure your APN below for mobile data, further information will be available with your carrier."
+                    : root.mobile-data-supported ? "You are connected to the mobile network."
+                    : root.sim-empty ? "Please insert a SIM card into your device."
+                    : "Your device does not have a modem available.";
+            }
+        }
+
+        if root.has-modem && root.mobile-data-supported : HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 0;
+
+            Rectangle {
+                width: root.card-width;
+                background: Theme.view-background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.disabled-text;
+                clip: true;
+
+                switch-bg := Rectangle {
+                    background: Theme.highlight;
+                    opacity: 0;
+                    animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                }
+
+                switch-ta := TouchArea {
+                    clicked => { root.toggle-mobile-data(); }
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.large-spacing;
+                    padding-right: Theme.large-spacing;
+                    padding-top: Theme.small-spacing * 2;
+                    padding-bottom: Theme.small-spacing * 2;
+                    spacing: Theme.large-spacing;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Mobile Data";
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        width: Theme.grid-unit * 2.2;
+                        height: Theme.grid-unit * 1.1;
+                        border-radius: self.height / 2;
+                        background: root.mobile-data-enabled ? Theme.highlight : Theme.background-alt;
+                        border-width: 1px;
+                        border-color: root.mobile-data-enabled ? Theme.highlight : Theme.disabled-text;
+                        animate background { duration: Theme.short-duration; easing: ease-in-out; }
+                        animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+                        Rectangle {
+                            width: parent.height - 4px;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            y: 2px;
+                            x: root.mobile-data-enabled ? parent.width - self.width - 2px : 2px;
+                            background: Theme.view-background;
+                            border-width: 1px;
+                            border-color: root.mobile-data-enabled ? Theme.highlight : Theme.disabled-text;
+                            animate x { duration: Theme.short-duration; easing: ease-in-out; }
+                        }
+                    }
+                }
+
+                states [
+                    pressed when switch-ta.pressed : {
+                        switch-bg.opacity: 0.15;
+                    }
+                    hovered when switch-ta.has-hover : {
+                        switch-bg.opacity: 0.08;
+                    }
+                ]
+            }
+        }
+
+        if root.has-modem && !root.sim-empty : HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+
+            Rectangle {
+                width: root.card-width;
+                background: Theme.view-background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.disabled-text;
+                clip: true;
+
+                VerticalLayout {
+                    ListView {
+                        vertical-stretch: 1;
+                        horizontal-stretch: 1;
+
+                        for profile[idx] in root.profiles : Rectangle {
+                            VerticalLayout {
+                                if idx > 0 : Rectangle {
+                                    height: 1px;
+                                    background: Theme.text;
+                                    opacity: 0.12;
+                                }
+
+                                HorizontalLayout {
+                                    padding-right: Theme.large-spacing;
+                                    spacing: Theme.small-spacing;
+
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+
+                                        radio-bg := Rectangle {
+                                            background: Theme.highlight;
+                                            opacity: 0;
+                                            animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                                        }
+
+                                        radio-ta := TouchArea {
+                                            clicked => { root.activate-profile(profile.connection-uni); }
+                                        }
+
+                                        HorizontalLayout {
+                                            padding-left: Theme.large-spacing;
+                                            padding-right: Theme.small-spacing;
+                                            padding-top: Theme.small-spacing * 2;
+                                            padding-bottom: Theme.small-spacing * 2;
+                                            spacing: Theme.large-spacing;
+
+                                            VerticalLayout {
+                                                alignment: center;
+
+                                                Rectangle {
+                                                    width: Theme.icon-small;
+                                                    height: Theme.icon-small;
+                                                    border-radius: self.width / 2;
+                                                    border-width: 2px;
+                                                    border-color: (root.active-connection-uni == profile.connection-uni) ? Theme.highlight : Theme.disabled-text;
+
+                                                    if root.active-connection-uni == profile.connection-uni : Rectangle {
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        width: parent.width * 0.5;
+                                                        height: self.width;
+                                                        border-radius: self.width / 2;
+                                                        background: Theme.highlight;
+                                                    }
+                                                }
+                                            }
+
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+
+                                                Text {
+                                                    text: profile.connection-name;
+                                                    color: Theme.text;
+                                                    wrap: word-wrap;
+                                                }
+
+                                                if profile.connection-apn != "" : Text {
+                                                    text: profile.connection-apn;
+                                                    color: Theme.disabled-text;
+                                                    font-size: Theme.grid-unit * 0.65;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
+                                        }
+
+                                        states [
+                                            pressed when radio-ta.pressed : {
+                                                radio-bg.opacity: 0.15;
+                                            }
+                                            hovered when radio-ta.has-hover : {
+                                                radio-bg.opacity: 0.08;
+                                            }
+                                        ]
+                                    }
+
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: Theme.small-spacing;
+                                        padding-top: Theme.small-spacing;
+                                        padding-bottom: Theme.small-spacing;
+
+                                        FormToolButton {
+                                            icon-source: @image-url("icons/entry-edit.svg");
+                                            text: "Edit";
+                                            clicked => { root.open-edit-profile-dialog(profile.connection-uni); }
+                                        }
+
+                                        FormToolButton {
+                                            icon-source: @image-url("icons/delete.svg");
+                                            text: "Delete";
+                                            clicked => { root.remove-profile(profile.connection-uni); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.profiles.length > 0 : Rectangle {
+                        height: 1px;
+                        background: Theme.text;
+                        opacity: 0.12;
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 0;
+
+                        add-bg := Rectangle {
+                            background: Theme.highlight;
+                            opacity: 0;
+                            animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                        }
+
+                        add-ta := TouchArea {
+                            clicked => { root.open-edit-profile-dialog(""); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            padding-top: Theme.small-spacing * 2;
+                            padding-bottom: Theme.small-spacing * 2;
+                            spacing: Theme.large-spacing;
+
+                            Image {
+                                width: Theme.icon-small;
+                                height: Theme.icon-small;
+                                source: @image-url("icons/list-add.svg");
+                                colorize: Theme.text;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Add APN";
+                                color: Theme.text;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        states [
+                            pressed when add-ta.pressed : {
+                                add-bg.opacity: 0.15;
+                            }
+                            hovered when add-ta.has-hover : {
+                                add-bg.opacity: 0.08;
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    }
+}

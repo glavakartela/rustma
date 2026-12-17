@@ -1,0 +1,270 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Wizard, WizardStep, WifiNetwork, CellularProfile } from "Wizard.slint";
+import { WizardStatusBar } from "StatusBar.slint";
+import { Theme } from "theme.slint";
+import { VirtualKeyboard } from "../../keyboard/VirtualKeyboard.slint";
+
+export component Main inherits Window {
+    preferred-width: 360px;
+    preferred-height: 720px;
+    title: "Initial Start";
+    default-font-family: "Noto Sans";
+    background: Theme.dark ? #141618 : #eff0f1;
+
+    in property <[WizardStep]> steps: [];
+    in-out property <int> current-index: 0;
+    in-out property <bool> showing-landing: true;
+    in property <image> wallpaper;
+    in property <string> distro-name: "";
+    in property <color> distro-color: #ffffff;
+
+    // Prepare
+    in-out property <bool> dark-mode: true;
+    in property <bool> brightness-available: true;
+    in-out property <float> brightness: 50;
+    in property <[string]> scaling-options: [
+        "50%", "75%", "100%", "125%", "150%", "175%", "200%", "225%", "250%", "275%", "300%"
+    ];
+    in-out property <int> current-scaling-index: 2;
+    in-out property <bool> scaling-dialog-open: false;
+
+    // Time
+    in-out property <bool> is-24-hour-time: true;
+    in property <[string]> time-zones: [];
+    in-out property <string> time-zone-filter: "";
+    in property <string> current-time-zone: "";
+    in property <string> time-zone-status: "";
+    in property <bool> time-zone-status-error: false;
+
+    // Network (Wi-Fi)
+    in property <bool> wifi-available: true;
+    in property <bool> wireless-enabled: true;
+    in property <[WifiNetwork]> wifi-saved-networks: [];
+    in property <[WifiNetwork]> wifi-networks: [];
+    in-out property <bool> wifi-connecting: false;
+    in property <string> wifi-status: "";
+    in property <bool> wifi-status-error: false;
+    in-out property <bool> wifi-dialog-open: false;
+    in-out property <string> wifi-dialog-ssid: "";
+    in-out property <string> wifi-dialog-password: "";
+
+    // Cellular
+    in property <bool> cellular-available: false;
+    in property <bool> cellular-sim-empty: false;
+    in property <bool> cellular-needs-apn: false;
+    in property <bool> cellular-data-supported: false;
+    in property <string> cellular-carrier: "";
+    in-out property <bool> cellular-enabled: false;
+    in property <[CellularProfile]> cellular-profiles: [];
+
+    // System navigation
+    in-out property <bool> navigation-panel-enabled: true;
+
+    // Embedded virtual keyboard state (1=tz search, 2=wifi password, 3..6=APN fields)
+    in-out property <bool> kb-visible: false;
+    in-out property <int> kb-target: 0;
+    in-out property <string> apn-edit-name: "";
+    in-out property <string> apn-edit-apn: "";
+    in-out property <string> apn-edit-username: "";
+    in-out property <string> apn-edit-password: "";
+
+    // Status bar data, refreshed by the host process.
+    in property <string> clock-text: "";
+    in property <int> battery-level: 100;
+    in property <bool> battery-charging: false;
+    in property <bool> wifi-enabled: true;
+    in property <bool> bluetooth-enabled: false;
+    in property <bool> mobile-data-enabled: false;
+    in property <bool> wifi-present: true;
+    in property <bool> bluetooth-present: true;
+    in property <bool> mobile-present: false;
+
+    callback wizard-finished();
+    callback step-changed(int);
+
+    callback toggle-24-hour-time(bool);
+    callback time-zone-filter-changed(string);
+    callback time-zone-selected(string);
+
+    callback wifi-scan();
+    callback wifi-connect(string, string);
+
+    callback cellular-toggled(bool);
+    callback cellular-profile-activated(string);
+    callback cellular-profile-saved(string, string, string, string, string, string);
+    callback cellular-profile-removed(string);
+
+    callback navigation-panel-changed(bool);
+    callback dark-mode-changed(bool);
+    callback brightness-changed(float);
+    callback scaling-changed(int);
+    callback kb-key-pressed(target: int, key: string);
+
+    Wizard {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        steps: root.steps;
+        current-index <=> root.current-index;
+        showing-landing <=> root.showing-landing;
+        background-source: root.wallpaper;
+        distro-name: root.distro-name;
+        distro-color: root.distro-color;
+
+        dark-mode <=> root.dark-mode;
+        brightness-available: root.brightness-available;
+        brightness <=> root.brightness;
+        scaling-options: root.scaling-options;
+        current-scaling-index <=> root.current-scaling-index;
+        scaling-dialog-open <=> root.scaling-dialog-open;
+
+        is-24-hour-time <=> root.is-24-hour-time;
+        time-zones: root.time-zones;
+        time-zone-filter <=> root.time-zone-filter;
+        current-time-zone: root.current-time-zone;
+        time-zone-status: root.time-zone-status;
+        time-zone-status-error: root.time-zone-status-error;
+
+        wifi-available: root.wifi-available;
+        wireless-enabled: root.wireless-enabled;
+        wifi-saved-networks: root.wifi-saved-networks;
+        wifi-networks: root.wifi-networks;
+        wifi-connecting <=> root.wifi-connecting;
+        wifi-status: root.wifi-status;
+        wifi-status-error: root.wifi-status-error;
+        wifi-dialog-open <=> root.wifi-dialog-open;
+        wifi-dialog-ssid <=> root.wifi-dialog-ssid;
+        wifi-dialog-password <=> root.wifi-dialog-password;
+
+        cellular-available: root.cellular-available;
+        cellular-sim-empty: root.cellular-sim-empty;
+        cellular-needs-apn: root.cellular-needs-apn;
+        cellular-data-supported: root.cellular-data-supported;
+        cellular-carrier: root.cellular-carrier;
+        cellular-enabled <=> root.cellular-enabled;
+        cellular-profiles: root.cellular-profiles;
+
+        navigation-panel-enabled <=> root.navigation-panel-enabled;
+        kb-visible: root.kb-visible;
+        apn-edit-name <=> root.apn-edit-name;
+        apn-edit-apn <=> root.apn-edit-apn;
+        apn-edit-username <=> root.apn-edit-username;
+        apn-edit-password <=> root.apn-edit-password;
+
+        wizard-finished => {
+            root.wizard-finished();
+        }
+
+        step-changed(idx) => {
+            root.step-changed(idx);
+        }
+
+        toggle-24-hour-time(value) => {
+            root.toggle-24-hour-time(value);
+        }
+
+        time-zone-filter-changed(value) => {
+            root.time-zone-filter-changed(value);
+        }
+
+        time-zone-selected(value) => {
+            root.time-zone-selected(value);
+        }
+
+        wifi-scan => {
+            root.wifi-scan();
+        }
+
+        wifi-connect(ssid, password) => {
+            root.wifi-connect(ssid, password);
+        }
+
+        cellular-toggled(value) => {
+            root.cellular-toggled(value);
+        }
+
+        cellular-profile-activated(uni) => {
+            root.cellular-profile-activated(uni);
+        }
+
+        cellular-profile-saved(edit-uni, name, apn, user, password, net-type) => {
+            root.cellular-profile-saved(edit-uni, name, apn, user, password, net-type);
+        }
+
+        cellular-profile-removed(uni) => {
+            root.cellular-profile-removed(uni);
+        }
+
+        navigation-panel-changed(value) => {
+            root.navigation-panel-changed(value);
+        }
+
+        dark-mode-changed(value) => {
+            root.dark-mode-changed(value);
+        }
+
+        brightness-changed(value) => {
+            root.brightness-changed(value);
+        }
+
+        scaling-changed(idx) => {
+            root.scaling-changed(idx);
+        }
+
+        request-keyboard(target) => {
+            if (target == 0) {
+                root.kb-visible = false;
+                root.kb-target = 0;
+                kb-focus-sink.focus();
+            } else {
+                root.kb-target = target;
+                root.kb-visible = true;
+            }
+        }
+    }
+
+    WizardStatusBar {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        z: 10;
+        clock-text: root.clock-text;
+        battery-level: root.battery-level;
+        battery-charging: root.battery-charging;
+        wifi-enabled: root.wifi-enabled;
+        bluetooth-enabled: root.bluetooth-enabled;
+        mobile-data-enabled: root.mobile-data-enabled;
+        wifi-present: root.wifi-present;
+        bluetooth-present: root.bluetooth-present;
+        mobile-present: root.mobile-present;
+    }
+
+    kb-focus-sink := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
+
+    VirtualKeyboard {
+        z: 50;
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.kb-visible ? parent.height - self.height : parent.height;
+        visible: root.kb-visible || self.y < parent.height - 1px;
+        show-gesture-pill: true;
+        animate y { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => {
+            root.kb-key-pressed(root.kb-target, k);
+        }
+        hide-requested => {
+            root.kb-visible = false;
+            root.kb-target = 0;
+            kb-focus-sink.focus();
+        }
+    }
+}

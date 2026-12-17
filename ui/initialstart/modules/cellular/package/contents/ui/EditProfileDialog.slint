@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2020-2023 Devin Lin <espidev@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Slint port of EditProfileDialog.qml
+
+import { Theme } from "theme.slint";
+
+// Kirigami-styled single line text field
+component FormTextField inherits Rectangle {
+    in-out property <string> text: "";
+
+    min-height: Theme.grid-unit * 1.8;
+    max-height: Theme.grid-unit * 1.8;
+    border-radius: Theme.corner-radius;
+    background: Theme.view-background;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.highlight : transparent;
+    clip: true;
+
+    input := TextInput {
+        x: Theme.small-spacing * 2;
+        width: parent.width - Theme.small-spacing * 4;
+        height: parent.height;
+        vertical-alignment: center;
+        font-size: Theme.grid-unit * 0.8;
+        color: Theme.text;
+        single-line: true;
+        text <=> root.text;
+    }
+}
+
+// Kirigami-styled combo box (closed state only; the popup is drawn by the dialog)
+component FormComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index: 0;
+    in-out property <bool> open: false;
+
+    out property <string> current-value: root.model.length > 0 ? root.model[root.current-index < 0 ? 0 : (root.current-index >= root.model.length ? root.model.length - 1 : root.current-index)] : "";
+
+    min-height: Theme.grid-unit * 1.8;
+    max-height: Theme.grid-unit * 1.8;
+    border-radius: Theme.corner-radius;
+    background: Theme.view-background;
+    border-width: 1px;
+    border-color: root.open ? Theme.highlight : transparent;
+    clip: true;
+
+    Text {
+        x: Theme.small-spacing * 2;
+        width: parent.width - Theme.small-spacing * 4 - 20px;
+        height: parent.height;
+        vertical-alignment: center;
+        overflow: elide;
+        font-size: Theme.grid-unit * 0.8;
+        color: Theme.text;
+        text: root.current-value;
+    }
+
+    // drop-down chevron
+    Path {
+        x: parent.width - Theme.small-spacing * 2 - 10px;
+        y: (parent.height - 6px) / 2;
+        width: 10px;
+        height: 6px;
+        commands: "M 0 0 L 5 5 L 10 0";
+        stroke: Theme.text;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.open = !root.open;
+        }
+    }
+}
+
+// Kirigami-styled footer button
+component DialogButton inherits Rectangle {
+    in property <string> text: "";
+    in property <bool> highlighted: false;
+
+    callback clicked();
+
+    min-width: label.preferred-width + Theme.grid-unit * 2;
+    max-width: label.preferred-width + Theme.grid-unit * 2;
+    min-height: Theme.grid-unit * 2;
+    max-height: Theme.grid-unit * 2;
+    border-radius: Theme.corner-radius;
+    background: root.highlighted ? Theme.highlight : Theme.background-alt;
+    clip: true;
+
+    tint := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000;
+        opacity: ta.pressed ? 0.15 : ta.has-hover ? 0.06 : 0;
+        animate opacity {
+            duration: Theme.very-short-duration;
+        }
+    }
+
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: Theme.grid-unit * 0.8;
+        font-weight: 600;
+        color: root.highlighted ? Theme.highlighted-text : Theme.text;
+        text: root.text;
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component EditProfileDialog inherits Rectangle {
+    // Backend wiring (Cellular modem / connection profile)
+    in-out property <string> edit-connection-uni: "";
+    in-out property <string> profile-name: "";
+    in-out property <string> profile-apn: "";
+    in-out property <string> profile-username: "";
+    in-out property <string> profile-password: "";
+    in-out property <int> network-type-index: 0;
+    in property <[string]> network-types: [
+        "4G/3G/2G",
+        "3G/2G",
+        "2G",
+        "Only 4G",
+        "Only 3G",
+        "Only 2G",
+        "Any"
+    ];
+
+    callback accepted(name: string, apn: string, username: string, password: string, network-type: string);
+    callback rejected();
+    callback opened();
+
+    private property <bool> combo-open: false;
+    private property <length> label-width: Theme.grid-unit * 5.2;
+    private property <length> panel-padding: Theme.grid-unit;
+
+    width: Theme.grid-unit * 20;
+    height: content.preferred-height + 2 * root.panel-padding;
+    background: Theme.background;
+    border-radius: Theme.corner-radius;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #40000000;
+    drop-shadow-offset-y: 6px;
+
+    init => {
+        root.opened();
+    }
+
+    function currentNetworkType() -> string {
+        if (root.network-type-index < 0 || root.network-type-index >= root.network-types.length) {
+            return "";
+        }
+        return root.network-types[root.network-type-index];
+    }
+
+    content := VerticalLayout {
+        x: root.panel-padding;
+        y: root.panel-padding;
+        width: parent.width - 2 * root.panel-padding;
+        spacing: Theme.grid-unit;
+
+        Text {
+            text: root.edit-connection-uni != "" ? "Edit APN" : "Add APN";
+            font-size: Theme.grid-unit * 1.1;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            spacing: Theme.small-spacing;
+
+            HorizontalLayout {
+                spacing: Theme.grid-unit;
+
+                Text {
+                    text: "Name";
+                    min-width: root.label-width;
+                    max-width: root.label-width;
+                    min-height: Theme.grid-unit * 1.8;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: Theme.grid-unit * 0.8;
+                    color: Theme.text;
+                }
+                FormTextField {
+                    text <=> root.profile-name;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.grid-unit;
+
+                Text {
+                    text: "APN";
+                    min-width: root.label-width;
+                    max-width: root.label-width;
+                    min-height: Theme.grid-unit * 1.8;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: Theme.grid-unit * 0.8;
+                    color: Theme.text;
+                }
+                FormTextField {
+                    text <=> root.profile-apn;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.grid-unit;
+
+                Text {
+                    text: "Username";
+                    min-width: root.label-width;
+                    max-width: root.label-width;
+                    min-height: Theme.grid-unit * 1.8;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: Theme.grid-unit * 0.8;
+                    color: Theme.text;
+                }
+                FormTextField {
+                    text <=> root.profile-username;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.grid-unit;
+
+                Text {
+                    text: "Password";
+                    min-width: root.label-width;
+                    max-width: root.label-width;
+                    min-height: Theme.grid-unit * 1.8;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: Theme.grid-unit * 0.8;
+                    color: Theme.text;
+                }
+                // The original does not set echoMode: Password, so the text stays visible
+                FormTextField {
+                    text <=> root.profile-password;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: Theme.grid-unit;
+
+                Text {
+                    text: "Network type";
+                    min-width: root.label-width;
+                    max-width: root.label-width;
+                    min-height: Theme.grid-unit * 1.8;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    font-size: Theme.grid-unit * 0.8;
+                    color: Theme.text;
+                }
+                network-type := FormComboBox {
+                    model: root.network-types;
+                    current-index <=> root.network-type-index;
+                    open <=> root.combo-open;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.small-spacing * 2;
+
+            DialogButton {
+                text: "Cancel";
+                clicked => {
+                    root.rejected();
+                }
+            }
+            DialogButton {
+                text: "Ok";
+                highlighted: true;
+                clicked => {
+                    root.accepted(root.profile-name, root.profile-apn, root.profile-username, root.profile-password, root.currentNetworkType());
+                }
+            }
+        }
+    }
+
+    // Click outside the popup closes it (consumes the click, like a Qt popup)
+    if root.combo-open : TouchArea {
+        width: root.width;
+        height: root.height;
+        clicked => {
+            root.combo-open = false;
+        }
+    }
+
+    // ComboBox popup, drawn above the whole dialog
+    if root.combo-open : Rectangle {
+        x: network-type.absolute-position.x - root.absolute-position.x;
+        y: network-type.absolute-position.y - root.absolute-position.y + network-type.height + 2px;
+        width: network-type.width;
+        height: options-layout.preferred-height + 2 * Theme.small-spacing;
+        z: 10;
+        background: Theme.background;
+        border-radius: Theme.corner-radius;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #40000000;
+        drop-shadow-offset-y: 4px;
+
+        options-layout := VerticalLayout {
+            x: Theme.small-spacing;
+            y: Theme.small-spacing;
+            width: parent.width - 2 * Theme.small-spacing;
+            spacing: 0px;
+
+            for option[i] in root.network-types : Rectangle {
+                width: options-layout.width;
+                min-height: Theme.grid-unit * 1.7;
+                max-height: Theme.grid-unit * 1.7;
+                border-radius: Theme.corner-radius * 0.5;
+                background: i == root.network-type-index ? Theme.highlight : option-ta.has-hover ? Theme.background-alt : transparent;
+
+                Text {
+                    x: Theme.small-spacing * 2;
+                    width: parent.width - Theme.small-spacing * 4;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    font-size: Theme.grid-unit * 0.8;
+                    color: i == root.network-type-index ? Theme.highlighted-text : Theme.text;
+                    text: option;
+                }
+
+                option-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.network-type-index = i;
+                        root.combo-open = false;
+                    }
+                }
+            }
+        }
+    }
+}

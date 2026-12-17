@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2017 Martin Kacej <m.kacej@atlas.sk>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct NetworkItem {
+    uuid: string,
+    name: string,
+    connection-state: int,
+}
+
+component ConnectionItemDelegate inherits Rectangle {
+    in property <string> uuid;
+    in property <string> display-name;
+    in property <int> connection-state;
+    in property <bool> edit-mode: false;
+    in property <bool> should-display: true;
+
+    callback clicked();
+
+    visible: root.should-display;
+    height: root.should-display ? max(Theme.grid-unit * 2.5, content.preferred-height) : 0px;
+    clip: true;
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    content := HorizontalLayout {
+        padding-left: Theme.grid-unit;
+        padding-right: Theme.grid-unit;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+
+        Text {
+            text: root.display-name;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component ConnectDialog inherits Rectangle {
+    in-out property <bool> open: false;
+    in property <string> ssid;
+    callback connect-requested(password: string);
+    callback cancelled();
+
+    visible: root.open;
+}
+
+export component WifiModule inherits Rectangle {
+    out property <string> module-name: "Network";
+
+    // PlasmaNM.EnabledConnections.wirelessEnabled
+    in property <bool> wireless-enabled: true;
+    // PlasmaNM.Enums.Activated
+    in property <int> activated-state: 2;
+    // Number of items matching (uuid != "" || connection-state == activated-state)
+    in property <int> saved-count: 0;
+    // PlasmaNM.MobileProxyModel (showSavedMode: false)
+    in property <[NetworkItem]> connections: [];
+
+    in-out property <bool> connect-dialog-open: false;
+    in-out property <string> connect-dialog-ssid;
+
+    // PlasmaNM.Handler.requestScan()
+    callback request-scan();
+    callback item-clicked(index: int, item: NetworkItem);
+    callback connect-dialog-submitted(password: string);
+    callback connect-dialog-cancelled();
+
+    private property <length> card-width: min(Theme.grid-unit * 30, max(0px, root.width - Theme.grid-unit * 2));
+
+    init => {
+        root.request-scan();
+    }
+
+    scan-timer := Timer {
+        interval: 10200ms;
+        running: root.visible;
+        triggered => {
+            root.request-scan();
+        }
+    }
+
+    VerticalLayout {
+        width: root.width;
+        height: root.height;
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.large-spacing;
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+            vertical-stretch: 0;
+
+            Text {
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                color: Theme.text;
+                text: "Connect to a Wi-Fi network for network access.";
+            }
+        }
+
+        if root.wireless-enabled && root.saved-count > 0 : HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 0;
+
+            saved-card := Rectangle {
+                width: root.card-width;
+                background: Theme.view-background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.background-alt;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    for item[i] in root.connections : ConnectionItemDelegate {
+                        uuid: item.uuid;
+                        display-name: item.name;
+                        connection-state: item.connection-state;
+                        edit-mode: false;
+                        should-display: (item.uuid != "") || (item.connection-state == root.activated-state);
+
+                        clicked => {
+                            root.item-clicked(i, item);
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.wireless-enabled : HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+
+            available-card := Rectangle {
+                width: root.card-width;
+                height: parent.height;
+                background: Theme.view-background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.background-alt;
+                clip: true;
+
+                list-view := ListView {
+                    width: parent.width;
+                    height: parent.height;
+
+                    for item[i] in root.connections : ConnectionItemDelegate {
+                        uuid: item.uuid;
+                        display-name: item.name;
+                        connection-state: item.connection-state;
+                        edit-mode: false;
+                        should-display: !((item.uuid != "") || (item.connection-state == root.activated-state));
+
+                        clicked => {
+                            root.item-clicked(i, item);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    connection-dialog := ConnectDialog {
+        width: root.width;
+        height: root.height;
+        open <=> root.connect-dialog-open;
+        ssid: root.connect-dialog-ssid;
+        connect-requested(password) => {
+            root.connect-dialog-submitted(password);
+        }
+        cancelled => {
+            root.connect-dialog-cancelled();
+        }
+    }
+}

@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Spinner } from "std-widgets.slint";
+
+export enum ConnectionState {
+    deactivated,
+    activating,
+    activated,
+}
+
+export enum ConnectionType {
+    other,
+    wireless,
+}
+
+export enum SecurityType {
+    other,
+    static-wep,
+    wpa-psk,
+    wpa2-psk,
+    sae,
+}
+
+component IconToolButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+
+    width: Theme.icon-small-medium + Theme.small-spacing * 2;
+    min-height: Theme.icon-small-medium + Theme.small-spacing * 2;
+
+    button-frame := Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: Theme.icon-small-medium + Theme.small-spacing * 2;
+        border-radius: Theme.corner-radius;
+
+        highlight-bg := Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: parent.border-radius;
+            background: Theme.highlight;
+            opacity: ta.pressed ? 0.25 : (ta.has-hover ? 0.12 : 0.0);
+
+            animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+        }
+
+        Image {
+            width: Theme.icon-small-medium;
+            height: Theme.icon-small-medium;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            colorize: Theme.text;
+        }
+
+        ta := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+export component ConnectionItemDelegate inherits Rectangle {
+    in property <bool> edit-mode: false;
+    in property <[string]> map: [];
+    in property <string> uuid: "";
+    in property <ConnectionType> connection-type: ConnectionType.other;
+    in property <SecurityType> security-type: SecurityType.other;
+    in property <ConnectionState> connection-state: ConnectionState.deactivated;
+    in property <image> connection-icon;
+    in property <bool> show-saved-mode: false;
+    in property <string> item-unique-name: "";
+    in property <string> connection-path: "";
+    in property <string> device-path: "";
+    in property <string> specific-path: "";
+
+    out property <bool> predictable-wireless-password: root.uuid == ""
+        && root.connection-type == ConnectionType.wireless
+        && (root.security-type == SecurityType.static-wep
+            || root.security-type == SecurityType.wpa-psk
+            || root.security-type == SecurityType.wpa2-psk
+            || root.security-type == SecurityType.sae);
+
+    callback deactivate-connection(connection-path: string, device-path: string);
+    callback open-network-settings(connection-path: string);
+    callback remove-connection(connection-path: string);
+    callback add-and-activate-connection(device-path: string, specific-path: string);
+    callback activate-connection(connection-path: string, device-path: string, specific-path: string);
+    callback open-connection-dialog(heading-text: string, device-path: string, specific-path: string, security-type: SecurityType);
+    callback change-state();
+
+    change-state => {
+        if (root.uuid != "" || !root.predictable-wireless-password) {
+            if (root.connection-state == ConnectionState.deactivated) {
+                if (!root.predictable-wireless-password && root.uuid == "") {
+                    root.add-and-activate-connection(root.device-path, root.specific-path);
+                } else {
+                    root.activate-connection(root.connection-path, root.device-path, root.specific-path);
+                }
+            }
+        } else if (root.predictable-wireless-password) {
+            root.open-connection-dialog(
+                "Connect to " + root.item-unique-name,
+                root.device-path,
+                root.specific-path,
+                root.security-type
+            );
+        }
+    }
+
+    delegate-hover-overlay := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.highlight;
+        opacity: root-ta.pressed ? 0.20 : (root-ta.has-hover ? 0.08 : 0.0);
+
+        animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+    }
+
+    root-ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.change-state();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.large-spacing;
+        spacing: 0px;
+
+        Rectangle {
+            horizontal-stretch: 0;
+            width: Theme.icon-small-medium;
+            min-height: Theme.icon-small-medium;
+
+            icon-slot := Rectangle {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                x: 0;
+                y: (parent.height - self.height) / 2;
+
+                Image {
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    visible: root.connection-state != ConnectionState.activating;
+                    source: root.show-saved-mode
+                        ? @image-url("icons/network-wireless-connected-100.svg")
+                        : root.connection-icon;
+                    colorize: Theme.text;
+                }
+
+                Spinner {
+                    width: parent.width;
+                    height: parent.height;
+                    visible: root.connection-state == ConnectionState.activating;
+                    indeterminate: root.connection-state == ConnectionState.activating;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 0;
+            width: Theme.grid-unit;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.item-unique-name;
+            overflow: elide;
+            font-weight: root.connection-state == ConnectionState.activated ? 700 : 400;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: Theme.small-spacing;
+
+            if root.connection-state == ConnectionState.activated : Rectangle {
+                width: Theme.icon-small-medium;
+                min-height: Theme.icon-small-medium;
+
+                Image {
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/checkmark.svg");
+                    colorize: Theme.text;
+                }
+            }
+
+            // ensure that the row is always of same height
+            Rectangle {
+                width: 0px;
+                height: Theme.icon-small-medium + Theme.small-spacing * 2;
+                opacity: 0;
+            }
+
+            if root.connection-state != ConnectionState.activated && root.edit-mode : IconToolButton {
+                icon: @image-url("icons/network-connect.svg");
+                clicked => {
+                    root.change-state();
+                }
+            }
+
+            if root.connection-state == ConnectionState.activated && root.edit-mode : IconToolButton {
+                icon: @image-url("icons/network-disconnect.svg");
+                clicked => {
+                    root.deactivate-connection(root.connection-path, root.device-path);
+                }
+            }
+
+            if root.uuid != "" && root.edit-mode : IconToolButton {
+                icon: @image-url("icons/configure.svg");
+                clicked => {
+                    root.open-network-settings(root.connection-path);
+                }
+            }
+
+            if root.uuid != "" && root.edit-mode : IconToolButton {
+                icon: @image-url("icons/entry-delete.svg");
+                clicked => {
+                    root.remove-connection(root.connection-path);
+                }
+            }
+        }
+    }
+}

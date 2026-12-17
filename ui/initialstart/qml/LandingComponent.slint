@@ -1,0 +1,205 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { InitialStartButton } from "InitialStartButton.slint";
+
+export component LandingComponent inherits Rectangle {
+    in property <image> background-source;
+    in property <string> distro-name: "";
+    in property <color> distro-color: #ffffff;
+    in property <bool> using-dark-theme: true;
+    in property <float> scale-start: 1.4;
+    in property <float> scale-landing: 1.2;
+    in property <float> scale-steps: 1.0;
+
+    out property <bool> is-landscape: root.width >= root.height;
+    in-out property <float> content-opacity: 0.0;
+
+    callback request-next-page();
+
+    public function return-to-landing() {
+        root.at-landing = true;
+    }
+
+    /// Hide the landing content when the wizard switches to the steps sheet
+    /// from the outside (for example through the preview hook).
+    public function enter-steps() {
+        root.initial-fade-done = true;
+        root.at-landing = false;
+    }
+
+    private property <bool> startup-triggered: false;
+    private property <bool> initial-fade-done: false;
+    private property <bool> at-landing: true;
+
+    // Declarative bindings so animations evaluate reliably in both GPU and software renderers.
+    private property <float> bg-opacity: root.startup-triggered ? 1.0 : 0.0;
+    private property <float> bg-scale: !root.startup-triggered
+        ? root.scale-start
+        : (root.at-landing ? root.scale-landing : root.scale-steps);
+
+    clip: true;
+
+    animate bg-opacity {
+        duration: 400ms;
+        easing: ease-in-out;
+    }
+
+    animate bg-scale {
+        duration: 2000ms;
+        easing: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+    }
+
+    states [
+        initial-entering when root.startup-triggered && !root.initial-fade-done && root.at-landing : {
+            content-opacity: 1.0;
+            in {
+                animate content-opacity { duration: 1000ms; }
+            }
+        }
+        landing when root.startup-triggered && root.initial-fade-done && root.at-landing : {
+            content-opacity: 1.0;
+            in {
+                animate content-opacity { duration: 200ms; }
+            }
+        }
+        steps when root.startup-triggered && !root.at-landing : {
+            content-opacity: 0.0;
+            in {
+                animate content-opacity { duration: 200ms; }
+            }
+        }
+    ]
+
+    Timer {
+        interval: 16ms;
+        running: !root.startup-triggered;
+        triggered => {
+            root.startup-triggered = true;
+        }
+    }
+
+    Timer {
+        interval: 1000ms;
+        running: root.startup-triggered && !root.initial-fade-done;
+        triggered => {
+            root.initial-fade-done = true;
+        }
+    }
+
+    // Background wallpaper with center-anchored zoom and darkening scrim.
+    // Scaling width/height directly works identically in GPU and software renderers.
+    background-container := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        opacity: root.bg-opacity;
+        clip: true;
+
+        background-image := Image {
+            width: parent.width * root.bg-scale;
+            height: parent.height * root.bg-scale;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.background-source;
+            image-fit: cover;
+        }
+
+        // Darken image slightly (Qt.rgba(0, 0, 0, 0.3))
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: #0000004d;
+        }
+    }
+
+    // Center welcome heading (matches LandingComponent.qml: "Welcome to<br/><b>Plasma Mobile</b>", 18pt)
+    VerticalLayout {
+        x: Theme.grid-unit * 2;
+        y: 0px;
+        width: parent.width - Theme.grid-unit * 4;
+        height: parent.height;
+        spacing: 4px;
+        alignment: center;
+        opacity: root.content-opacity;
+
+        Image {
+            source: @image-url("icons/plasma-logo.svg");
+            height: 76px;
+            image-fit: contain;
+        }
+
+        Rectangle {
+            height: 8px;
+            background: transparent;
+        }
+
+        Text {
+            text: "Welcome to";
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: 18pt;
+            font-weight: 400;
+            color: #ffffff;
+        }
+
+        Text {
+            text: "Plasma Mobile";
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: 18pt;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+
+    // Bottom "Powered by <distro>" (matches LandingComponent.qml: bottomMargin gridUnit*2, level 5 white)
+    if root.distro-name != "" : VerticalLayout {
+        x: Theme.grid-unit * 4;
+        width: parent.width - Theme.grid-unit * 8;
+        height: self.preferred-height;
+        y: parent.height - self.height - Theme.grid-unit * 2;
+        spacing: 1px;
+        alignment: center;
+        opacity: root.content-opacity;
+
+        Text {
+            text: "Powered by";
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: 10pt;
+            font-weight: 400;
+            color: #ffffff;
+        }
+
+        Text {
+            text: root.distro-name;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: 10pt;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+
+    // Bottom-right Next button (matches LandingComponent.qml: margins gridUnit, padding largeSpacing)
+    InitialStartButton {
+        x: parent.width - self.width - Theme.grid-unit;
+        y: parent.height - self.height - Theme.grid-unit;
+        opacity: root.content-opacity;
+        horizontal-padding: Theme.large-spacing;
+        vertical-padding: Theme.large-spacing;
+        text: @tr("Next");
+        icon: @image-url("icons/go-next-symbolic.svg");
+        clicked => {
+            root.initial-fade-done = true;
+            root.at-landing = false;
+            root.request-next-page();
+        }
+    }
+}

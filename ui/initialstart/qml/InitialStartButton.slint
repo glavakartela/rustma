@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2026 KDE Community
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component InitialStartButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    in property <length> horizontal-padding: Theme.grid-unit;
+    in property <length> vertical-padding: Theme.large-spacing;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: button-layout.preferred-width;
+    height: button-layout.preferred-height;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: !root.enabled
+        ? Theme.button-border.transparentize(0.5)
+        : (button-touch.pressed || button-touch.has-hover ? Theme.highlight : Theme.button-border);
+    background: !root.enabled
+        ? Theme.button-background.transparentize(0.4)
+        : (button-touch.pressed
+            ? Theme.highlight.transparentize(0.7)
+            : (button-touch.has-hover
+                ? Theme.button-background.brighter(Theme.dark ? 0.08 : -0.04)
+                : Theme.button-background));
+
+    animate background, border-color {
+        duration: Theme.short-duration;
+        easing: ease-out;
+    }
+
+    button-touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    button-layout := HorizontalLayout {
+        padding-top: root.vertical-padding;
+        padding-bottom: root.vertical-padding;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
+        spacing: Theme.medium-spacing;
+        alignment: center;
+
+        if root.has-icon : VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                colorize: root.enabled ? Theme.text : Theme.disabled-text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.text : Theme.disabled-text;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+        }
+    }
+}

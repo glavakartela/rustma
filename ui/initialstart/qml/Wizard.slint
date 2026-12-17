@@ -1,0 +1,2440 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { InitialStartButton } from "InitialStartButton.slint";
+import { LandingComponent } from "LandingComponent.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct WizardStep {
+    id: string,
+    name: string,
+    description: string,
+    active-index: int,
+}
+
+export struct WifiNetwork {
+    ssid: string,
+    signal: int,
+    secure: bool,
+    connected: bool,
+    saved: bool,
+}
+
+export struct CellularProfile {
+    uni: string,
+    name: string,
+    apn: string,
+    username: string,
+    password: string,
+    network-type: string,
+    active: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Kirigami / FormCard reusable primitives
+// ---------------------------------------------------------------------------
+
+component FormCardContainer inherits Rectangle {
+    background: Theme.view-background;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    clip: true;
+}
+
+component FormSeparator inherits Rectangle {
+    height: 1px;
+    background: transparent;
+
+    Rectangle {
+        x: Theme.form-horizontal-padding;
+        y: 0px;
+        width: max(0px, parent.width - Theme.form-horizontal-padding * 2);
+        height: 1px;
+        background: Theme.separator;
+    }
+}
+
+component ToggleSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled(bool);
+
+    // Exact Plasma 6 Breeze SwitchIndicator (36x18, 12px groove, 18x18 circular handle)
+    width: 36px;
+    height: 18px;
+    background: transparent;
+
+    groove := Rectangle {
+        x: 0px;
+        y: 3px;
+        width: parent.width;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.switch-track;
+        border-width: 1px;
+        border-color: root.checked ? Theme.highlight : Theme.switch-border;
+
+        animate border-color {
+            duration: Theme.short-duration;
+            easing: ease-in-out;
+        }
+    }
+
+    active-fill := Rectangle {
+        visible: handle.x > 0.5px;
+        x: 0px;
+        y: 3px;
+        width: handle.x + handle.width / 2;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.switch-active;
+        border-width: 1px;
+        border-color: Theme.highlight;
+    }
+
+    handle := Rectangle {
+        width: 18px;
+        height: 18px;
+        x: root.checked ? parent.width - self.width : 0px;
+        y: 0px;
+        border-radius: 9px;
+        background: Theme.switch-handle;
+        border-width: 1px;
+        border-color: switch-ta.pressed || switch-ta.has-hover
+            ? Theme.highlight
+            : Theme.switch-border;
+
+        animate x {
+            duration: Theme.short-duration;
+            easing: ease-out;
+        }
+
+        animate border-color {
+            duration: Theme.short-duration;
+        }
+    }
+
+    switch-ta := TouchArea {
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+}
+
+component RadioIndicator inherits Rectangle {
+    in property <bool> checked: false;
+
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    border-width: 1.5px;
+    border-color: root.checked ? Theme.highlight : Theme.switch-border;
+    background: Theme.dark ? #141618 : #fcfcfc;
+
+    animate border-color {
+        duration: Theme.short-duration;
+    }
+
+    if root.checked : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: Theme.highlight;
+    }
+}
+
+component FormSwitchDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description: "";
+    in property <bool> checked: false;
+    callback toggled(bool);
+
+    height: max(46px, content-row.preferred-height);
+    background: ta.pressed
+        ? Theme.pressed-overlay
+        : (ta.has-hover ? Theme.hover-overlay : transparent);
+
+    ta := TouchArea {
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+
+    content-row := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: Theme.form-horizontal-padding;
+        padding-right: Theme.form-horizontal-padding;
+        padding-top: Theme.form-vertical-padding;
+        padding-bottom: Theme.form-vertical-padding;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: Theme.small-spacing;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: Theme.font-size;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: Theme.small-font-size;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            ToggleSwitch {
+                checked: root.checked;
+                toggled(value) => {
+                    root.toggled(value);
+                }
+            }
+        }
+    }
+}
+
+component FormRadioDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description: "";
+    in property <bool> checked: false;
+    in property <length> right-padding: Theme.form-horizontal-padding;
+    callback clicked();
+
+    height: max(44px, content-row.preferred-height);
+    background: ta.pressed
+        ? Theme.pressed-overlay
+        : (ta.has-hover ? Theme.hover-overlay : transparent);
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    content-row := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: Theme.form-horizontal-padding;
+        padding-right: root.right-padding;
+        padding-top: Theme.large-spacing + 2px;
+        padding-bottom: Theme.large-spacing + 2px;
+        spacing: Theme.large-spacing + 2px;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            RadioIndicator {
+                checked: root.checked;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: Theme.small-spacing;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: Theme.font-size;
+                overflow: elide;
+                wrap: root.description != "" ? word-wrap : no-wrap;
+                vertical-alignment: center;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: Theme.small-font-size;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component FormComboBoxDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> display-text: "";
+    callback clicked();
+
+    height: max(46px, content-row.preferred-height);
+    background: ta.pressed
+        ? Theme.pressed-overlay
+        : (ta.has-hover ? Theme.hover-overlay : transparent);
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    content-row := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: Theme.form-horizontal-padding;
+        padding-right: Theme.form-horizontal-padding;
+        padding-top: Theme.form-vertical-padding;
+        padding-bottom: Theme.form-vertical-padding;
+        spacing: Theme.small-spacing;
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.display-text;
+            color: Theme.disabled-text;
+            font-size: Theme.font-size;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Image {
+                source: @image-url("icons/go-down-symbolic.svg");
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                colorize: Theme.disabled-text;
+            }
+        }
+    }
+}
+
+component BreezeSlider inherits Rectangle {
+    in-out property <float> value: 50;
+    in property <float> minimum: 1;
+    in property <float> maximum: 100;
+    callback changed(float);
+    callback released(float);
+
+    height: 28px;
+    background: transparent;
+
+    private property <float> span: max(root.maximum - root.minimum, 1.0);
+    private property <float> normalized-value: clamp((root.value - root.minimum) / root.span, 0.0, 1.0);
+    private property <length> track-inset: 10px;
+    private property <length> track-width: max(0px, root.width - root.track-inset * 2);
+
+    // Unfilled track
+    Rectangle {
+        x: root.track-inset;
+        y: (parent.height - self.height) / 2;
+        width: root.track-width;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.dark ? #3c4248 : #c7ccd1;
+    }
+
+    // Active highlight groove
+    Rectangle {
+        x: root.track-inset;
+        y: (parent.height - self.height) / 2;
+        width: root.track-width * root.normalized-value;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.highlight;
+    }
+
+    // Breeze slider handle
+    Rectangle {
+        width: 20px;
+        height: 20px;
+        x: root.track-inset + root.track-width * root.normalized-value - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 10px;
+        background: Theme.switch-handle;
+        border-width: 1.5px;
+        border-color: ta.pressed || ta.has-hover ? Theme.highlight : Theme.switch-border;
+    }
+
+    ta := TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.value = root.minimum + clamp((ta.mouse-x - root.track-inset) / max(root.track-width, 1px), 0.0, 1.0) * root.span;
+                root.changed(root.value);
+            } else if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.released(root.value);
+            }
+        }
+
+        moved => {
+            if (self.pressed) {
+                root.value = root.minimum + clamp((self.mouse-x - root.track-inset) / max(root.track-width, 1px), 0.0, 1.0) * root.span;
+                root.changed(root.value);
+            }
+        }
+    }
+}
+
+component SearchField inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "Search…";
+    callback edited(string);
+    callback accepted(string);
+    callback focused();
+
+    height: 36px;
+    border-radius: Theme.corner-radius;
+    background: Theme.background;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.highlight : Theme.card-border;
+
+    animate border-color {
+        duration: Theme.short-duration;
+    }
+
+    TouchArea {
+        clicked => {
+            input.focus();
+            root.focused();
+        }
+    }
+
+    Image {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        source: @image-url("icons/search.svg");
+        colorize: Theme.disabled-text;
+    }
+
+    input := TextInput {
+        x: 32px;
+        y: 0px;
+        width: max(0px, parent.width - 32px - 30px);
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        single-line: true;
+        changed has-focus => {
+            if (self.has-focus) {
+                root.focused();
+            }
+        }
+        edited => {
+            root.edited(root.text);
+        }
+        accepted => {
+            root.accepted(root.text);
+        }
+    }
+
+    if root.text == "" : Text {
+        x: 32px;
+        y: 0px;
+        width: max(0px, parent.width - 32px - 10px);
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.disabled-text;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.text != "" : Rectangle {
+        x: parent.width - 28px;
+        y: (parent.height - self.height) / 2;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: clear-ta.pressed ? Theme.pressed-overlay : transparent;
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            source: @image-url("icons/edit-clear-symbolic.svg");
+            colorize: clear-ta.has-hover ? Theme.text : Theme.disabled-text;
+        }
+
+        clear-ta := TouchArea {
+            clicked => {
+                root.text = "";
+                root.edited("");
+            }
+        }
+    }
+}
+
+component PasswordField inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "Password…";
+    private property <bool> show-password: false;
+    callback edited(string);
+    callback accepted(string);
+    callback focused();
+
+    height: 38px;
+    border-radius: Theme.corner-radius;
+    background: Theme.view-background;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.highlight : Theme.card-border;
+
+    animate border-color {
+        duration: Theme.short-duration;
+    }
+
+    TouchArea {
+        clicked => {
+            input.focus();
+            root.focused();
+        }
+    }
+
+    input := TextInput {
+        x: 10px;
+        y: 0px;
+        width: max(0px, parent.width - 10px - 36px);
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.show-password ? InputType.text : InputType.password;
+        changed has-focus => {
+            if (self.has-focus) {
+                root.focused();
+            }
+        }
+        edited => {
+            root.edited(root.text);
+        }
+        accepted => {
+            root.accepted(root.text);
+        }
+    }
+
+    if root.text == "" : Text {
+        x: 10px;
+        y: 0px;
+        width: max(0px, parent.width - 10px - 36px);
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.disabled-text;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - 32px;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        border-radius: 4px;
+        background: reveal-ta.pressed ? Theme.pressed-overlay : transparent;
+
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            source: root.show-password
+                ? @image-url("icons/password-show-off.svg")
+                : @image-url("icons/password-show-on.svg");
+            colorize: Theme.disabled-text;
+        }
+
+        reveal-ta := TouchArea {
+            clicked => {
+                root.show-password = !root.show-password;
+            }
+        }
+    }
+}
+
+component DialogTextField inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "";
+    in property <bool> password: false;
+    callback edited(string);
+    callback accepted(string);
+    callback focused();
+
+    height: 36px;
+    border-radius: Theme.corner-radius;
+    background: Theme.view-background;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.highlight : Theme.card-border;
+
+    TouchArea {
+        clicked => {
+            input.focus();
+            root.focused();
+        }
+    }
+
+    input := TextInput {
+        x: 10px;
+        y: 0px;
+        width: max(0px, parent.width - 20px);
+        height: parent.height;
+        text <=> root.text;
+        color: Theme.text;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
+        changed has-focus => {
+            if (self.has-focus) {
+                root.focused();
+            }
+        }
+        edited => {
+            root.edited(root.text);
+        }
+        accepted => {
+            root.accepted(root.text);
+        }
+    }
+
+    if root.text == "" : Text {
+        x: 10px;
+        y: 0px;
+        width: max(0px, parent.width - 20px);
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.disabled-text;
+        font-size: Theme.font-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Module 0: Prepare ("Before we get started…")
+// Matches initialstart/modules/prepare/package/contents/ui/main.qml
+// ---------------------------------------------------------------------------
+
+component PreparePage inherits Rectangle {
+    in property <bool> dark-mode: true;
+    in property <bool> brightness-available: true;
+    in-out property <float> brightness: 50;
+    in property <[string]> scaling-options: [];
+    in property <int> current-scaling-index: 2;
+    callback dark-mode-changed(bool);
+    callback brightness-changed(float);
+    callback open-scaling-dialog();
+
+    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <string> current-scaling-text: (root.current-scaling-index >= 0 && root.current-scaling-index < root.scaling-options.length)
+        ? root.scaling-options[root.current-scaling-index]
+        : "100%";
+
+    Flickable {
+        x: 0px;
+        y: Theme.grid-unit;
+        width: parent.width;
+        height: max(0px, parent.height - Theme.grid-unit);
+        content-width: parent.width;
+        content-height: max(self.height, prepare-col.preferred-height);
+
+        prepare-col := VerticalLayout {
+            width: parent.width;
+            padding-bottom: Theme.grid-unit;
+            spacing: Theme.grid-unit;
+            alignment: start;
+
+            if root.brightness-available : HorizontalLayout {
+                padding-left: Theme.grid-unit;
+                padding-right: Theme.grid-unit;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Adjust the screen brightness.";
+                    color: Theme.text;
+                    font-size: Theme.font-size;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.brightness-available : HorizontalLayout {
+                alignment: center;
+
+                FormCardContainer {
+                    width: root.card-width;
+                    height: brightness-row.preferred-height;
+
+                    brightness-row := HorizontalLayout {
+                        width: parent.width;
+                        padding-left: Theme.form-horizontal-padding;
+                        padding-right: Theme.form-horizontal-padding;
+                        padding-top: Theme.form-vertical-padding;
+                        padding-bottom: Theme.form-vertical-padding;
+                        spacing: Theme.grid-unit;
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+
+                            Image {
+                                source: @image-url("icons/brightness-low.svg");
+                                width: Theme.icon-small-medium;
+                                height: Theme.icon-small-medium;
+                                colorize: Theme.text;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+
+                            BreezeSlider {
+                                value: root.brightness;
+                                minimum: 1;
+                                maximum: 100;
+                                changed(value) => {
+                                    root.brightness = value;
+                                }
+                                released(value) => {
+                                    root.brightness-changed(value);
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+
+                            Image {
+                                source: @image-url("icons/brightness-high.svg");
+                                width: Theme.icon-small-medium;
+                                height: Theme.icon-small-medium;
+                                colorize: Theme.text;
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: Theme.grid-unit;
+                padding-right: Theme.grid-unit;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Adjust the size of elements on the screen.";
+                    color: Theme.text;
+                    font-size: Theme.font-size;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                FormCardContainer {
+                    width: root.card-width;
+                    height: scaling-delegate.preferred-height;
+
+                    scaling-delegate := FormComboBoxDelegate {
+                        width: parent.width;
+                        text: "Display Scaling";
+                        display-text: root.current-scaling-text;
+                        clicked => {
+                            root.open-scaling-dialog();
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+
+                FormCardContainer {
+                    width: root.card-width;
+                    height: dark-delegate.preferred-height;
+
+                    dark-delegate := FormSwitchDelegate {
+                        width: parent.width;
+                        text: "Dark Theme";
+                        checked: root.dark-mode;
+                        toggled(value) => {
+                            root.dark-mode-changed(value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Module 1: Time and Date
+// Matches initialstart/modules/time/package/contents/ui/main.qml
+// ---------------------------------------------------------------------------
+
+component TimePage inherits Rectangle {
+    in property <bool> is-24-hour-time: true;
+    in property <[string]> time-zones: [];
+    in-out property <string> filter-string: "";
+    in property <string> current-time-zone: "";
+    in property <string> status: "";
+    in property <bool> status-error: false;
+    callback toggle-24-hour-time(bool);
+    callback filter-string-changed(string);
+    callback time-zone-selected(string);
+    callback search-focused();
+
+    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+
+    VerticalLayout {
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.large-spacing;
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Select your time zone and preferred time format.";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                height: format-delegate.preferred-height;
+
+                format-delegate := FormSwitchDelegate {
+                    width: parent.width;
+                    text: "24-Hour Format";
+                    checked: root.is-24-hour-time;
+                    toggled(value) => {
+                        root.toggle-24-hour-time(value);
+                    }
+                }
+            }
+        }
+
+        if root.status != "" && root.status-error : HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.status;
+                color: Theme.negative;
+                font-size: Theme.small-font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    // Kirigami.SearchField header inside the FormCard
+                    Rectangle {
+                        height: Theme.large-spacing * 2 + 36px;
+                        background: transparent;
+
+                        SearchField {
+                            x: Theme.large-spacing;
+                            y: Theme.large-spacing;
+                            width: max(0px, parent.width - Theme.large-spacing * 2);
+                            text <=> root.filter-string;
+                            placeholder: "Search…";
+                            edited(value) => {
+                                root.filter-string-changed(value);
+                            }
+                            focused => {
+                                root.search-focused();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+
+                    // Timezone FormRadioDelegate list (radio indicator on the left;
+                    // mobile touch scrolling with desktop scrollbar hidden).
+                    ListView {
+                        vertical-stretch: 1;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                        for time-zone[idx] in root.time-zones : Rectangle {
+                            height: 44px;
+                            background: transparent;
+
+                            FormRadioDelegate {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                text: time-zone;
+                                checked: root.current-time-zone == time-zone;
+                                right-padding: Theme.grid-unit + 4px;
+                                clicked => {
+                                    root.time-zone-selected(time-zone);
+                                }
+                            }
+
+                            if idx < root.time-zones.length - 1 : FormSeparator {
+                                x: 0px;
+                                y: parent.height - 1px;
+                                width: parent.width;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Module 2: Network (Wi-Fi)
+// Matches initialstart/modules/wifi/package/contents/ui/{main,ConnectionItemDelegate}.qml
+// ---------------------------------------------------------------------------
+
+component WifiRow inherits Rectangle {
+    in property <WifiNetwork> network;
+    in property <bool> show-separator: false;
+    callback clicked();
+
+    height: 48px;
+    background: ta.pressed
+        ? Theme.pressed-overlay
+        : (ta.has-hover ? Theme.hover-overlay : transparent);
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-left: Theme.form-horizontal-padding;
+        padding-right: Theme.grid-unit;
+        spacing: 0px;
+
+        // Left: 22x22 Breeze signal icon (with integrated padlock for secured networks,
+        // matching PlasmaNM ConnectionIcon in ConnectionItemDelegate.qml)
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            padding-right: Theme.grid-unit;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: root.network.secure
+                    ? (root.network.signal < 20
+                        ? @image-url("icons/network-wireless-0-locked.svg")
+                        : (root.network.signal < 40
+                            ? @image-url("icons/network-wireless-20-locked.svg")
+                            : (root.network.signal < 60
+                                ? @image-url("icons/network-wireless-40-locked.svg")
+                                : (root.network.signal < 80
+                                    ? @image-url("icons/network-wireless-60-locked.svg")
+                                    : (root.network.signal < 95
+                                        ? @image-url("icons/network-wireless-80-locked.svg")
+                                        : @image-url("icons/network-wireless-100-locked.svg"))))))
+                    : (root.network.signal < 20
+                        ? @image-url("icons/network-wireless-0.svg")
+                        : (root.network.signal < 40
+                            ? @image-url("icons/network-wireless-20.svg")
+                            : (root.network.signal < 60
+                                ? @image-url("icons/network-wireless-40.svg")
+                                : (root.network.signal < 80
+                                    ? @image-url("icons/network-wireless-60.svg")
+                                    : (root.network.signal < 95
+                                        ? @image-url("icons/network-wireless-80.svg")
+                                        : @image-url("icons/network-wireless-100.svg"))))));
+                colorize: Theme.text;
+            }
+        }
+
+        // Middle: SSID label, vertically centered, bold when connected
+        Text {
+            horizontal-stretch: 1;
+            text: root.network.ssid;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            font-weight: root.network.connected ? 700 : 400;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        // Right: checkmark icon when connected (matches ConnectionItemDelegate.qml)
+        if root.network.connected : VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            padding-left: Theme.large-spacing;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: @image-url("icons/checkmark.svg");
+                colorize: Theme.text;
+            }
+        }
+    }
+
+    if root.show-separator : FormSeparator {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+    }
+}
+
+component WifiPage inherits Rectangle {
+    in property <bool> active: false;
+    in property <bool> wifi-available: true;
+    in property <bool> wireless-enabled: true;
+    in property <[WifiNetwork]> saved-networks: [];
+    in property <[WifiNetwork]> available-networks: [];
+    in property <bool> connecting: false;
+    in property <string> status: "";
+    in property <bool> status-error: false;
+
+    callback rescan();
+    callback network-selected(WifiNetwork);
+
+    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+
+    // Periodic Wi-Fi scan while this step is visible (matches scanTimer: 10200ms in wifi/main.qml)
+    Timer {
+        interval: 10200ms;
+        running: root.active && root.wifi-available && root.wireless-enabled && !root.connecting;
+        triggered => {
+            root.rescan();
+        }
+    }
+
+    VerticalLayout {
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.large-spacing;
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Connect to a Wi-Fi network for network access.";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if !root.wifi-available : HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "NetworkManager is not available on this system.";
+                color: Theme.disabled-text;
+                font-size: Theme.small-font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.wifi-available && !root.wireless-enabled : HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Wi-Fi is turned off. Enable it in the system settings to see networks.";
+                color: Theme.disabled-text;
+                font-size: Theme.small-font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.wifi-available && (root.connecting || root.status-error) : HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.connecting ? (root.status != "" ? root.status : "Connecting…") : root.status;
+                color: root.status-error ? Theme.negative : Theme.highlight;
+                font-size: Theme.small-font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        // Connected / saved networks FormCard (matches savedCard in wifi/main.qml)
+        if root.wifi-available && root.wireless-enabled && root.saved-networks.length > 0 : HorizontalLayout {
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                height: saved-col.preferred-height;
+
+                saved-col := VerticalLayout {
+                    width: parent.width;
+                    spacing: 0px;
+
+                    for network[idx] in root.saved-networks : WifiRow {
+                        network: network;
+                        show-separator: idx < root.saved-networks.length - 1;
+                        clicked => {
+                            root.network-selected(network);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Available networks FormCard (matches main ListView card in wifi/main.qml)
+        if root.wifi-available && root.wireless-enabled : HorizontalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                vertical-stretch: 1;
+
+                if root.available-networks.length == 0 : VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    spacing: Theme.large-spacing;
+                    padding: Theme.grid-unit;
+
+                    Text {
+                        text: root.saved-networks.length > 0
+                            ? "No other networks found."
+                            : "No Wi-Fi networks found.";
+                        color: Theme.disabled-text;
+                        font-size: Theme.font-size;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+
+                        InitialStartButton {
+                            text: @tr("Scan");
+                            icon: @image-url("icons/view-refresh.svg");
+                            horizontal-padding: Theme.large-spacing + 4px;
+                            clicked => {
+                                root.rescan();
+                            }
+                        }
+                    }
+                }
+
+                if root.available-networks.length > 0 : ListView {
+                    width: parent.width;
+                    height: parent.height;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                    for network[idx] in root.available-networks : WifiRow {
+                        network: network;
+                        show-separator: idx < root.available-networks.length - 1;
+                        clicked => {
+                            root.network-selected(network);
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.wifi-available || !root.wireless-enabled : Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Module 3: Cellular
+// Matches initialstart/modules/cellular/package/contents/ui/main.qml
+// ---------------------------------------------------------------------------
+
+component CellularPage inherits Rectangle {
+    in property <bool> available: false;
+    in property <bool> sim-empty: false;
+    in property <bool> needs-apn: false;
+    in property <bool> data-supported: false;
+    in property <string> carrier: "";
+    in property <bool> mobile-data-enabled: false;
+    in property <[CellularProfile]> profiles: [];
+
+    callback mobile-data-toggled(bool);
+    callback profile-activated(string);
+    callback edit-profile-requested(CellularProfile);
+    callback add-profile-requested();
+    callback remove-profile-requested(string);
+
+    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+
+    VerticalLayout {
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.large-spacing;
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: !root.available
+                    ? "Your device does not have a modem available."
+                    : (root.needs-apn
+                        ? "Please configure your APN below for mobile data, further information will be available with your carrier."
+                        : (root.data-supported
+                            ? "You are connected to the mobile network."
+                            : (root.sim-empty
+                                ? "Please insert a SIM card into your device."
+                                : "Your device does not have a modem available.")));
+                color: Theme.text;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.available && root.data-supported : HorizontalLayout {
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                height: mobile-data-delegate.preferred-height;
+
+                mobile-data-delegate := FormSwitchDelegate {
+                    width: parent.width;
+                    text: "Mobile Data";
+                    checked: root.mobile-data-enabled;
+                    toggled(value) => {
+                        root.mobile-data-toggled(value);
+                    }
+                }
+            }
+        }
+
+        if root.available && !root.sim-empty : HorizontalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    ListView {
+                        vertical-stretch: 1;
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                        for profile[idx] in root.profiles : Rectangle {
+                            height: 54px;
+                            background: row-ta.pressed
+                                ? Theme.pressed-overlay
+                                : (row-ta.has-hover ? Theme.hover-overlay : transparent);
+
+                            row-ta := TouchArea {
+                                clicked => {
+                                    root.profile-activated(profile.uni);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: Theme.form-horizontal-padding;
+                                padding-right: Theme.large-spacing;
+                                spacing: Theme.large-spacing;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 0;
+
+                                    RadioIndicator {
+                                        checked: profile.active;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: profile.name;
+                                        color: Theme.text;
+                                        font-size: Theme.font-size;
+                                        overflow: elide;
+                                    }
+
+                                    if profile.apn != "" : Text {
+                                        text: profile.apn;
+                                        color: Theme.disabled-text;
+                                        font-size: Theme.small-font-size;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 0;
+
+                                    HorizontalLayout {
+                                        spacing: Theme.small-spacing;
+
+                                        Rectangle {
+                                            width: 30px;
+                                            height: 30px;
+                                            border-radius: 4px;
+                                            background: edit-ta.pressed ? Theme.pressed-overlay : (edit-ta.has-hover ? Theme.hover-overlay : transparent);
+
+                                            Image {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                width: Theme.icon-small;
+                                                height: Theme.icon-small;
+                                                source: @image-url("icons/entry-edit.svg");
+                                                colorize: Theme.text;
+                                            }
+
+                                            edit-ta := TouchArea {
+                                                clicked => {
+                                                    root.edit-profile-requested(profile);
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            width: 30px;
+                                            height: 30px;
+                                            border-radius: 4px;
+                                            background: del-ta.pressed ? Theme.pressed-overlay : (del-ta.has-hover ? Theme.hover-overlay : transparent);
+
+                                            Image {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                width: Theme.icon-small;
+                                                height: Theme.icon-small;
+                                                source: @image-url("icons/edit-delete.svg");
+                                                colorize: Theme.text;
+                                            }
+
+                                            del-ta := TouchArea {
+                                                clicked => {
+                                                    root.remove-profile-requested(profile.uni);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if idx < root.profiles.length - 1 : FormSeparator {
+                                x: 0px;
+                                y: parent.height - 1px;
+                                width: parent.width;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+
+                    // FormButtonDelegate: Add APN
+                    Rectangle {
+                        height: 46px;
+                        background: add-ta.pressed
+                            ? Theme.pressed-overlay
+                            : (add-ta.has-hover ? Theme.hover-overlay : transparent);
+
+                        add-ta := TouchArea {
+                            clicked => {
+                                root.add-profile-requested();
+                            }
+                        }
+
+                        HorizontalLayout {
+                            width: parent.width;
+                            height: parent.height;
+                            padding-left: Theme.form-horizontal-padding;
+                            padding-right: Theme.form-horizontal-padding;
+                            spacing: Theme.large-spacing;
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+
+                                Image {
+                                    width: Theme.icon-small-medium;
+                                    height: Theme.icon-small-medium;
+                                    source: @image-url("icons/list-add.svg");
+                                    colorize: Theme.text;
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: "Add APN";
+                                color: Theme.text;
+                                font-size: Theme.font-size;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !root.available || root.sim-empty : Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Module 4: System Navigation
+// Matches initialstart/modules/systemnavigation/contents/ui/main.qml
+// ---------------------------------------------------------------------------
+
+component NavigationPage inherits Rectangle {
+    in-out property <bool> navigation-panel-enabled: true;
+    callback navigation-panel-changed(bool);
+
+    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+
+    VerticalLayout {
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.grid-unit;
+        spacing: 0px;
+        alignment: start;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Choose a method to navigate around the system.";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle {
+            height: Theme.grid-unit;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                height: gesture-delegate.preferred-height;
+
+                gesture-delegate := FormRadioDelegate {
+                    width: parent.width;
+                    text: "Gesture navigation";
+                    description: "Swipe up from the bottom to see running applications. Flick to go to the home screen.";
+                    checked: !root.navigation-panel-enabled;
+                    clicked => {
+                        root.navigation-panel-changed(false);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: Theme.large-spacing;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            FormCardContainer {
+                width: root.card-width;
+                height: button-delegate.preferred-height;
+
+                button-delegate := FormRadioDelegate {
+                    width: parent.width;
+                    text: "Button navigation";
+                    description: "Use buttons on a navigation bar to navigate the system.";
+                    checked: root.navigation-panel-enabled;
+                    clicked => {
+                        root.navigation-panel-changed(true);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: Theme.grid-unit;
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                horizontal-stretch: 1;
+                text: "This can later be changed in the settings.";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Module 5: Finished ("Complete!")
+// Matches initialstart/modules/finished/contents/ui/main.qml
+// ---------------------------------------------------------------------------
+
+component FinishedPage inherits Rectangle {
+    in property <string> distro-name: "";
+    in property <color> distro-color: #ffffff;
+
+    VerticalLayout {
+        padding: Theme.grid-unit;
+        spacing: 0px;
+
+        Text {
+            text: "Your device is now ready.";
+            color: Theme.text;
+            font-size: Theme.font-size;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        Rectangle {
+            height: Theme.grid-unit;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 0px;
+
+            Text {
+                text: "Enjoy ";
+                color: Theme.text;
+                font-size: Theme.font-size;
+            }
+
+            Text {
+                text: root.distro-name != "" ? root.distro-name : "Plasma Mobile";
+                color: Theme.text;
+                font-size: Theme.font-size;
+                font-weight: 700;
+            }
+
+            Text {
+                text: "!";
+                color: Theme.text;
+                font-size: Theme.font-size;
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        Image {
+            width: parent.width - Theme.grid-unit * 2;
+            height: min((parent.width - Theme.grid-unit * 2) * 0.68, 250px);
+            source: Theme.dark
+                ? @image-url("assets/konqi-calling-dark.png")
+                : @image-url("assets/konqi-calling.png");
+            image-fit: contain;
+            image-rendering: smooth;
+            horizontal-alignment: center;
+            vertical-alignment: bottom;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Wizard
+// Matches initialstart/qml/Wizard.qml
+// ---------------------------------------------------------------------------
+
+export component Wizard inherits Rectangle {
+    preferred-width: Theme.grid-unit * 30;
+    preferred-height: Theme.grid-unit * 45;
+    background: transparent;
+
+    in property <[WizardStep]> steps: [];
+    in-out property <int> current-index: 0;
+    in-out property <bool> showing-landing: true;
+    in property <image> background-source;
+    in property <string> distro-name: "";
+    in property <color> distro-color: #ffffff;
+
+    // Prepare
+    in-out property <bool> dark-mode: true;
+    in property <bool> brightness-available: true;
+    in-out property <float> brightness: 50;
+    in property <[string]> scaling-options: [];
+    in-out property <int> current-scaling-index: 2;
+    in-out property <bool> scaling-dialog-open: false;
+
+    // Time
+    in-out property <bool> is-24-hour-time: true;
+    in property <[string]> time-zones: [];
+    in-out property <string> time-zone-filter: "";
+    in property <string> current-time-zone: "";
+    in property <string> time-zone-status: "";
+    in property <bool> time-zone-status-error: false;
+
+    // Network (Wi-Fi)
+    in property <bool> wifi-available: true;
+    in property <bool> wireless-enabled: true;
+    in property <[WifiNetwork]> wifi-saved-networks: [];
+    in property <[WifiNetwork]> wifi-networks: [];
+    in-out property <bool> wifi-connecting: false;
+    in property <string> wifi-status: "";
+    in property <bool> wifi-status-error: false;
+    in-out property <bool> wifi-dialog-open: false;
+    in-out property <string> wifi-dialog-ssid: "";
+    in-out property <string> wifi-dialog-password: "";
+
+    // Cellular
+    in property <bool> cellular-available: false;
+    in property <bool> cellular-sim-empty: false;
+    in property <bool> cellular-needs-apn: false;
+    in property <bool> cellular-data-supported: false;
+    in property <string> cellular-carrier: "";
+    in-out property <bool> cellular-enabled: false;
+    in property <[CellularProfile]> cellular-profiles: [];
+
+    // System navigation
+    in-out property <bool> navigation-panel-enabled: true;
+
+    out property <bool> on-final-page: root.steps.length > 0
+        && root.current-index == (root.steps.length - 1);
+
+    callback wizard-finished();
+    callback step-changed(int);
+
+    callback toggle-24-hour-time(bool);
+    callback time-zone-filter-changed(string);
+    callback time-zone-selected(string);
+    callback search-focused();
+
+    callback wifi-scan();
+    callback wifi-connect(string, string);
+
+    callback cellular-toggled(bool);
+    callback cellular-profile-activated(string);
+    callback cellular-profile-saved(string, string, string, string, string, string);
+    callback cellular-profile-removed(string);
+
+    callback navigation-panel-changed(bool);
+    callback dark-mode-changed(bool);
+    callback brightness-changed(float);
+    callback scaling-changed(int);
+    callback request-keyboard(int);
+
+    in property <bool> kb-visible: false;
+    in-out property <string> apn-edit-name: "";
+    in-out property <string> apn-edit-apn: "";
+    in-out property <string> apn-edit-username: "";
+    in-out property <string> apn-edit-password: "";
+
+    init => {
+        Theme.dark = root.dark-mode;
+    }
+
+    changed dark-mode => {
+        Theme.dark = root.dark-mode;
+    }
+
+    // Step slide transition: 400ms OutExpo matching Wizard.qml
+    private property <duration> slide-start: 0ms;
+    private property <float> slide-progress: root.step-anim-running
+        ? clamp((animation-tick() - root.slide-start) / 400ms, 0.0, 1.0)
+        : 1.0;
+    private property <float> slide-eased: root.slide-progress >= 1.0
+        ? 1.0
+        : 1.0 - Math.pow(2.0, -10.0 * root.slide-progress);
+    private property <int> last-dir: 1;
+    private property <bool> step-anim-running: false;
+
+    private property <string> to-text: "";
+    private property <string> heading-override: "";
+    private property <int> heading-phase: 0;
+    private property <length> sheet-height: root.height * 0.7;
+    private property <string> active-step-name: (root.current-index >= 0 && root.current-index < root.steps.length)
+        ? root.steps[root.current-index].name
+        : "";
+
+    // Wi-Fi password dialog validation warning
+    private property <bool> wifi-password-invalid: false;
+
+    // Cellular APN edit/add dialog state
+    private property <bool> apn-dialog-open: false;
+    private property <string> apn-edit-uni: "";
+    private property <string> apn-edit-network-type: "4G/3G/2G";
+
+    function change-heading-text(next-text: string) {
+        root.to-text = next-text;
+        root.heading-phase = 1;
+    }
+
+    function finish-final-page() {
+        root.wizard-finished();
+    }
+
+    function request-next-page() {
+        if (root.step-anim-running || root.current-index < 0 || root.on-final-page) {
+            return;
+        }
+        root.request-keyboard(0);
+        root.last-dir = 1;
+        root.current-index += 1;
+        if (root.current-index >= 0 && root.current-index < root.steps.length) {
+            root.change-heading-text(root.steps[root.current-index].name);
+        }
+        root.slide-start = animation-tick();
+        root.step-anim-running = true;
+        root.step-changed(root.current-index);
+    }
+
+    function request-previous-page() {
+        if (root.step-anim-running) {
+            return;
+        }
+        root.request-keyboard(0);
+        if (root.current-index <= 0) {
+            root.showing-landing = true;
+            landing.return-to-landing();
+        } else {
+            root.last-dir = -1;
+            root.current-index -= 1;
+            if (root.current-index >= 0 && root.current-index < root.steps.length) {
+                root.change-heading-text(root.steps[root.current-index].name);
+            }
+            root.slide-start = animation-tick();
+            root.step-anim-running = true;
+            root.step-changed(root.current-index);
+        }
+    }
+
+    changed showing-landing => {
+        root.request-keyboard(0);
+        if (!root.showing-landing) {
+            landing.enter-steps();
+        }
+    }
+
+    function open-wifi-dialog(network: WifiNetwork) {
+        root.wifi-dialog-ssid = network.ssid;
+        root.wifi-dialog-password = "";
+        root.wifi-password-invalid = false;
+        root.wifi-dialog-open = true;
+        root.request-keyboard(2);
+    }
+
+    function try-submit-wifi-password() {
+        if (root.wifi-connecting) {
+            return;
+        }
+        if (root.wifi-dialog-password == "") {
+            root.wifi-password-invalid = true;
+            return;
+        }
+        root.wifi-password-invalid = false;
+        root.wifi-dialog-open = false;
+        root.request-keyboard(0);
+        root.wifi-connect(root.wifi-dialog-ssid, root.wifi-dialog-password);
+    }
+
+    anim-done-timer := Timer {
+        interval: 400ms;
+        running: root.step-anim-running;
+        triggered => {
+            root.step-anim-running = false;
+        }
+    }
+
+    heading-timer := Timer {
+        interval: 200ms;
+        running: root.heading-phase == 1;
+        triggered => {
+            root.heading-override = root.to-text;
+            root.heading-phase = 0;
+        }
+    }
+
+    // Landing screen with wallpaper zoom/fade animation
+    landing := LandingComponent {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background-source: root.background-source;
+        distro-name: root.distro-name;
+        distro-color: root.distro-color;
+        using-dark-theme: root.dark-mode;
+
+        request-next-page => {
+            root.showing-landing = false;
+            root.step-changed(root.current-index);
+        }
+    }
+
+    steps-component := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        x: 0px;
+        y: root.showing-landing ? overlay-steps.height : 0px;
+        opacity: root.showing-landing ? 0.0 : 1.0;
+
+        animate opacity {
+            duration: 1000ms;
+            easing: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+        }
+
+        animate y {
+            duration: 1000ms;
+            easing: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+        }
+
+        // Heading for all wizard steps (matches Wizard.qml: margins gridUnit,
+        // bottomMargin root.height * 0.7 + gridUnit, 18pt white, 200ms fade)
+        step-heading := Text {
+            x: Theme.grid-unit;
+            width: max(0px, parent.width - Theme.grid-unit * 2);
+            y: parent.height - root.sheet-height - self.preferred-height - Theme.grid-unit;
+            opacity: root.showing-landing ? 0.0 : (root.heading-phase == 1 ? 0.0 : 1.0);
+            color: #ffffff;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            font-size: 18pt;
+            font-weight: 400;
+            text: root.heading-override != "" ? root.heading-override : root.active-step-name;
+
+            animate opacity {
+                duration: 200ms;
+                easing: linear;
+            }
+        }
+
+        overlay-steps := Rectangle {
+            clip: true;
+            width: min(parent.width, Theme.grid-unit * 30);
+            height: root.sheet-height;
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height;
+
+            // Top-only corner radius matching Wizard.qml (topLeftRadius/topRightRadius: gridUnit)
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height + Theme.grid-unit;
+                border-radius: Theme.grid-unit;
+                background: Theme.background;
+            }
+
+            steps-container := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: max(0px, parent.height - step-footer.height);
+                clip: true;
+
+                for step[idx] in root.steps : Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    visible: step.active-index == root.current-index
+                        || (root.step-anim-running && step.active-index == root.current-index - root.last-dir);
+                    x: step.active-index == root.current-index
+                        ? root.last-dir * steps-container.width * (1.0 - root.slide-eased)
+                        : -root.last-dir * steps-container.width * root.slide-eased;
+
+                    if step.id == "org.kde.plasma.mobileinitialstart.prepare" : PreparePage {
+                        width: parent.width;
+                        height: parent.height;
+                        dark-mode: root.dark-mode;
+                        brightness-available: root.brightness-available;
+                        brightness <=> root.brightness;
+                        scaling-options: root.scaling-options;
+                        current-scaling-index: root.current-scaling-index;
+                        dark-mode-changed(value) => {
+                            root.dark-mode = value;
+                            root.dark-mode-changed(value);
+                        }
+                        brightness-changed(value) => {
+                            root.brightness = value;
+                            root.brightness-changed(value);
+                        }
+                        open-scaling-dialog => {
+                            root.scaling-dialog-open = true;
+                        }
+                    }
+
+                    if step.id == "org.kde.plasma.mobileinitialstart.time" : TimePage {
+                        width: parent.width;
+                        height: parent.height;
+                        is-24-hour-time: root.is-24-hour-time;
+                        time-zones: root.time-zones;
+                        filter-string <=> root.time-zone-filter;
+                        current-time-zone: root.current-time-zone;
+                        status: root.time-zone-status;
+                        status-error: root.time-zone-status-error;
+                        toggle-24-hour-time(value) => {
+                            root.is-24-hour-time = value;
+                            root.toggle-24-hour-time(value);
+                        }
+                        filter-string-changed(value) => {
+                            root.time-zone-filter-changed(value);
+                        }
+                        time-zone-selected(value) => {
+                            root.request-keyboard(0);
+                            root.time-zone-selected(value);
+                        }
+                        search-focused => {
+                            root.request-keyboard(1);
+                        }
+                    }
+
+                    if step.id == "org.kde.plasma.mobileinitialstart.wifi" : WifiPage {
+                        width: parent.width;
+                        height: parent.height;
+                        active: step.active-index == root.current-index && !root.showing-landing;
+                        wifi-available: root.wifi-available;
+                        wireless-enabled: root.wireless-enabled;
+                        saved-networks: root.wifi-saved-networks;
+                        available-networks: root.wifi-networks;
+                        connecting: root.wifi-connecting;
+                        status: root.wifi-status;
+                        status-error: root.wifi-status-error;
+                        rescan => {
+                            root.wifi-scan();
+                        }
+                        network-selected(network) => {
+                            if (network.connected) {
+                                // Already connected
+                            } else if (network.secure && !network.saved) {
+                                root.open-wifi-dialog(network);
+                            } else {
+                                root.wifi-connect(network.ssid, "");
+                            }
+                        }
+                    }
+
+                    if step.id == "org.kde.plasma.mobileinitialstart.cellular" : CellularPage {
+                        width: parent.width;
+                        height: parent.height;
+                        available: root.cellular-available;
+                        sim-empty: root.cellular-sim-empty;
+                        needs-apn: root.cellular-needs-apn;
+                        data-supported: root.cellular-data-supported;
+                        carrier: root.cellular-carrier;
+                        mobile-data-enabled: root.cellular-enabled;
+                        profiles: root.cellular-profiles;
+                        mobile-data-toggled(value) => {
+                            root.cellular-enabled = value;
+                            root.cellular-toggled(value);
+                        }
+                        profile-activated(uni) => {
+                            root.cellular-profile-activated(uni);
+                        }
+                        edit-profile-requested(profile) => {
+                            root.apn-edit-uni = profile.uni;
+                            root.apn-edit-name = profile.name;
+                            root.apn-edit-apn = profile.apn;
+                            root.apn-edit-username = profile.username;
+                            root.apn-edit-password = profile.password;
+                            root.apn-edit-network-type = profile.network-type != "" ? profile.network-type : "4G/3G/2G";
+                            root.apn-dialog-open = true;
+                        }
+                        add-profile-requested => {
+                            root.apn-edit-uni = "";
+                            root.apn-edit-name = "";
+                            root.apn-edit-apn = "";
+                            root.apn-edit-username = "";
+                            root.apn-edit-password = "";
+                            root.apn-edit-network-type = "4G/3G/2G";
+                            root.apn-dialog-open = true;
+                        }
+                        remove-profile-requested(uni) => {
+                            root.cellular-profile-removed(uni);
+                        }
+                    }
+
+                    if step.id == "org.kde.plasma.mobileinitialstart.systemnavigation" : NavigationPage {
+                        width: parent.width;
+                        height: parent.height;
+                        navigation-panel-enabled: root.navigation-panel-enabled;
+                        navigation-panel-changed(value) => {
+                            root.navigation-panel-enabled = value;
+                            root.navigation-panel-changed(value);
+                        }
+                    }
+
+                    if step.id == "org.kde.plasma.mobileinitialstart.finished" : FinishedPage {
+                        width: parent.width;
+                        height: parent.height;
+                        distro-name: root.distro-name;
+                        distro-color: root.distro-color;
+                    }
+                }
+            }
+
+            // Bottom footer (matches Wizard.qml: margins gridUnit, padding largeSpacing/gridUnit)
+            step-footer := Rectangle {
+                x: 0px;
+                y: parent.height - self.height;
+                width: parent.width;
+                height: back-btn.height + Theme.grid-unit + Theme.large-spacing;
+                background: transparent;
+
+                back-btn := InitialStartButton {
+                    x: Theme.grid-unit;
+                    y: parent.height - self.height - Theme.grid-unit;
+                    horizontal-padding: Theme.grid-unit;
+                    vertical-padding: Theme.large-spacing;
+                    text: @tr("Back");
+                    icon: @image-url("icons/arrow-left.svg");
+                    clicked => {
+                        root.request-previous-page();
+                    }
+                }
+
+                if !root.on-final-page : InitialStartButton {
+                    x: parent.width - self.width - Theme.grid-unit;
+                    y: parent.height - self.height - Theme.grid-unit;
+                    horizontal-padding: Theme.grid-unit;
+                    vertical-padding: Theme.large-spacing;
+                    text: @tr("Next");
+                    icon: @image-url("icons/arrow-right.svg");
+                    clicked => {
+                        root.request-next-page();
+                    }
+                }
+
+                if root.on-final-page : InitialStartButton {
+                    x: parent.width - self.width - Theme.grid-unit;
+                    y: parent.height - self.height - Theme.grid-unit;
+                    horizontal-padding: Theme.grid-unit;
+                    vertical-padding: Theme.large-spacing;
+                    text: @tr("Finish");
+                    icon: @image-url("icons/dialog-ok.svg");
+                    clicked => {
+                        root.finish-final-page();
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Display Scaling Dialog (matches FormComboBoxDelegate.Dialog)
+    // -----------------------------------------------------------------------
+    scaling-dialog := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+        z: 20;
+        opacity: root.scaling-dialog-open ? 1.0 : 0.0;
+        visible: root.scaling-dialog-open || self.opacity > 0.001;
+
+        animate opacity {
+            duration: 160ms;
+            easing: ease-out;
+        }
+
+        TouchArea {
+            enabled: root.scaling-dialog-open;
+            clicked => {
+                root.scaling-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width - Theme.grid-unit * 2, Theme.grid-unit * 22);
+            height: min(parent.height - Theme.grid-unit * 6, 48px + root.scaling-options.length * 44px + 8px);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.card-border;
+            clip: true;
+
+            TouchArea { }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                Rectangle {
+                    height: 46px;
+                    background: transparent;
+
+                    Text {
+                        x: Theme.large-spacing * 2;
+                        y: 0px;
+                        width: max(0px, parent.width - Theme.large-spacing * 4);
+                        height: parent.height;
+                        text: "Display Scaling";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.separator;
+                }
+
+                ListView {
+                    vertical-stretch: 1;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                    for opt[idx] in root.scaling-options : Rectangle {
+                        height: 44px;
+                        background: transparent;
+
+                        FormRadioDelegate {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            text: opt;
+                            checked: idx == root.current-scaling-index;
+                            right-padding: Theme.grid-unit + 4px;
+                            clicked => {
+                                root.current-scaling-index = idx;
+                                root.scaling-dialog-open = false;
+                                root.scaling-changed(idx);
+                            }
+                        }
+
+                        if idx < root.scaling-options.length - 1 : FormSeparator {
+                            x: 0px;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Wi-Fi Connect Dialog (matches ConnectDialog.qml + PasswordField.qml)
+    // -----------------------------------------------------------------------
+    wifi-dialog := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+        z: 20;
+        opacity: root.wifi-dialog-open ? 1.0 : 0.0;
+        visible: root.wifi-dialog-open || self.opacity > 0.001;
+
+        animate opacity {
+            duration: 160ms;
+            easing: ease-out;
+        }
+
+        TouchArea {
+            enabled: root.wifi-dialog-open;
+            clicked => {
+                root.wifi-dialog-open = false;
+                root.request-keyboard(0);
+            }
+        }
+
+        dialog-card := Rectangle {
+            width: min(parent.width - Theme.grid-unit * 2, Theme.grid-unit * 22);
+            height: dialog-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: root.kb-visible
+                ? max(36px, (parent.height - 242px - self.height) / 2)
+                : (parent.height - self.height) / 2;
+            animate y { duration: 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+            border-radius: 8px;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.card-border;
+
+            TouchArea { }
+
+            dialog-layout := VerticalLayout {
+                padding: Theme.grid-unit;
+                spacing: Theme.large-spacing + 4px;
+
+                Text {
+                    text: "Connect to " + root.wifi-dialog-ssid;
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                }
+
+                PasswordField {
+                    text <=> root.wifi-dialog-password;
+                    placeholder: "Password…";
+                    focused => {
+                        root.request-keyboard(2);
+                    }
+                    edited => {
+                        root.wifi-password-invalid = false;
+                    }
+                    accepted => {
+                        root.try-submit-wifi-password();
+                    }
+                }
+
+                if root.wifi-password-invalid : Text {
+                    text: "Invalid input.";
+                    color: Theme.negative;
+                    font-size: Theme.small-font-size;
+                }
+
+                HorizontalLayout {
+                    spacing: Theme.large-spacing;
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    InitialStartButton {
+                        text: @tr("OK");
+                        icon: @image-url("icons/dialog-ok.svg");
+                        horizontal-padding: Theme.large-spacing + 4px;
+                        clicked => {
+                            root.try-submit-wifi-password();
+                        }
+                    }
+
+                    InitialStartButton {
+                        text: @tr("Cancel");
+                        icon: @image-url("icons/dialog-cancel.svg");
+                        horizontal-padding: Theme.large-spacing + 4px;
+                        clicked => {
+                            root.wifi-dialog-open = false;
+                            root.request-keyboard(0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Cellular Edit/Add APN Dialog (matches EditProfileDialog.qml)
+    // -----------------------------------------------------------------------
+    apn-dialog := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+        z: 20;
+        opacity: root.apn-dialog-open ? 1.0 : 0.0;
+        visible: root.apn-dialog-open || self.opacity > 0.001;
+
+        animate opacity {
+            duration: 160ms;
+            easing: ease-out;
+        }
+
+        TouchArea {
+            enabled: root.apn-dialog-open;
+            clicked => {
+                root.apn-dialog-open = false;
+                root.request-keyboard(0);
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width - Theme.grid-unit * 2, Theme.grid-unit * 20);
+            height: apn-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: root.kb-visible
+                ? max(32px, (parent.height - 242px - self.height) / 2)
+                : (parent.height - self.height) / 2;
+            animate y { duration: 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+            border-radius: 8px;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.card-border;
+
+            TouchArea { }
+
+            apn-layout := VerticalLayout {
+                padding: Theme.grid-unit;
+                spacing: Theme.large-spacing;
+
+                Text {
+                    text: root.apn-edit-uni != "" ? "Edit APN" : "Add APN";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: "Name";
+                    color: Theme.disabled-text;
+                    font-size: Theme.small-font-size;
+                }
+                DialogTextField {
+                    text <=> root.apn-edit-name;
+                    placeholder: "Name";
+                    focused => {
+                        root.request-keyboard(3);
+                    }
+                }
+
+                Text {
+                    text: "APN";
+                    color: Theme.disabled-text;
+                    font-size: Theme.small-font-size;
+                }
+                DialogTextField {
+                    text <=> root.apn-edit-apn;
+                    placeholder: "APN";
+                    focused => {
+                        root.request-keyboard(4);
+                    }
+                }
+
+                Text {
+                    text: "Username";
+                    color: Theme.disabled-text;
+                    font-size: Theme.small-font-size;
+                }
+                DialogTextField {
+                    text <=> root.apn-edit-username;
+                    placeholder: "Username";
+                    focused => {
+                        root.request-keyboard(5);
+                    }
+                }
+
+                Text {
+                    text: "Password";
+                    color: Theme.disabled-text;
+                    font-size: Theme.small-font-size;
+                }
+                DialogTextField {
+                    text <=> root.apn-edit-password;
+                    placeholder: "Password";
+                    password: true;
+                    focused => {
+                        root.request-keyboard(6);
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-top: Theme.small-spacing;
+                    spacing: Theme.large-spacing;
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    InitialStartButton {
+                        text: @tr("OK");
+                        icon: @image-url("icons/dialog-ok.svg");
+                        horizontal-padding: Theme.large-spacing + 4px;
+                        clicked => {
+                            root.apn-dialog-open = false;
+                            root.request-keyboard(0);
+                            root.cellular-profile-saved(
+                                root.apn-edit-uni,
+                                root.apn-edit-name,
+                                root.apn-edit-apn,
+                                root.apn-edit-username,
+                                root.apn-edit-password,
+                                root.apn-edit-network-type,
+                            );
+                        }
+                    }
+
+                    InitialStartButton {
+                        text: @tr("Cancel");
+                        icon: @image-url("icons/dialog-cancel.svg");
+                        horizontal-padding: Theme.large-spacing + 4px;
+                        clicked => {
+                            root.apn-dialog-open = false;
+                            root.request-keyboard(0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

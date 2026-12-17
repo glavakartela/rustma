@@ -1,0 +1,60 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Kirigami / Breeze Dark & Breeze Light metrics and color tokens.
+// At 10pt Noto Sans: gridUnit = 18px, smallSpacing = 4px, mediumSpacing = 6px,
+// largeSpacing = 8px, iconSizes: small 16, smallMedium 22, medium 32, large 48.
+export global Theme {
+    in-out property <bool> dark: true;
+
+    // ColorSet: Window / View / Button
+    out property <color> background: dark ? #202326 : #eff0f1;
+    out property <color> view-background: dark ? #141618 : #fcfcfc;
+    out property <color> button-background: dark ? #292c30 : #fcfcfc;
+    out property <color> background-alt: dark ? #292c30 : #e3e5e7;
+
+    // FormCard border & separators (matching Kirigami FormCardBackground)
+    out property <color> card-border: dark ? #31363b : #cfd3d7;
+    out property <color> button-border: dark ? #474d54 : #bcc1c6;
+    out property <color> separator: dark ? #ffffff1a : #00000018;
+    out property <color> hover-overlay: dark ? #ffffff10 : #0000000c;
+    out property <color> pressed-overlay: dark ? #ffffff1c : #00000018;
+
+    // Text & accents
+    out property <color> text: dark ? #fcfcfc : #232629;
+    out property <color> disabled-text: dark ? #a1a9b1 : #707d8a;
+    out property <color> highlight: #3daee9;
+    out property <color> highlighted-text: #fcfcfc;
+    out property <color> positive: #27ae60;
+    out property <color> neutral: #f67400;
+    out property <color> negative: #da4453;
+
+    // Exact Plasma 6 Breeze SwitchIndicator tokens (SwitchIndicator.qml)
+    out property <color> switch-track: dark ? #3c4045 : #d5d9dc;
+    out property <color> switch-active: #3daee980;
+    out property <color> switch-handle: dark ? #292c30 : #fcfcfc;
+    out property <color> switch-border: dark ? #565b61 : #8c949c;
+
+    // Kirigami Units
+    out property <length> grid-unit: 18px;
+    out property <length> small-spacing: 4px;
+    out property <length> medium-spacing: 6px;
+    out property <length> large-spacing: 8px;
+    out property <length> corner-radius: 5px;
+    out property <length> form-horizontal-padding: 12px;
+    out property <length> form-vertical-padding: 12px;
+
+    out property <length> icon-small: 16px;
+    out property <length> icon-small-medium: 22px;
+    out property <length> icon-medium: 32px;
+    out property <length> icon-large: 48px;
+
+    out property <length> font-size: 13.33px;
+    out property <length> small-font-size: 11.5px;
+
+    out property <duration> very-short-duration: 50ms;
+    out property <duration> short-duration: 100ms;
+    out property <duration> long-duration: 200ms;
+    out property <duration> very-long-duration: 400ms;
+}

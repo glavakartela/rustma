@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component NavigationRadioCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> checked;
+    callback toggled();
+
+    private property <length> h-padding: Theme.grid-unit;
+    private property <length> v-padding: Theme.small-spacing;
+    private property <length> radio-size: Theme.grid-unit;
+    private property <length> radio-gap: Theme.small-spacing;
+    private property <length> title-gap: Theme.small-spacing * 0.5;
+    private property <length> text-x: h-padding + radio-size + radio-gap;
+    private property <length> text-width: root.width - text-x - h-padding;
+
+    background: Theme.background-alt;
+    border-radius: Theme.corner-radius;
+    clip: true;
+
+    touch := TouchArea {
+        clicked => {
+            root.toggled();
+        }
+    }
+
+    // Pressed state tint, behind the content
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        background: Theme.highlight;
+        opacity: touch.pressed ? 0.2 : 0;
+    }
+
+    title-text := Text {
+        x: text-x;
+        y: v-padding;
+        width: text-width;
+        text: root.title;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+
+    description-text := Text {
+        x: text-x;
+        y: title-text.y + title-text.height + title-gap;
+        width: text-width;
+        text: root.description;
+        color: Theme.disabled-text;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+
+    // Breeze-style radio indicator
+    radio := Rectangle {
+        x: h-padding;
+        y: (root.height - radio-size) / 2;
+        width: radio-size;
+        height: radio-size;
+        background: transparent;
+        border-width: 1.5px;
+        border-color: root.checked ? Theme.highlight : Theme.disabled-text;
+        border-radius: radio-size / 2;
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: radio-size * 0.5;
+            height: radio-size * 0.5;
+            border-radius: self.width / 2;
+            background: root.checked ? Theme.highlight : transparent;
+        }
+    }
+
+    height: v-padding * 2 + title-text.height + title-gap + description-text.height;
+}
+
+export component SystemNavigationModule inherits Rectangle {
+    in-out property <bool> navigation-panel-enabled: false;
+    callback navigation-panel-enabled-changed(enabled: bool);
+
+    private property <length> margin: Theme.grid-unit;
+    private property <length> content-width: root.width - margin * 2;
+    private property <length> card-width: content-width < Theme.grid-unit * 30 ? content-width : Theme.grid-unit * 30;
+
+    intro-text := Text {
+        x: margin;
+        y: margin;
+        width: content-width;
+        text: "Choose a method to navigate around the system.";
+        color: Theme.text;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    gesture-card := NavigationRadioCard {
+        x: (root.width - card-width) / 2;
+        y: intro-text.y + intro-text.height + Theme.grid-unit;
+        width: card-width;
+        title: "Gesture navigation";
+        description: "Swipe up from the bottom to see running applications. Flick to go to the home screen.";
+        checked: !root.navigation-panel-enabled;
+        toggled => {
+            root.navigation-panel-enabled = false;
+            navigation-panel-enabled-changed(false);
+        }
+    }
+
+    button-card := NavigationRadioCard {
+        x: (root.width - card-width) / 2;
+        y: gesture-card.y + gesture-card.height + Theme.large-spacing;
+        width: card-width;
+        title: "Button navigation";
+        description: "Use buttons on a navigation bar to navigate the system.";
+        checked: root.navigation-panel-enabled;
+        toggled => {
+            root.navigation-panel-enabled = true;
+            navigation-panel-enabled-changed(true);
+        }
+    }
+
+    outro-text := Text {
+        x: margin;
+        y: button-card.y + button-card.height + Theme.grid-unit;
+        width: content-width;
+        text: "This can later be changed in the settings.";
+        color: Theme.text;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}

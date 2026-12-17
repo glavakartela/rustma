@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component FinishedModule inherits Rectangle {
+    in-out property <string> name: "Complete!";
+    in property <string> distro-name: "";
+
+    VerticalLayout {
+        padding: Theme.grid-unit;
+        spacing: 5px;
+
+        Text {
+            text: "Your device is now ready.\n\nEnjoy " + root.distro-name + "!";
+            color: Theme.text;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+            vertical-stretch: 0;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+
+        Image {
+            width: 100%;
+            source: @image-url("assets/initialstart/modules/finished/contents/ui/konqi-calling.png");
+            image-fit: contain;
+            horizontal-alignment: center;
+            vertical-stretch: 0;
+        }
+    }
+}

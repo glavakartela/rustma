@@ -1,0 +1,330 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+
+component FormCard inherits Rectangle {
+    background: Theme.view-background;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.view-background.mix(Theme.text, 0.15);
+    clip: true;
+
+    VerticalLayout {
+        @children
+    }
+}
+
+component FormSwitchDelegate inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    min-height: Theme.grid-unit * 2.5;
+    background: ta.pressed ? Theme.highlight.transparentize(0.8) :
+                ta.has-hover ? Theme.highlight.transparentize(0.9) : transparent;
+
+    animate background { duration: Theme.very-short-duration; }
+
+    ta := TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 2;
+        padding-bottom: Theme.small-spacing * 2;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            // Exact Plasma 6 Breeze SwitchIndicator (36x18, 12px groove, 18x18 handle)
+            Rectangle {
+                width: 36px;
+                height: 18px;
+                background: transparent;
+
+                Rectangle {
+                    x: 0px;
+                    y: 3px;
+                    width: parent.width;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Theme.dark ? #3c4045 : #d5d9dc;
+                    border-width: 1px;
+                    border-color: root.checked ? Theme.highlight : (Theme.dark ? #565b61 : #8c949c);
+                    animate border-color { duration: Theme.short-duration; }
+                }
+
+                Rectangle {
+                    visible: knob.x > 0.5px;
+                    x: 0px;
+                    y: 3px;
+                    width: knob.x + knob.width / 2;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: #3daee980;
+                    border-width: 1px;
+                    border-color: Theme.highlight;
+                }
+
+                knob := Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    y: 0px;
+                    x: root.checked ? parent.width - self.width : 0px;
+                    background: Theme.dark ? #292c30 : #fcfcfc;
+                    border-width: 1px;
+                    border-color: (ta.pressed || ta.has-hover)
+                        ? Theme.highlight
+                        : (Theme.dark ? #565b61 : #8c949c);
+
+                    animate x { duration: Theme.short-duration; easing: ease-out; }
+                    animate border-color { duration: Theme.short-duration; }
+                }
+            }
+        }
+    }
+}
+
+component FormRadioDelegate inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked: false;
+    callback clicked();
+
+    min-height: Theme.grid-unit * 2.4;
+    background: ta.pressed ? Theme.highlight.transparentize(0.8) :
+                ta.has-hover ? Theme.highlight.transparentize(0.9) : transparent;
+
+    animate background { duration: Theme.very-short-duration; }
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 2;
+        padding-bottom: Theme.small-spacing * 2;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: root.checked ? Theme.highlight : Theme.disabled-text;
+
+                animate border-color { duration: Theme.very-short-duration; }
+
+                Rectangle {
+                    width: parent.width * 0.5;
+                    height: parent.height * 0.5;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: self.width / 2;
+                    background: Theme.highlight;
+                    opacity: root.checked ? 1.0 : 0.0;
+
+                    animate opacity { duration: Theme.very-short-duration; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component SearchField inherits Rectangle {
+    in-out property <string> text: "";
+    callback edited(string);
+
+    height: max(Theme.grid-unit * 2, Theme.icon-small + Theme.small-spacing * 2);
+    background: Theme.view-background;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.highlight : Theme.view-background.mix(Theme.text, 0.25);
+
+    animate border-color { duration: Theme.very-short-duration; }
+
+    HorizontalLayout {
+        padding-left: Theme.small-spacing;
+        padding-right: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: @image-url("icons/edit-find.svg");
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                colorize: Theme.disabled-text;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+
+            if root.text == "" : Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Search...";
+                color: Theme.disabled-text;
+                vertical-alignment: center;
+            }
+
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                color: Theme.text;
+                vertical-alignment: center;
+                single-line: true;
+                edited => {
+                    root.edited(self.text);
+                }
+            }
+        }
+
+        if root.text != "" : VerticalLayout {
+            alignment: center;
+
+            TouchArea {
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                }
+
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: @image-url("icons/edit-clear.svg");
+                    colorize: Theme.text;
+                }
+            }
+        }
+    }
+}
+
+export component TimeModule inherits Rectangle {
+    out property <string> module-name: "Time and Date";
+    in-out property <bool> is-24-hour-time: false;
+    in property <[string]> time-zones: [];
+    in-out property <string> filter-string: "";
+    in-out property <string> current-time-zone: "";
+
+    callback toggled-24-hour-time(bool);
+    callback filter-string-changed(string);
+    callback time-zone-selected(string);
+
+    private property <length> card-width: min(Theme.grid-unit * 30, max(0px, root.width - Theme.grid-unit * 2));
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding-top: Theme.grid-unit;
+        padding-bottom: Theme.large-spacing;
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            padding-left: Theme.grid-unit;
+            padding-right: Theme.grid-unit;
+
+            Text {
+                text: "Select your time zone and preferred time format.";
+                color: Theme.text;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            FormCard {
+                width: root.card-width;
+
+                FormSwitchDelegate {
+                    text: "24-Hour Format";
+                    checked <=> root.is-24-hour-time;
+                    toggled(val) => {
+                        root.toggled-24-hour-time(val);
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+
+            FormCard {
+                width: root.card-width;
+                height: parent.height;
+
+                VerticalLayout {
+                    padding: Theme.large-spacing;
+
+                    SearchField {
+                        text <=> root.filter-string;
+                        edited(val) => {
+                            root.filter-string-changed(val);
+                        }
+                    }
+                }
+
+                ListView {
+                    vertical-stretch: 1;
+
+                    for tz in root.time-zones : FormRadioDelegate {
+                        text: tz;
+                        checked: root.current-time-zone == tz;
+                        clicked => {
+                            if (tz != root.current-time-zone) {
+                                root.current-time-zone = tz;
+                                root.time-zone-selected(tz);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

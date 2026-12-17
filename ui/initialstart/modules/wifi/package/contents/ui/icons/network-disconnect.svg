@@ -1,0 +1,6 @@
+<!-- file: icons/network-disconnect.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M2 11v2h2.5v2H8v-1.5h2v-1H8v-1h2v-1H8V9H4.5v2H2z" fill="#000000"/>
+  <path d="M15 9v6h4.5v-2H22v-2h-2.5V9H15zm1 1h2.5v4H16v-4z" fill="#000000"/>
+  <path d="M13.8 6.5L15 7.1 10.2 17.5 9 16.9Z" fill="#000000"/>
+</svg>
