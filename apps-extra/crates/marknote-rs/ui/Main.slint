@@ -1,0 +1,992 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Marknote — KDE Plasma Mobile Markdown Notes (Rust + Slint)
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    PlaceholderMessage,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct NotebookItem {
+    name: string,
+    count-text: string,
+    selected: bool,
+}
+
+export struct NoteListItem {
+    title: string,
+    snippet: string,
+    notebook: string,
+    modified-text: string,
+    path: string,
+}
+
+export struct PreviewBlock {
+    // 0=Paragraph, 1=H1, 2=H2, 3=H3, 4=Bullet, 5=ChecklistUnchecked, 6=ChecklistChecked, 7=Code, 8=Quote, 9=Rule
+    kind: int,
+    text: string,
+    source-line: int,
+}
+
+component FormatChip inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+
+    width: 38px;
+    height: 30px;
+    border-radius: Theme.corner-radius;
+    background: ta.pressed ? Theme.button-pressed : Theme.button-bg;
+    border-width: 1px;
+    border-color: ta.pressed ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    Text {
+        text: root.label;
+        color: Theme.text;
+        font-size: 12.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Main inherits Window {
+    title: "Marknote";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Breeze Icons
+    in property <image> icon-menu;
+    in property <image> icon-add;
+    in property <image> icon-folder-new;
+    in property <image> icon-notebook;
+    in property <image> icon-note;
+    in property <image> icon-search;
+    in property <image> icon-back;
+    in property <image> icon-delete;
+    in property <image> icon-keyboard;
+    in property <image> icon-preview;
+    in property <image> icon-edit;
+    in property <image> icon-close;
+
+    // List view state
+    in property <string> active-notebook-name: "All Notes";
+    in property <[NotebookItem]> notebooks: [];
+    in property <[NoteListItem]> notes: [];
+    in-out property <bool> search-open: false;
+    in-out property <string> search-query: "";
+    in-out property <bool> drawer-open: false;
+
+    // Editor view state (smooth horizontal push/pop)
+    in-out property <bool> editor-open: false;
+    in-out property <bool> preview-mode: false;
+    in-out property <string> editor-title: "";
+    in-out property <string> editor-content: "";
+    in property <string> editor-status: "Saved";
+    in property <[PreviewBlock]> preview-blocks: [];
+
+    // Dialogs & Keyboard
+    in-out property <bool> new-notebook-open: false;
+    in-out property <string> new-notebook-name: "";
+    in-out property <bool> delete-confirm-open: false;
+    in-out property <bool> keyboard-open: false;
+    // 0 = none, 1 = search, 2 = title, 3 = editor content, 4 = new notebook
+    in-out property <int> kb-target: 0;
+
+    // Callbacks
+    callback select-notebook(int);
+    callback create-notebook(string);
+    callback create-note();
+    callback open-note(int);
+    callback close-editor();
+    callback search-changed(string);
+    callback editor-title-changed(string);
+    callback editor-content-changed(string);
+    callback insert-format(string);
+    callback toggle-checklist(int);
+    callback confirm-delete-note();
+    callback kb-key-pressed(string);
+
+    // PAGE 0: Notes List Page
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        x: root.editor-open ? -48px : 0px;
+        opacity: root.editor-open ? 0.35 : 1.0;
+        animate x, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            // Kirigami Header
+            Rectangle {
+                height: Theme.header-height;
+                background: Theme.header-bg;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+
+                    BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-menu;
+                        active: root.drawer-open;
+                        clicked => { root.drawer-open = true; }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.active-notebook-name;
+                        color: Theme.text;
+                        font-size: 16.5px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-search;
+                        active: root.search-open;
+                        clicked => {
+                            root.search-open = !root.search-open;
+                            if (root.search-open) {
+                                root.kb-target = 1;
+                                root.keyboard-open = true;
+                            } else {
+                                root.search-query = "";
+                                root.search-changed("");
+                                root.keyboard-open = false;
+                            }
+                        }
+                    }
+
+                    BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-folder-new;
+                        clicked => {
+                            root.new-notebook-name = "";
+                            root.new-notebook-open = true;
+                            root.kb-target = 4;
+                            root.keyboard-open = true;
+                        }
+                    }
+
+                    BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-add;
+                        clicked => { root.create-note(); }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.separator;
+                }
+            }
+
+            // Collapsible Search Bar
+            Rectangle {
+                height: root.search-open ? 50px : 0px;
+                opacity: root.search-open ? 1.0 : 0.0;
+                visible: self.height > 1px;
+                clip: true;
+                background: Theme.window-bg;
+                animate height, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+
+                    BreezeInputBox {
+                        horizontal-stretch: 1;
+                        text <=> root.search-query;
+                        placeholder: "Search notes...";
+                        leading-icon: root.icon-search;
+                        active: root.keyboard-open && root.kb-target == 1;
+                        tapped => {
+                            root.kb-target = 1;
+                            root.keyboard-open = true;
+                        }
+                        edited(q) => { root.search-changed(q); }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.separator;
+                }
+            }
+
+            // Notes List Body
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.view-bg;
+
+                if root.notes.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-note;
+                    title: root.search-query == "" ? "No notes yet" : "No matching notes";
+                    subtitle: root.search-query == ""
+                        ? "Create a Markdown note stored in ~/Notes."
+                        : "Try a different search query.";
+                    action-text: root.search-query == "" ? "New Note" : "";
+                    action-icon: root.icon-add;
+                    action-clicked => { root.create-note(); }
+                }
+
+                if root.notes.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: notes-col.preferred-height + (root.keyboard-open ? 242px : 0px);
+
+                    notes-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 8px;
+
+                        for note[idx] in root.notes : FormCard {
+                            background: nt.pressed ? Theme.button-pressed : Theme.card-bg;
+                            border-color: nt.pressed ? Theme.highlight : Theme.border;
+                            animate background, border-color { duration: Theme.press-duration; }
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 5px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: note.title;
+                                        color: Theme.text;
+                                        font-size: 14.5px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    Rectangle {
+                                        height: 20px;
+                                        border-radius: 4px;
+                                        background: #3daee922;
+                                        border-width: 1px;
+                                        border-color: #3daee955;
+
+                                        HorizontalLayout {
+                                            padding-left: 6px;
+                                            padding-right: 6px;
+                                            Text {
+                                                text: note.notebook;
+                                                color: Theme.highlight;
+                                                font-size: 10.5px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: note.snippet;
+                                    color: Theme.secondary-text;
+                                    font-size: 12.5px;
+                                    wrap: word-wrap;
+                                    max-height: 36px;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: note.modified-text;
+                                    color: Theme.disabled-text;
+                                    font-size: 11px;
+                                }
+                            }
+
+                            nt := TouchArea {
+                                clicked => {
+                                    root.keyboard-open = false;
+                                    root.open-note(idx);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // PAGE 1: Note Editor / Preview Page (smooth 240ms OutExpo push/pop)
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        x: root.editor-open ? 0px : parent.width;
+        visible: self.x < parent.width;
+        background: Theme.view-bg;
+        animate x { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea {}
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            // Editor Kirigami Header
+            Rectangle {
+                height: Theme.header-height;
+                background: Theme.header-bg;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+
+                    BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-back;
+                        clicked => {
+                            root.keyboard-open = false;
+                            root.close-editor();
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+
+                        Text {
+                            text: root.editor-title == "" ? "Untitled Note" : root.editor-title;
+                            color: Theme.text;
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.editor-status;
+                            color: Theme.disabled-text;
+                            font-size: 10.5px;
+                        }
+                    }
+
+                    // Edit / Preview Toggle
+                    BreezeButton {
+                        height: 34px;
+                        y: (parent.height - self.height) / 2;
+                        text: root.preview-mode ? "Edit" : "Preview";
+                        icon: root.preview-mode ? root.icon-edit : root.icon-preview;
+                        active: root.preview-mode;
+                        font-size: 12px;
+                        clicked => {
+                            root.preview-mode = !root.preview-mode;
+                            if (root.preview-mode) {
+                                root.keyboard-open = false;
+                            }
+                        }
+                    }
+
+                    if !root.preview-mode : BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-keyboard;
+                        active: root.keyboard-open;
+                        clicked => {
+                            root.kb-target = 3;
+                            root.keyboard-open = !root.keyboard-open;
+                        }
+                    }
+
+                    BreezeToolButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: root.icon-delete;
+                        destructive: true;
+                        clicked => {
+                            root.keyboard-open = false;
+                            root.delete-confirm-open = true;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.separator;
+                }
+            }
+
+            // Title input + Markdown Formatting Toolbar (in Edit mode)
+            if !root.preview-mode : Rectangle {
+                height: 92px;
+                background: Theme.window-bg;
+
+                VerticalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 8px;
+
+                    BreezeInputBox {
+                        text <=> root.editor-title;
+                        placeholder: "Note title";
+                        active: root.keyboard-open && root.kb-target == 2;
+                        tapped => {
+                            root.kb-target = 2;
+                            root.keyboard-open = true;
+                        }
+                        edited(t) => { root.editor-title-changed(t); }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        FormatChip { label: "H1"; clicked => { root.insert-format("h1"); } }
+                        FormatChip { label: "H2"; clicked => { root.insert-format("h2"); } }
+                        FormatChip { label: "B"; clicked => { root.insert-format("bold"); } }
+                        FormatChip { label: "I"; clicked => { root.insert-format("italic"); } }
+                        FormatChip { label: "•"; clicked => { root.insert-format("bullet"); } }
+                        FormatChip { label: "☐"; clicked => { root.insert-format("check"); } }
+                        FormatChip { label: "`"; clicked => { root.insert-format("code"); } }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.separator;
+                }
+            }
+
+            // Editor / Preview Canvas
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.view-bg;
+                clip: true;
+
+                // Edit Mode
+                if !root.preview-mode : Flickable {
+                    width: parent.width;
+                    height: parent.height - (root.keyboard-open ? 242px : 0px);
+                    content-height: max(self.height, editor-input.preferred-height + 32px);
+
+                    Rectangle {
+                        width: parent.width;
+                        height: max(parent.height, editor-input.preferred-height + 32px);
+                        background: Theme.view-bg;
+
+                        if root.editor-content == "" : Text {
+                            x: 14px;
+                            y: 12px;
+                            text: "Write in Markdown...";
+                            color: Theme.disabled-text;
+                            font-size: 13.5px;
+                        }
+
+                        editor-input := TextInput {
+                            x: 14px;
+                            y: 12px;
+                            width: parent.width - 28px;
+                            height: max(parent.height - 24px, self.preferred-height);
+                            text <=> root.editor-content;
+                            color: Theme.text;
+                            font-size: 13.5px;
+                            single-line: false;
+                            wrap: word-wrap;
+                            edited => { root.editor-content-changed(self.text); }
+                            changed has-focus => {
+                                if (self.has-focus) {
+                                    root.kb-target = 3;
+                                    root.keyboard-open = true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Preview Mode (cleanly renders headings, bullets, interactive checklists, code, quotes)
+                if root.preview-mode : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: prev-col.preferred-height + 24px;
+
+                    prev-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 16px;
+                        spacing: 10px;
+
+                        Text {
+                            text: root.editor-title;
+                            color: Theme.highlight;
+                            font-size: 12px;
+                            font-weight: 600;
+                        }
+
+                        for blk in root.preview-blocks : Rectangle {
+                            background: transparent;
+                            preferred-height: blk.kind == 9 ? 10px : blk-content.preferred-height;
+
+                            blk-content := VerticalLayout {
+                                width: parent.width;
+
+                                if blk.kind == 1 : Text {
+                                    text: blk.text;
+                                    color: Theme.text;
+                                    font-size: 22px;
+                                    font-weight: 700;
+                                    wrap: word-wrap;
+                                }
+
+                                if blk.kind == 2 : Text {
+                                    text: blk.text;
+                                    color: Theme.text;
+                                    font-size: 18px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                }
+
+                                if blk.kind == 3 : Text {
+                                    text: blk.text;
+                                    color: Theme.text;
+                                    font-size: 15.5px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                }
+
+                                if blk.kind == 0 : Text {
+                                    text: blk.text;
+                                    color: #e6eaee;
+                                    font-size: 13.5px;
+                                    wrap: word-wrap;
+                                }
+
+                                if blk.kind == 4 : HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: "•";
+                                        color: Theme.highlight;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: blk.text;
+                                        color: #e6eaee;
+                                        font-size: 13.5px;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                if blk.kind == 5 || blk.kind == 6 : Rectangle {
+                                    border-radius: 4px;
+                                    background: chk-ta.pressed ? Theme.button-bg : transparent;
+
+                                    HorizontalLayout {
+                                        padding-top: 2px;
+                                        padding-bottom: 2px;
+                                        spacing: 8px;
+
+                                        Rectangle {
+                                            width: 18px;
+                                            height: 18px;
+                                            y: 1px;
+                                            border-radius: 3px;
+                                            background: blk.kind == 6 ? Theme.highlight : Theme.input-bg;
+                                            border-width: 1px;
+                                            border-color: blk.kind == 6 ? Theme.highlight : Theme.border;
+
+                                            if blk.kind == 6 : Text {
+                                                text: "✓";
+                                                color: #ffffff;
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: blk.text;
+                                            color: blk.kind == 6 ? Theme.disabled-text : #e6eaee;
+                                            font-size: 13.5px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
+                                    chk-ta := TouchArea {
+                                        clicked => { root.toggle-checklist(blk.source-line); }
+                                    }
+                                }
+
+                                if blk.kind == 7 : Rectangle {
+                                    border-radius: Theme.corner-radius;
+                                    background: #1c2024;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+
+                                    HorizontalLayout {
+                                        padding: 10px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: blk.text;
+                                            color: #a8d8f0;
+                                            font-family: "monospace";
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+                                }
+
+                                if blk.kind == 8 : HorizontalLayout {
+                                    spacing: 10px;
+                                    Rectangle {
+                                        width: 3px;
+                                        border-radius: 2px;
+                                        background: Theme.highlight;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: blk.text;
+                                        color: Theme.secondary-text;
+                                        font-size: 13px;
+                                        font-italic: true;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                if blk.kind == 9 : Rectangle {
+                                    height: 1px;
+                                    background: Theme.separator;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Notebooks Slide-Over Drawer (smooth 240ms OutExpo)
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.drawer-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+
+        TouchArea { clicked => { root.drawer-open = false; } }
+
+        Rectangle {
+            y: 0px;
+            width: 268px;
+            height: parent.height;
+            x: root.drawer-open ? 0px : -268px;
+            background: Theme.window-bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate x { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 8px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Notebooks";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        BreezeToolButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: root.icon-close;
+                            clicked => { root.drawer-open = false; }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                }
+
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: nb-col.preferred-height;
+
+                    nb-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 8px;
+                        spacing: 4px;
+
+                        for nb[idx] in root.notebooks : Rectangle {
+                            height: 44px;
+                            border-radius: Theme.corner-radius;
+                            background: nb.selected ? #3daee926
+                                : nb-ta.pressed ? Theme.button-pressed : transparent;
+                            border-width: 1px;
+                            border-color: nb.selected ? Theme.highlight : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 10px;
+
+                                Image {
+                                    width: 18px;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                    source: root.icon-notebook;
+                                    colorize: nb.selected ? Theme.highlight : Theme.secondary-text;
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: nb.name;
+                                    color: nb.selected ? Theme.highlight : Theme.text;
+                                    font-size: 13.5px;
+                                    font-weight: nb.selected ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: nb.count-text;
+                                    color: Theme.disabled-text;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            nb-ta := TouchArea {
+                                clicked => {
+                                    root.drawer-open = false;
+                                    root.select-notebook(idx);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 54px;
+                    background: Theme.window-bg;
+
+                    Rectangle {
+                        y: 0px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+
+                    HorizontalLayout {
+                        padding: 10px;
+
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            text: "New Notebook";
+                            icon: root.icon-folder-new;
+                            clicked => {
+                                root.drawer-open = false;
+                                root.new-notebook-name = "";
+                                root.new-notebook-open = true;
+                                root.kb-target = 4;
+                                root.keyboard-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // New Notebook Dialog
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.new-notebook-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea {
+            clicked => {
+                root.new-notebook-open = false;
+                root.keyboard-open = false;
+            }
+        }
+
+        FormCard {
+            width: min(parent.width - 32px, 320px);
+            height: 162px;
+            x: (parent.width - self.width) / 2;
+            y: root.keyboard-open ? 120px : (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "New Notebook";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                BreezeInputBox {
+                    text <=> root.new-notebook-name;
+                    placeholder: "Notebook name (e.g. Work, Journal)";
+                    active: root.keyboard-open && root.kb-target == 4;
+                    tapped => {
+                        root.kb-target = 4;
+                        root.keyboard-open = true;
+                    }
+                    accepted(name) => {
+                        root.new-notebook-open = false;
+                        root.keyboard-open = false;
+                        root.create-notebook(name);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.new-notebook-open = false;
+                            root.keyboard-open = false;
+                        }
+                    }
+
+                    BreezeButton {
+                        text: "Create";
+                        primary: true;
+                        clicked => {
+                            root.new-notebook-open = false;
+                            root.keyboard-open = false;
+                            root.create-notebook(root.new-notebook-name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Delete Note Confirmation Dialog
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.delete-confirm-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea { clicked => { root.delete-confirm-open = false; } }
+
+        FormCard {
+            width: min(parent.width - 36px, 310px);
+            height: 152px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                Text {
+                    text: "Delete Note?";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: "Permanently delete \"" + root.editor-title + "\"?";
+                    color: Theme.secondary-text;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => { root.delete-confirm-open = false; }
+                    }
+
+                    BreezeButton {
+                        text: "Delete";
+                        icon: root.icon-delete;
+                        destructive: true;
+                        clicked => {
+                            root.delete-confirm-open = false;
+                            root.confirm-delete-note();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Embedded smoothly animated VirtualKeyboard
+    VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.keyboard-open ? parent.height - self.height : parent.height;
+        visible: self.y < parent.height;
+        animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => { root.kb-key-pressed(k); }
+        hide-requested => { root.keyboard-open = false; }
+    }
+}
