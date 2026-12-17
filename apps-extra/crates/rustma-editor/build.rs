@@ -3,9 +3,9 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=../../../ui/keyboard/VirtualKeyboard.slint");
-    println!("cargo:rerun-if-changed=../../ui-common/Theme.slint");
-    println!("cargo:rerun-if-changed=../../ui-common/Kirigami.slint");
+    println!("cargo:rerun-if-changed=../../../ui/kit/Theme.slint");
+    println!("cargo:rerun-if-changed=../../../ui/kit/Kirigami.slint");
     let config = slint_build::CompilerConfiguration::new()
-        .with_include_paths(vec!["../../ui-common".into(), "../../../ui/keyboard".into()]);
+        .with_include_paths(vec!["../../../ui/kit".into(), "../../../ui/keyboard".into()]);
     slint_build::compile_with_config("ui/Main.slint", config).unwrap();
 }

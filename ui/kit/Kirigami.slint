@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Authentic KDE Plasma 6 Breeze Dark / Kirigami 6 reusable UI controls.
+// Authentic KDE Plasma 6 Breeze / Kirigami 6 reusable UI controls.
 import { Theme } from "Theme.slint";
 
 /// Exact Plasma 6 Breeze QQC2 SwitchIndicator matching
@@ -77,8 +77,8 @@ export component SwitchIndicator inherits Rectangle {
     }
 }
 
-/// Authentic Breeze Dark push button (5px radius, #292c30 bg, 1px #3e4349 border,
-/// #3daee9 border on hover/active, crisp 16px Breeze icon, 90ms press animation).
+/// Authentic Breeze push button (5px radius, Theme.button-bg, 1px Theme.border,
+/// Theme.highlight border on hover/active, crisp 16px Breeze icon, 90ms press animation).
 export component BreezeButton inherits Rectangle {
     in property <string> text: "";
     in property <image> icon;
@@ -156,7 +156,7 @@ export component BreezeButton inherits Rectangle {
     }
 }
 
-/// Authentic Breeze Dark toolbar icon button (5px radius, transparent idle, #3daee9 border on active/hover).
+/// Authentic Breeze toolbar icon button (5px radius, transparent idle, Theme.highlight border on active/hover).
 export component BreezeToolButton inherits Rectangle {
     in property <image> icon;
     in property <length> icon-size: 22px;
@@ -203,7 +203,7 @@ export component BreezeToolButton inherits Rectangle {
     }
 }
 
-/// Authentic Kirigami InlineMessage banner (#292c30 bg, 1px accent border).
+/// Authentic Kirigami InlineMessage banner (Theme.button-bg, 1px accent border).
 export component InlineMessage inherits Rectangle {
     in property <string> text: "";
     in property <image> icon;
@@ -341,7 +341,7 @@ export component PlaceholderMessage inherits Rectangle {
     }
 }
 
-/// Authentic Kirigami FormCard container (#232629 bg, 1px #3e4349 border, 5px radius).
+/// Authentic Kirigami FormCard container (Theme.card-bg, 1px Theme.border, 5px radius).
 export component FormCard inherits Rectangle {
     border-radius: Theme.corner-radius;
     background: Theme.card-bg;
@@ -357,7 +357,7 @@ export component FormSeparator inherits Rectangle {
     background: Theme.separator;
 }
 
-/// Authentic Kirigami NavigationTabBar item (#202326 bg, 2px #3daee9 top bar on active tab).
+/// Authentic Kirigami NavigationTabBar item (2px Theme.highlight top bar on active tab).
 export component NavTabItem inherits Rectangle {
     in property <string> label;
     in property <image> icon;
@@ -408,7 +408,7 @@ export component NavTabItem inherits Rectangle {
     }
 }
 
-/// Breeze Dark single-line input box (works with both hardware keyboard and embedded VirtualKeyboard).
+/// Breeze single-line input box (works with both hardware keyboard and embedded VirtualKeyboard).
 export component BreezeInputBox inherits Rectangle {
     in-out property <string> text: "";
     in property <string> placeholder: "";

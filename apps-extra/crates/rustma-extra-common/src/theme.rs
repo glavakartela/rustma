@@ -41,7 +41,7 @@ pub struct ThemeDef {
     pub builtin: bool,
 }
 
-/// Resolved Slint color palette ready to apply to `global Theme` in `ui-common/Theme.slint`.
+/// Resolved Slint color palette ready to apply to `global Theme` in `ui/kit/Theme.slint`.
 #[derive(Clone, Debug)]
 pub struct ThemePalette {
     pub id: String,
