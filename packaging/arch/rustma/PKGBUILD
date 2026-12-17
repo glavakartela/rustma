@@ -4,19 +4,23 @@
 #
 # Ready for https://github.com/glavakartela/PKGBUILDs-whyred
 # Standalone Rust + Slint Plasma Mobile DE (shell, Wayland IM keyboard,
-# initial start, settings, and full mobile app suite) - runs natively on
-# kwin_wayland without requiring KDE Plasma (plasma-workspace / plasma-mobile).
+# initial start, settings, and mobile app suite) running natively on
+# kwin_wayland without requiring plasma-workspace or plasma-mobile.
 
 pkgname=rustma
 pkgver=0.5.0
 pkgrel=1
-pkgdesc='Standalone Rust + Slint Plasma Mobile desktop environment, Wayland virtual keyboard, settings, and mobile app suite'
+pkgdesc='Standalone Rust + Slint mobile desktop environment, Wayland virtual keyboard, settings, and app suite'
 arch=('x86_64' 'aarch64')
 url='https://github.com/glavakartela/rustma'
 license=('GPL-2.0-or-later')
 depends=(
     'kwin'
+    'kconfig'
+    'kservice'
     'dbus'
+    'systemd'
+    'glib2'
     'wayland'
     'libxkbcommon'
     'fontconfig'
@@ -37,6 +41,10 @@ makedepends=(
     'libxkbcommon'
 )
 optdepends=(
+    'xorg-xwayland: Run legacy X11 applications inside Wayland session'
+    'spectacle: Screenshot capture from Quick Settings'
+    'wf-recorder: Screen recording from Quick Settings'
+    'iio-sensor-proxy: Automatic display rotation via monitor-sensor'
     'bluez-utils: Bluetooth management in Settings and Quick Settings'
     'brightnessctl: Hardware display brightness control'
     'power-profiles-daemon: Power profile switching'
@@ -66,50 +74,26 @@ sha256sums=('SKIP')
 prepare() {
     cd "$srcdir/$pkgname"
     export RUSTUP_TOOLCHAIN=stable
-    for manifest in \
-        Cargo.toml \
-        plasma-settings-rs/Cargo.toml \
-        apps-comm/Cargo.toml \
-        apps-utils/Cargo.toml \
-        apps-extra/Cargo.toml; do
-        cargo fetch --locked --manifest-path "$manifest" --target "$(rustc -vV | sed -n 's/host: //p')"
-    done
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
     cd "$srcdir/$pkgname"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR="$srcdir/$pkgname/target"
-
-    # 1. Core shell, Wayland input-method virtual keyboard, initial-start wizard & envmanager
-    cargo build --frozen --release --bins
-
-    # 2. Native Rustma Settings (works standalone without KDE Plasma KCM .so plugins)
-    cargo build --frozen --release --manifest-path plasma-settings-rs/Cargo.toml --bins
-
-    # 3. Communications & calculator apps (kcalc, dialer, phonebook, spacebar)
-    cargo build --frozen --release --manifest-path apps-comm/Cargo.toml --bins
-
-    # 4. Utility apps (kclock, kweather, qmlkonsole)
-    cargo build --frozen --release --manifest-path apps-utils/Cargo.toml --bins
-
-    # 5. Extra apps (koko, krecorder, marknote, files, sysmon, ark, dolphin)
-    cargo build --frozen --release --manifest-path apps-extra/Cargo.toml --bins
+    cargo build --frozen --release --workspace --bins
 }
 
 check() {
     cd "$srcdir/$pkgname"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR="$srcdir/$pkgname/target"
-    cargo test --frozen --lib
-    cargo test --frozen --manifest-path plasma-settings-rs/Cargo.toml
-    cargo test --frozen --manifest-path apps-extra/Cargo.toml
+    cargo test --frozen --workspace
 }
 
 package() {
     cd "$srcdir/$pkgname"
 
-    # All 19 binaries share CARGO_TARGET_DIR="$srcdir/$pkgname/target"
     for bin in \
         plasma_mobile \
         plasma-mobile-keyboard \
@@ -133,13 +117,13 @@ package() {
         install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
     done
 
-    # Standalone Wayland session launchers (works natively via DRM or nested)
+    # Standalone Wayland session launchers (native DRM or nested)
     install -Dm755 "scripts/start-plasma-mobile-rust.sh" \
         "$pkgdir/usr/bin/start-plasma-mobile-rust"
     install -Dm755 "scripts/plasma-mobile-rust-client.sh" \
         "$pkgdir/usr/bin/plasma-mobile-rust-client"
 
-    # Wayland display-manager session entry (SDDM, greetd, etc.)
+    # Wayland display manager session entry (SDDM, greetd, etc.)
     install -Dm644 /dev/stdin "$pkgdir/usr/share/wayland-sessions/plasma-mobile-rust.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
@@ -207,7 +191,6 @@ EOF
     _desktop "org.rustma.dolphin"    "Dolphin"        "File Manager"          "System;FileManager;"      "/usr/bin/rustma-dolphin %u" \
         "inode/directory;"
 
-    # License & docs
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

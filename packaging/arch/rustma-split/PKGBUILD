@@ -27,30 +27,44 @@ sha256sums=('SKIP')
 prepare() {
     cd "$srcdir/$pkgbase"
     export RUSTUP_TOOLCHAIN=stable
-    for manifest in \
-        Cargo.toml \
-        plasma-settings-rs/Cargo.toml \
-        apps-comm/Cargo.toml \
-        apps-utils/Cargo.toml \
-        apps-extra/Cargo.toml; do
-        cargo fetch --locked --manifest-path "$manifest" --target "$(rustc -vV | sed -n 's/host: //p')"
-    done
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
     cd "$srcdir/$pkgbase"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR="$srcdir/$pkgbase/target"
-    cargo build --frozen --release --bins
-    cargo build --frozen --release --manifest-path plasma-settings-rs/Cargo.toml --bins
-    cargo build --frozen --release --manifest-path apps-comm/Cargo.toml --bins
-    cargo build --frozen --release --manifest-path apps-utils/Cargo.toml --bins
-    cargo build --frozen --release --manifest-path apps-extra/Cargo.toml --bins
+    cargo build --frozen --release --workspace --bins
 }
 
 package_rustma-shell() {
-    pkgdesc='Rustma Plasma Mobile Wayland shell, Folio/Halcyon homescreens, and Wayland virtual keyboard'
-    depends=('kwin' 'dbus' 'wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts' 'noto-fonts-emoji' 'pipewire' 'wireplumber' 'networkmanager')
+    pkgdesc='Rustma mobile Wayland shell, Folio/Halcyon homescreens, and Wayland virtual keyboard'
+    depends=(
+        'kwin'
+        'kconfig'
+        'kservice'
+        'dbus'
+        'systemd'
+        'glib2'
+        'wayland'
+        'libxkbcommon'
+        'fontconfig'
+        'breeze-icons'
+        'noto-fonts'
+        'noto-fonts-emoji'
+        'pipewire'
+        'wireplumber'
+        'networkmanager'
+    )
+    optdepends=(
+        'xorg-xwayland: Run legacy X11 apps in Wayland'
+        'spectacle: Screenshot capture from Quick Settings'
+        'wf-recorder: Screen recording from Quick Settings'
+        'iio-sensor-proxy: Automatic screen rotation'
+        'bluez-utils: Bluetooth toggle in Quick Settings'
+        'brightnessctl: Display brightness slider'
+        'power-profiles-daemon: Power profiles'
+    )
     provides=('plasma-mobile-rust' 'plasma-mobile-keyboard')
 
     cd "$srcdir/$pkgbase"
@@ -86,8 +100,15 @@ EOF
 }
 
 package_rustma-settings() {
-    pkgdesc='Standalone Rustma Plasma Mobile System Settings (themes, audio, keyboard, display, power, about)'
-    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts')
+    pkgdesc='Standalone Rustma mobile system settings'
+    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts' 'dbus' 'systemd' 'networkmanager')
+    optdepends=(
+        'bluez-utils: Bluetooth management'
+        'brightnessctl: Display brightness control'
+        'power-profiles-daemon: Power profiles'
+        'modemmanager: Cellular settings'
+        'wl-clipboard: Copy System Info to clipboard'
+    )
 
     cd "$srcdir/$pkgbase"
     install -Dm755 "target/release/plasma-settings" "$pkgdir/usr/bin/plasma-settings"
@@ -107,17 +128,20 @@ EOF
 }
 
 package_rustma-apps() {
-    pkgdesc='Rustma mobile application suite (Ark, Dolphin, Files, Koko, KRecorder, Marknote, SysMon, KCalc, Dialer, Phonebook, Spacebar, KClock, KWeather, QMLKonsole)'
+    pkgdesc='Rustma mobile app suite (Ark, Dolphin, Files, Koko, KRecorder, Marknote, SysMon, KCalc, Dialer, Phonebook, Spacebar, KClock, KWeather, QMLKonsole)'
     depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts')
     optdepends=(
         'tar: Tar archive support in Ark'
+        'gzip: Gzip support in Ark'
+        'xz: XZ support in Ark'
+        'bzip2: Bzip2 support in Ark'
+        'zstd: Zstd support in Ark'
         'zip: ZIP creation in Ark'
         'unzip: ZIP extraction in Ark'
         'p7zip: 7z support in Ark'
         'unrar: RAR support in Ark'
-        'zstd: Zstd support in Ark'
         'pipewire: Voice recording in KRecorder'
-        'xdg-utils: External file opening in Dolphin/Files'
+        'xdg-utils: Open external files from Dolphin and Files'
     )
 
     cd "$srcdir/$pkgbase"
@@ -159,6 +183,6 @@ package_rustma-apps() {
 }
 
 package_rustma() {
-    pkgdesc='Complete Rustma Plasma Mobile desktop environment (meta package)'
+    pkgdesc='Complete Rustma mobile desktop environment (meta package)'
     depends=('rustma-shell' 'rustma-settings' 'rustma-apps')
 }
