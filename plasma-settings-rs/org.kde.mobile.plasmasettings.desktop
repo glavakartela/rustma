@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[ru]=Настройки
+Comment=Touch-friendly settings application (Rust)
+Comment[ru]=Приложение настроек для сенсорных экранов (Rust)
+Exec=plasma-settings
+Icon=org.kde.mobile.plasmasettings
+Categories=Qt;KDE;Settings;
+X-KDE-FormFactors=handset,tablet,desktop
