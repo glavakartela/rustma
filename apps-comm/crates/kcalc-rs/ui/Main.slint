@@ -1,0 +1,1038 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "Theme.slint";
+import { BreezeButton, BreezeToolButton, PlaceholderMessage, FormCard } from "Kirigami.slint";
+
+export struct HistoryRow {
+    expression: string,
+    result: string,
+    timestamp: string,
+}
+
+component CalcKey inherits Rectangle {
+    in property <string> label;
+    in property <bool> operator-style: false;
+    in property <bool> accent-style: false;
+    in property <bool> danger-style: false;
+    in property <bool> active: false;
+    in property <bool> key-enabled: true;
+    in property <length> font-size: 20px;
+    in property <image> icon;
+    callback clicked();
+
+    background: transparent;
+
+    // Inner animated Breeze Dark keycap (subtle 1px inset press feedback)
+    Rectangle {
+        x: touch.pressed && root.key-enabled ? 1px : 0px;
+        y: touch.pressed && root.key-enabled ? 1px : 0px;
+        width: parent.width - (touch.pressed && root.key-enabled ? 2px : 0px);
+        height: parent.height - (touch.pressed && root.key-enabled ? 2px : 0px);
+        border-radius: Theme.corner-radius;
+        border-width: 1px;
+
+        border-color: !root.key-enabled ? #282b30
+            : root.accent-style ? Theme.highlight
+            : root.active ? Theme.highlight
+            : root.danger-style ? (touch.pressed ? Theme.negative : #da445366)
+            : (touch.pressed || touch.has-hover) ? Theme.highlight
+            : Theme.border;
+
+        background: !root.key-enabled ? #1c1f22
+            : root.accent-style ? (touch.pressed ? #2479ab : touch.has-hover ? #349ed8 : #2d91cc)
+            : root.danger-style ? (touch.pressed ? #54252b : touch.has-hover ? #42252a : #322327)
+            : root.active ? #3daee938
+            : root.operator-style ? (touch.pressed ? #343940 : touch.has-hover ? #2a2e33 : Theme.card-bg)
+            : (touch.pressed ? Theme.button-pressed : touch.has-hover ? Theme.button-hover : Theme.button-bg);
+
+        animate x, y, width, height, background, border-color {
+            duration: Theme.press-duration;
+            easing: ease-out;
+        }
+
+        if root.icon.width > 0 : Image {
+            source: root.icon;
+            width: 22px;
+            height: 22px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            colorize: root.accent-style ? #ffffff : (root.danger-style ? #f0909a : Theme.text);
+            opacity: root.key-enabled ? 1.0 : 0.35;
+        }
+
+        if root.icon.width == 0 : Text {
+            text: root.label;
+            width: parent.width;
+            height: parent.height;
+            color: !root.key-enabled ? #5a626a
+                : root.accent-style ? #ffffff
+                : root.danger-style ? #f0909a
+                : root.active ? Theme.highlight
+                : root.operator-style ? #d3dce4
+                : Theme.text;
+            font-size: root.font-size;
+            font-weight: root.accent-style || !root.operator-style ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.key-enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ModeTab inherits Rectangle {
+    in property <string> title;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 36px;
+    background: touch.pressed ? Theme.button-bg : transparent;
+    animate background { duration: Theme.press-duration; }
+
+    Text {
+        text: root.title;
+        color: root.selected ? Theme.highlight : Theme.disabled-text;
+        font-size: 12.5px;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        animate color { duration: Theme.tab-duration; }
+    }
+
+    Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        width: root.selected ? parent.width - 12px : 0px;
+        x: (parent.width - self.width) / 2;
+        background: Theme.highlight;
+        opacity: root.selected ? 1.0 : 0.0;
+        animate width, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component BaseRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> active;
+    callback clicked();
+
+    height: 36px;
+    border-radius: Theme.corner-radius;
+    background: root.active ? #3daee91f : (touch.pressed ? #ffffff0d : transparent);
+    border-width: 1px;
+    border-color: root.active ? #3daee966 : transparent;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    Rectangle {
+        x: 0px;
+        y: 5px;
+        width: 3px;
+        height: parent.height - 10px;
+        border-radius: 1.5px;
+        background: root.active ? Theme.highlight : transparent;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: space-between;
+
+        Text {
+            text: root.label;
+            width: 36px;
+            color: root.active ? Theme.highlight : Theme.disabled-text;
+            font-size: 11.5px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.value;
+            color: root.active ? Theme.text : Theme.secondary-text;
+            font-size: root.active ? 15px : 13px;
+            font-weight: root.active ? 600 : 400;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Kalk — Plasma Mobile";
+    default-font-family: "Noto Sans";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    min-width: 300px;
+    min-height: 520px;
+    background: Theme.window-bg;
+
+    // 0 = Basic, 1 = Scientific, 2 = Programmer, 3 = Unit Converter
+    in-out property <int> active-mode: 0;
+    in-out property <bool> show-history: false;
+    in-out property <bool> angle-deg: true;
+    in-out property <bool> sci-inv: false;
+
+    // Basic & Scientific state
+    in-out property <string> expression: "";
+    in-out property <string> result-preview: "0";
+    in-out property <bool> has-error: false;
+
+    // Programmer state
+    in-out property <int> prog-radix: 16;
+    in-out property <string> prog-hint: "";
+    in-out property <string> prog-hex: "0";
+    in-out property <string> prog-dec: "0";
+    in-out property <string> prog-oct: "0";
+    in-out property <string> prog-bin: "0";
+
+    // Unit Converter state
+    in-out property <int> unit-category: 0;
+    in-out property <string> unit-from-name: "Kilometers";
+    in-out property <string> unit-from-symbol: "km";
+    in-out property <string> unit-to-name: "Meters";
+    in-out property <string> unit-to-symbol: "m";
+    in-out property <string> unit-input: "1";
+    in-out property <string> unit-output: "1000";
+
+    // History list
+    in property <[HistoryRow]> history-items: [];
+
+    // Breeze icons
+    in property <image> icon-history;
+    in property <image> icon-history-large;
+    in property <image> icon-backspace;
+    in property <image> icon-delete;
+    in property <image> icon-back;
+    in property <image> icon-swap;
+
+    // Callbacks
+    callback calc-append(string);
+    callback calc-clear();
+    callback calc-backspace();
+    callback calc-parens();
+    callback calc-equals();
+    callback toggle-angle-mode();
+    callback history-insert(string);
+    callback history-clear();
+
+    callback prog-set-radix(int);
+    callback prog-digit(int);
+    callback prog-op(string);
+    callback prog-not();
+    callback prog-clear();
+    callback prog-backspace();
+    callback prog-equals();
+
+    callback unit-select-category(int);
+    callback unit-step-from(int);
+    callback unit-step-to(int);
+    callback unit-swap();
+    callback unit-key(string);
+
+    callback physical-key(string);
+
+    forward-focus: key-scope;
+
+    key-scope := FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.Return) {
+                root.physical-key("ENTER");
+                return accept;
+            }
+            if (event.text == Key.Backspace) {
+                root.physical-key("BACKSPACE");
+                return accept;
+            }
+            if (event.text == Key.Escape || event.text == Key.Delete) {
+                root.physical-key("CLEAR");
+                return accept;
+            }
+            if (event.text != "") {
+                root.physical-key(event.text);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header (48px, #202326, 1px #3e4349 border)
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                spacing: 8px;
+                alignment: space-between;
+
+                Text {
+                    text: root.active-mode == 0 ? "Calculator"
+                        : root.active-mode == 1 ? "Scientific"
+                        : root.active-mode == 2 ? "Programmer"
+                        : "Converter";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+
+                    if root.active-mode == 0 || root.active-mode == 1 : BreezeButton {
+                        text: root.angle-deg ? "DEG" : "RAD";
+                        active: !root.angle-deg;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        font-size: 11px;
+                        clicked => { root.toggle-angle-mode(); }
+                    }
+
+                    BreezeToolButton {
+                        icon: root.icon-history;
+                        icon-size: 20px;
+                        active: root.show-history;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.show-history = !root.show-history; }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                width: parent.width;
+                background: Theme.separator;
+            }
+        }
+
+        // Mode Switcher Bar
+        Rectangle {
+            height: 36px;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                ModeTab { title: "Basic"; selected: root.active-mode == 0; clicked => { root.active-mode = 0; root.show-history = false; } }
+                ModeTab { title: "Scientific"; selected: root.active-mode == 1; clicked => { root.active-mode = 1; root.show-history = false; } }
+                ModeTab { title: "Programmer"; selected: root.active-mode == 2; clicked => { root.active-mode = 2; root.show-history = false; } }
+                ModeTab { title: "Converter"; selected: root.active-mode == 3; clicked => { root.active-mode = 3; root.show-history = false; } }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                width: parent.width;
+                background: Theme.separator;
+            }
+        }
+
+        // Clipped Animated Mode Viewport
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: Theme.window-bg;
+
+            // ============================================================
+            // MODE 0: BASIC CALCULATOR
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-mode == 0 ? 0px : -36px;
+                opacity: root.active-mode == 0 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.window-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    // Output display panel (View background)
+                    Rectangle {
+                        height: 152px;
+                        background: Theme.view-bg;
+
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 6px;
+                            alignment: end;
+
+                            Text {
+                                text: root.expression == "" ? " " : root.expression;
+                                color: Theme.secondary-text;
+                                font-size: 22px;
+                                font-weight: 300;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.result-preview;
+                                color: root.has-error ? Theme.negative : Theme.text;
+                                font-size: root.has-error ? 20px : 38px;
+                                font-weight: 400;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    // 4x6 Breeze Dark Keypad
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        padding: 8px;
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "√"; operator-style: true; font-size: 18px; clicked => { root.calc-append("√("); } }
+                            CalcKey { label: "π"; operator-style: true; font-size: 18px; clicked => { root.calc-append("π"); } }
+                            CalcKey { label: "^"; operator-style: true; font-size: 18px; clicked => { root.calc-append("^"); } }
+                            CalcKey { label: "x²"; operator-style: true; font-size: 17px; clicked => { root.calc-append("^2"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "C"; danger-style: true; font-size: 19px; clicked => { root.calc-clear(); } }
+                            CalcKey { label: "( )"; operator-style: true; font-size: 18px; clicked => { root.calc-parens(); } }
+                            CalcKey { label: "%"; operator-style: true; font-size: 19px; clicked => { root.calc-append("%"); } }
+                            CalcKey { label: "÷"; operator-style: true; font-size: 22px; clicked => { root.calc-append("÷"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "7"; clicked => { root.calc-append("7"); } }
+                            CalcKey { label: "8"; clicked => { root.calc-append("8"); } }
+                            CalcKey { label: "9"; clicked => { root.calc-append("9"); } }
+                            CalcKey { label: "×"; operator-style: true; font-size: 22px; clicked => { root.calc-append("×"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "4"; clicked => { root.calc-append("4"); } }
+                            CalcKey { label: "5"; clicked => { root.calc-append("5"); } }
+                            CalcKey { label: "6"; clicked => { root.calc-append("6"); } }
+                            CalcKey { label: "−"; operator-style: true; font-size: 22px; clicked => { root.calc-append("-"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "1"; clicked => { root.calc-append("1"); } }
+                            CalcKey { label: "2"; clicked => { root.calc-append("2"); } }
+                            CalcKey { label: "3"; clicked => { root.calc-append("3"); } }
+                            CalcKey { label: "+"; operator-style: true; font-size: 22px; clicked => { root.calc-append("+"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "0"; clicked => { root.calc-append("0"); } }
+                            CalcKey { label: "."; clicked => { root.calc-append("."); } }
+                            CalcKey { label: "⌫"; icon: root.icon-backspace; operator-style: true; clicked => { root.calc-backspace(); } }
+                            CalcKey { label: "="; accent-style: true; font-size: 24px; clicked => { root.calc-equals(); } }
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // MODE 1: SCIENTIFIC CALCULATOR
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-mode == 1 ? 0px : (1 < root.active-mode ? -36px : 36px);
+                opacity: root.active-mode == 1 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.window-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 112px;
+                        background: Theme.view-bg;
+
+                        VerticalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 4px;
+                            alignment: end;
+
+                            Text {
+                                text: root.expression == "" ? " " : root.expression;
+                                color: Theme.secondary-text;
+                                font-size: 18px;
+                                font-weight: 300;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: root.result-preview;
+                                color: root.has-error ? Theme.negative : Theme.text;
+                                font-size: root.has-error ? 19px : 32px;
+                                font-weight: 400;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        padding: 6px;
+                        spacing: 5px;
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "INV"; operator-style: true; active: root.sci-inv; font-size: 13px; clicked => { root.sci-inv = !root.sci-inv; } }
+                            CalcKey { label: root.sci-inv ? "asin" : "sin"; operator-style: true; font-size: 13.5px; clicked => { root.calc-append(root.sci-inv ? "asin(" : "sin("); } }
+                            CalcKey { label: root.sci-inv ? "acos" : "cos"; operator-style: true; font-size: 13.5px; clicked => { root.calc-append(root.sci-inv ? "acos(" : "cos("); } }
+                            CalcKey { label: root.sci-inv ? "atan" : "tan"; operator-style: true; font-size: 13.5px; clicked => { root.calc-append(root.sci-inv ? "atan(" : "tan("); } }
+                            CalcKey { label: root.angle-deg ? "DEG" : "RAD"; operator-style: true; active: !root.angle-deg; font-size: 12.5px; clicked => { root.toggle-angle-mode(); } }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: root.sci-inv ? "eˣ" : "ln"; operator-style: true; font-size: 14px; clicked => { root.calc-append(root.sci-inv ? "exp(" : "ln("); } }
+                            CalcKey { label: root.sci-inv ? "10ˣ" : "log"; operator-style: true; font-size: 14px; clicked => { root.calc-append(root.sci-inv ? "10^" : "log("); } }
+                            CalcKey { label: "√"; operator-style: true; font-size: 16px; clicked => { root.calc-append("√("); } }
+                            CalcKey { label: "x²"; operator-style: true; font-size: 14.5px; clicked => { root.calc-append("^2"); } }
+                            CalcKey { label: "xʸ"; operator-style: true; font-size: 14.5px; clicked => { root.calc-append("^"); } }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "1/x"; operator-style: true; font-size: 13.5px; clicked => { root.calc-append("inv("); } }
+                            CalcKey { label: "n!"; operator-style: true; font-size: 14.5px; clicked => { root.calc-append("!"); } }
+                            CalcKey { label: "π"; operator-style: true; font-size: 15.5px; clicked => { root.calc-append("π"); } }
+                            CalcKey { label: "e"; operator-style: true; font-size: 15.5px; clicked => { root.calc-append("e"); } }
+                            CalcKey { label: "("; operator-style: true; font-size: 15.5px; clicked => { root.calc-append("("); } }
+                            CalcKey { label: ")"; operator-style: true; font-size: 15.5px; clicked => { root.calc-append(")"); } }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "C"; danger-style: true; font-size: 16px; clicked => { root.calc-clear(); } }
+                            CalcKey { label: "⌫"; icon: root.icon-backspace; operator-style: true; clicked => { root.calc-backspace(); } }
+                            CalcKey { label: "%"; operator-style: true; font-size: 16px; clicked => { root.calc-append("%"); } }
+                            CalcKey { label: "÷"; operator-style: true; font-size: 19px; clicked => { root.calc-append("÷"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "7"; font-size: 18px; clicked => { root.calc-append("7"); } }
+                            CalcKey { label: "8"; font-size: 18px; clicked => { root.calc-append("8"); } }
+                            CalcKey { label: "9"; font-size: 18px; clicked => { root.calc-append("9"); } }
+                            CalcKey { label: "×"; operator-style: true; font-size: 19px; clicked => { root.calc-append("×"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "4"; font-size: 18px; clicked => { root.calc-append("4"); } }
+                            CalcKey { label: "5"; font-size: 18px; clicked => { root.calc-append("5"); } }
+                            CalcKey { label: "6"; font-size: 18px; clicked => { root.calc-append("6"); } }
+                            CalcKey { label: "−"; operator-style: true; font-size: 19px; clicked => { root.calc-append("-"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "1"; font-size: 18px; clicked => { root.calc-append("1"); } }
+                            CalcKey { label: "2"; font-size: 18px; clicked => { root.calc-append("2"); } }
+                            CalcKey { label: "3"; font-size: 18px; clicked => { root.calc-append("3"); } }
+                            CalcKey { label: "+"; operator-style: true; font-size: 19px; clicked => { root.calc-append("+"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "0"; horizontal-stretch: 2; font-size: 18px; clicked => { root.calc-append("0"); } }
+                            CalcKey { label: "."; horizontal-stretch: 1; font-size: 18px; clicked => { root.calc-append("."); } }
+                            CalcKey { label: "="; horizontal-stretch: 1; accent-style: true; font-size: 20px; clicked => { root.calc-equals(); } }
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // MODE 2: BINARY / PROGRAMMER CALCULATOR
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-mode == 2 ? 0px : (2 < root.active-mode ? -36px : 36px);
+                opacity: root.active-mode == 2 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.window-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 186px;
+                        background: Theme.view-bg;
+
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+
+                            Text {
+                                text: root.prog-hint == "" ? "64-bit Integer" : root.prog-hint;
+                                color: Theme.disabled-text;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                            }
+
+                            BaseRow { label: "HEX"; value: root.prog-hex; active: root.prog-radix == 16; clicked => { root.prog-set-radix(16); } }
+                            BaseRow { label: "DEC"; value: root.prog-dec; active: root.prog-radix == 10; clicked => { root.prog-set-radix(10); } }
+                            BaseRow { label: "OCT"; value: root.prog-oct; active: root.prog-radix == 8; clicked => { root.prog-set-radix(8); } }
+                            BaseRow { label: "BIN"; value: root.prog-bin; active: root.prog-radix == 2; clicked => { root.prog-set-radix(2); } }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        padding: 6px;
+                        spacing: 5px;
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "AND"; operator-style: true; font-size: 12.5px; clicked => { root.prog-op("AND"); } }
+                            CalcKey { label: "OR"; operator-style: true; font-size: 12.5px; clicked => { root.prog-op("OR"); } }
+                            CalcKey { label: "XOR"; operator-style: true; font-size: 12.5px; clicked => { root.prog-op("XOR"); } }
+                            CalcKey { label: "NOT"; operator-style: true; font-size: 12.5px; clicked => { root.prog-not(); } }
+                            CalcKey { label: "<<"; operator-style: true; font-size: 13.5px; clicked => { root.prog-op("SHL"); } }
+                            CalcKey { label: ">>"; operator-style: true; font-size: 13.5px; clicked => { root.prog-op("SHR"); } }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "A"; font-size: 16px; key-enabled: root.prog-radix == 16; clicked => { root.prog-digit(10); } }
+                            CalcKey { label: "B"; font-size: 16px; key-enabled: root.prog-radix == 16; clicked => { root.prog-digit(11); } }
+                            CalcKey { label: "C"; font-size: 16px; key-enabled: root.prog-radix == 16; clicked => { root.prog-digit(12); } }
+                            CalcKey { label: "D"; font-size: 16px; key-enabled: root.prog-radix == 16; clicked => { root.prog-digit(13); } }
+                            CalcKey { label: "E"; font-size: 16px; key-enabled: root.prog-radix == 16; clicked => { root.prog-digit(14); } }
+                            CalcKey { label: "F"; font-size: 16px; key-enabled: root.prog-radix == 16; clicked => { root.prog-digit(15); } }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "7"; font-size: 18px; key-enabled: root.prog-radix >= 8; clicked => { root.prog-digit(7); } }
+                            CalcKey { label: "8"; font-size: 18px; key-enabled: root.prog-radix >= 10; clicked => { root.prog-digit(8); } }
+                            CalcKey { label: "9"; font-size: 18px; key-enabled: root.prog-radix >= 10; clicked => { root.prog-digit(9); } }
+                            CalcKey { label: "÷"; operator-style: true; font-size: 20px; clicked => { root.prog-op("DIV"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "4"; font-size: 18px; key-enabled: root.prog-radix >= 8; clicked => { root.prog-digit(4); } }
+                            CalcKey { label: "5"; font-size: 18px; key-enabled: root.prog-radix >= 8; clicked => { root.prog-digit(5); } }
+                            CalcKey { label: "6"; font-size: 18px; key-enabled: root.prog-radix >= 8; clicked => { root.prog-digit(6); } }
+                            CalcKey { label: "×"; operator-style: true; font-size: 20px; clicked => { root.prog-op("MUL"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "1"; font-size: 18px; clicked => { root.prog-digit(1); } }
+                            CalcKey { label: "2"; font-size: 18px; key-enabled: root.prog-radix >= 8; clicked => { root.prog-digit(2); } }
+                            CalcKey { label: "3"; font-size: 18px; key-enabled: root.prog-radix >= 8; clicked => { root.prog-digit(3); } }
+                            CalcKey { label: "−"; operator-style: true; font-size: 20px; clicked => { root.prog-op("SUB"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "CLR"; danger-style: true; font-size: 15px; clicked => { root.prog-clear(); } }
+                            CalcKey { label: "0"; font-size: 18px; clicked => { root.prog-digit(0); } }
+                            CalcKey { label: "⌫"; icon: root.icon-backspace; operator-style: true; clicked => { root.prog-backspace(); } }
+                            CalcKey { label: "+"; operator-style: true; font-size: 20px; clicked => { root.prog-op("ADD"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 5px;
+                            CalcKey { label: "="; accent-style: true; font-size: 22px; clicked => { root.prog-equals(); } }
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // MODE 3: UNIT CONVERTER
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-mode == 3 ? 0px : 36px;
+                opacity: root.active-mode == 3 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.window-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    // Breeze Category Strip (5px radius Breeze buttons)
+                    Rectangle {
+                        height: 44px;
+                        background: Theme.window-bg;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            padding-top: 6px;
+                            padding-bottom: 6px;
+                            spacing: 5px;
+
+                            for cat[idx] in ["Length", "Mass", "Temp", "Data", "Speed"] : BreezeButton {
+                                horizontal-stretch: 1;
+                                text: cat;
+                                primary: root.unit-category == idx;
+                                height: 30px;
+                                font-size: 11.5px;
+                                clicked => { root.unit-select-category(idx); }
+                            }
+                        }
+                    }
+
+                    // Live Conversion Display Card
+                    Rectangle {
+                        height: 214px;
+                        background: Theme.view-bg;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 8px;
+
+                            // FROM FormCard
+                            FormCard {
+                                height: 70px;
+
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 4px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: space-between;
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            BreezeButton {
+                                                width: 26px; height: 24px;
+                                                text: "‹"; font-size: 14px;
+                                                clicked => { root.unit-step-from(-1); }
+                                            }
+                                            Text {
+                                                text: root.unit-from-name + " (" + root.unit-from-symbol + ")";
+                                                color: Theme.secondary-text;
+                                                font-size: 12.5px;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                            }
+                                            BreezeButton {
+                                                width: 26px; height: 24px;
+                                                text: "›"; font-size: 14px;
+                                                clicked => { root.unit-step-from(1); }
+                                            }
+                                        }
+                                        Text { text: "FROM"; color: Theme.disabled-text; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                                    }
+
+                                    Text {
+                                        text: root.unit-input == "" ? "0" : root.unit-input;
+                                        color: Theme.text;
+                                        font-size: 24px;
+                                        font-weight: 600;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            // Swap button row
+                            HorizontalLayout {
+                                alignment: center;
+                                height: 32px;
+
+                                BreezeButton {
+                                    text: "Swap";
+                                    icon: root.icon-swap;
+                                    icon-tint: Theme.highlight;
+                                    height: 30px;
+                                    font-size: 12px;
+                                    clicked => { root.unit-swap(); }
+                                }
+                            }
+
+                            // TO FormCard
+                            FormCard {
+                                height: 70px;
+                                border-color: #3daee966;
+
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 4px;
+
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: space-between;
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            BreezeButton {
+                                                width: 26px; height: 24px;
+                                                text: "‹"; font-size: 14px;
+                                                clicked => { root.unit-step-to(-1); }
+                                            }
+                                            Text {
+                                                text: root.unit-to-name + " (" + root.unit-to-symbol + ")";
+                                                color: Theme.secondary-text;
+                                                font-size: 12.5px;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                            }
+                                            BreezeButton {
+                                                width: 26px; height: 24px;
+                                                text: "›"; font-size: 14px;
+                                                clicked => { root.unit-step-to(1); }
+                                            }
+                                        }
+                                        Text { text: "TO"; color: Theme.highlight; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                                    }
+
+                                    Text {
+                                        text: root.unit-output;
+                                        color: Theme.highlight;
+                                        font-size: 24px;
+                                        font-weight: 600;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    // Pure numeric pad for unit converter
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        padding: 8px;
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "7"; clicked => { root.unit-key("7"); } }
+                            CalcKey { label: "8"; clicked => { root.unit-key("8"); } }
+                            CalcKey { label: "9"; clicked => { root.unit-key("9"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "4"; clicked => { root.unit-key("4"); } }
+                            CalcKey { label: "5"; clicked => { root.unit-key("5"); } }
+                            CalcKey { label: "6"; clicked => { root.unit-key("6"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "1"; clicked => { root.unit-key("1"); } }
+                            CalcKey { label: "2"; clicked => { root.unit-key("2"); } }
+                            CalcKey { label: "3"; clicked => { root.unit-key("3"); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 6px;
+                            CalcKey { label: "."; clicked => { root.unit-key("."); } }
+                            CalcKey { label: "0"; clicked => { root.unit-key("0"); } }
+                            CalcKey { label: "⌫"; icon: root.icon-backspace; operator-style: true; clicked => { root.unit-key("DEL"); } }
+                        }
+                        HorizontalLayout {
+                            height: 44px; spacing: 6px;
+                            CalcKey { label: "±"; operator-style: true; font-size: 18px; clicked => { root.unit-key("SIGN"); } }
+                            CalcKey { label: "Clear"; danger-style: true; font-size: 15px; clicked => { root.unit-key("CLEAR"); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // HISTORY SHEET OVERLAY (Smooth 240ms OutExpo slide-up + fade)
+    // ============================================================
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        y: root.show-history ? 0px : 56px;
+        opacity: root.show-history ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        background: Theme.window-bg;
+        animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            // History header (48px Breeze Dark)
+            Rectangle {
+                height: Theme.header-height;
+                background: Theme.header-bg;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 8px;
+
+                    BreezeToolButton {
+                        icon: root.icon-back;
+                        icon-size: 20px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.show-history = false; }
+                    }
+
+                    Text {
+                        text: "Calculation History";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    BreezeToolButton {
+                        icon: root.icon-delete;
+                        icon-size: 20px;
+                        destructive: true;
+                        enabled: root.history-items.length > 0;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.history-clear(); }
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    width: parent.width;
+                    background: Theme.separator;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.view-bg;
+
+                if root.history-items.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-history-large;
+                    title: "No calculation history";
+                    subtitle: "Evaluated expressions will appear here";
+                }
+
+                if root.history-items.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: hist-list.preferred-height;
+
+                    hist-list := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 6px;
+
+                        for item in root.history-items : FormCard {
+                            height: 66px;
+                            background: row-t.pressed ? Theme.button-hover : Theme.card-bg;
+                            border-color: row-t.pressed ? Theme.highlight : Theme.border;
+                            animate background, border-color { duration: Theme.press-duration; }
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 4px;
+                                alignment: center;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text {
+                                        text: item.timestamp;
+                                        color: Theme.disabled-text;
+                                        font-size: 10.5px;
+                                    }
+                                    Text {
+                                        text: item.expression;
+                                        color: Theme.secondary-text;
+                                        font-size: 13px;
+                                        horizontal-alignment: right;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                Text {
+                                    text: "= " + item.result;
+                                    color: Theme.highlight;
+                                    font-size: 19px;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    overflow: elide;
+                                }
+                            }
+
+                            row-t := TouchArea {
+                                clicked => {
+                                    root.history-insert(item.result);
+                                    root.show-history = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
