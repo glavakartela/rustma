@@ -147,7 +147,9 @@ export component FolioHomeScreen inherits Rectangle {
 
     // iOS / HyperOS-style fluid app launch morph animation (x/y/w/h/radius/opacity only;
     // avoids transform-scale + clip:true quirk on Slint software renderer).
+    // App-launch morph card (purely visual, never blocks touch).
     private property <bool> launch-visible: false;
+    private property <bool> launch-debug: false;
     private property <float> launch-p: 0.0;
     private property <float> launch-opacity: 1.0;
     private property <image> launch-icon;
@@ -319,13 +321,18 @@ export component FolioHomeScreen inherits Rectangle {
         root.finish-folder();
     }
 
-    public function go-home() {
-        root.cancel-drag();
+    public function cancel-launch-anim() {
         launch-fade-timer.stop();
         launch-reset-timer.stop();
         root.launch-visible = false;
+        root.launch-debug = false;
         root.launch-p = 0.0;
         root.launch-opacity = 1.0;
+    }
+
+    public function go-home() {
+        root.cancel-drag();
+        root.cancel-launch-anim();
         root.menu-open = false;
         root.confirm-delete-open = false;
         root.app-info-open = false;
@@ -342,11 +349,7 @@ export component FolioHomeScreen inherits Rectangle {
 
     public function close-transients() {
         root.cancel-drag();
-        launch-fade-timer.stop();
-        launch-reset-timer.stop();
-        root.launch-visible = false;
-        root.launch-p = 0.0;
-        root.launch-opacity = 1.0;
+        root.cancel-launch-anim();
         root.menu-open = false;
         root.confirm-delete-open = false;
         root.app-info-open = false;
@@ -363,6 +366,7 @@ export component FolioHomeScreen inherits Rectangle {
     function launch-from-rect(app: FolioApp, ox: length, oy: length, ow: length, oh: length) {
         launch-fade-timer.stop();
         launch-reset-timer.stop();
+        root.launch-debug = false;
         root.launch-icon = app.icon;
         root.launch-name = app.name;
         root.launch-origin-w = clamp(ow, 36px, 84px);
@@ -410,6 +414,7 @@ export component FolioHomeScreen inherits Rectangle {
         }
         root.launch-origin-w = 56px;
         root.launch-origin-h = 56px;
+        root.launch-debug = true;
         root.launch-visible = true;
         root.launch-p = 0.56;
         root.launch-opacity = 1.0;
@@ -954,7 +959,7 @@ export component FolioHomeScreen inherits Rectangle {
     }
 
     launch-fade-timer := Timer {
-        interval: 280ms;
+        interval: 220ms;
         running: false;
         triggered => {
             self.running = false;
@@ -963,13 +968,20 @@ export component FolioHomeScreen inherits Rectangle {
     }
 
     launch-reset-timer := Timer {
-        interval: 430ms;
+        interval: 340ms;
         running: false;
         triggered => {
             self.running = false;
-            root.launch-visible = false;
-            root.launch-p = 0.0;
-            root.launch-opacity = 1.0;
+            root.cancel-launch-anim();
+        }
+    }
+
+    // Strict watchdog (<= 360ms) so the launch-morph card can never get stuck onscreen.
+    launch-watchdog := Timer {
+        interval: 350ms;
+        running: root.launch-visible && !root.launch-debug;
+        triggered => {
+            root.cancel-launch-anim();
         }
     }
 
@@ -977,11 +989,11 @@ export component FolioHomeScreen inherits Rectangle {
     private property <bool> live: false;
 
     animate launch-p {
-        duration: (!root.launch-visible || root.live) ? 0ms : 280ms;
+        duration: (!root.launch-visible || root.live) ? 0ms : 240ms;
         easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
     }
     animate launch-opacity {
-        duration: (!root.launch-visible || root.live) ? 0ms : 140ms;
+        duration: (!root.launch-visible || root.live) ? 0ms : 110ms;
         easing: ease-out;
     }
 

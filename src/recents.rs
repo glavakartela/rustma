@@ -1,28 +1,39 @@
 // SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Recent apps backend.
+//! Recent apps & KWin mobile window-policy backend.
 //!
 //! Window information comes from KWin: a small KWin script (loaded through
-//! `org.kde.kwin.Scripting`) watches the window list and pushes it as JSON to
-//! the D-Bus service exported here. Actions (activate / close) are sent back
-//! by loading one-shot KWin scripts. Requires KWin (Wayland or X11) on the
-//! session bus; without it the list simply stays empty.
+//! `org.kde.kwin.Scripting` via typed `zbus` D-Bus calls) watches the window
+//! list and pushes it as JSON to the D-Bus service exported here. Actions
+//! (activate / close / go-home) are sent back by loading one-shot KWin scripts.
+//! Updates and thumbnail refreshes wake the UI event-driven via a registered
+//! wake callback — zero polling timers required.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
 const SERVICE: &str = "org.plasma.mobile.rust.Recents";
 const PATH: &str = "/Recents";
 const SCRIPT_NAME: &str = "plasma-mobile-rust-recents";
+
+const KWIN_DEST: &str = "org.kde.KWin";
+const KWIN_SCRIPTING_PATH: &str = "/Scripting";
+const KWIN_SCRIPTING_IFACE: &str = "org.kde.kwin.Scripting";
+const KWIN_SCRIPT_IFACE: &str = "org.kde.kwin.Script";
+const KWIN_EFFECTS_PATH: &str = "/Effects";
+const KWIN_EFFECTS_IFACE: &str = "org.kde.kwin.Effects";
+const KWIN_VK_PATH: &str = "/VirtualKeyboard";
+const KWIN_VK_IFACE: &str = "org.kde.kwin.VirtualKeyboard";
+const DBUS_PROPS_IFACE: &str = "org.freedesktop.DBus.Properties";
 
 #[derive(Clone, Debug, Default)]
 pub struct WindowInfo {
@@ -39,6 +50,27 @@ pub struct WindowInfo {
 fn latest() -> &'static Mutex<Vec<WindowInfo>> {
     static LATEST: OnceLock<Mutex<Vec<WindowInfo>>> = OnceLock::new();
     LATEST.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+type WakeCallback = Arc<dyn Fn() + Send + Sync>;
+
+fn wake_slot() -> &'static Mutex<Option<WakeCallback>> {
+    static WAKE: OnceLock<Mutex<Option<WakeCallback>>> = OnceLock::new();
+    WAKE.get_or_init(|| Mutex::new(None))
+}
+
+fn subscriber_slot() -> &'static Mutex<Option<Sender<Vec<WindowInfo>>>> {
+    static SUBSCRIBER: OnceLock<Mutex<Option<Sender<Vec<WindowInfo>>>>> = OnceLock::new();
+    SUBSCRIBER.get_or_init(|| Mutex::new(None))
+}
+
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+fn notify_wake() {
+    let cb = wake_slot().lock().ok().and_then(|g| g.clone());
+    if let Some(cb) = cb {
+        cb();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -60,7 +92,11 @@ fn thumbs() -> &'static Mutex<HashMap<String, Thumb>> {
 pub static THUMB_VERSION: AtomicU64 = AtomicU64::new(0);
 
 pub fn thumbnail(id: &str) -> Option<(u32, u32, Vec<u8>)> {
-    thumbs().lock().ok()?.get(id).map(|t| (t.width, t.height, t.rgba.clone()))
+    thumbs()
+        .lock()
+        .ok()?
+        .get(id)
+        .map(|t| (t.width, t.height, t.rgba.clone()))
 }
 
 fn capture_window(id: &str) -> Option<Thumb> {
@@ -69,7 +105,12 @@ fn capture_window(id: &str) -> Option<Thumb> {
     if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
         return None;
     }
-    let (read_end, write_end) = unsafe { (std::fs::File::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+    let (read_end, write_end) = unsafe {
+        (
+            std::fs::File::from_raw_fd(fds[0]),
+            OwnedFd::from_raw_fd(fds[1]),
+        )
+    };
     let reader = thread::spawn(move || {
         let mut read_end = read_end;
         let mut data = Vec::new();
@@ -82,7 +123,7 @@ fn capture_window(id: &str) -> Option<Thumb> {
     options.insert("include-decoration", false.into());
     options.insert("native-resolution", false.into());
     let reply = connection.call_method(
-        Some("org.kde.KWin"),
+        Some(KWIN_DEST),
         "/org/kde/KWin/ScreenShot2",
         Some("org.kde.KWin.ScreenShot2"),
         "CaptureWindow",
@@ -100,7 +141,12 @@ fn capture_window(id: &str) -> Option<Thumb> {
     };
     let meta: HashMap<String, zbus::zvariant::OwnedValue> = reply.body().deserialize().ok()?;
     let number = |key: &str| meta.get(key).and_then(|v| u32::try_from(v).ok());
-    let (width, height, stride, format) = (number("width")?, number("height")?, number("stride")?, number("format")?);
+    let (width, height, stride, format) = (
+        number("width")?,
+        number("height")?,
+        number("stride")?,
+        number("format")?,
+    );
     let data = reader.join().ok()?;
     if width == 0 || height == 0 || data.len() < (stride * height) as usize {
         return None;
@@ -112,45 +158,71 @@ fn capture_window(id: &str) -> Option<Thumb> {
     for y in 0..height as usize {
         let row = &data[y * stride as usize..y * stride as usize + width as usize * 4];
         for px in row.chunks_exact(4) {
-            let (r, g, b) = if swap { (px[2], px[1], px[0]) } else { (px[0], px[1], px[2]) };
+            let (r, g, b) = if swap {
+                (px[2], px[1], px[0])
+            } else {
+                (px[0], px[1], px[2])
+            };
             rgba.extend_from_slice(&[r, g, b, if opaque { 255 } else { px[3] }]);
         }
     }
-    Some(Thumb { width, height, rgba })
+    Some(Thumb {
+        width,
+        height,
+        rgba,
+    })
 }
 
 fn refresh_thumbnail(id: &str) {
     if let Some(thumb) = capture_window(id) {
-        if let Ok(mut map) = thumbs().lock() {
+        let updated = if let Ok(mut map) = thumbs().lock() {
             map.insert(id.to_owned(), thumb);
             THUMB_VERSION.fetch_add(1, Ordering::Relaxed);
+            true
+        } else {
+            false
+        };
+        if updated {
+            notify_wake();
         }
     }
 }
 
 /// The ScreenShot2 interface only answers to programs whose desktop file asks for it.
 fn ensure_desktop_entry() {
-    let Ok(exe) = std::env::current_exe() else { return };
-    let Some(home) = std::env::var_os("HOME") else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
     let dir = PathBuf::from(home).join(".local/share/applications");
     let path = dir.join("org.plasma.mobile.rust.desktop");
     let exe = exe.to_string_lossy();
     let content = format!(
         "[Desktop Entry]\nType=Application\nName=Plasma Mobile (Rust shell)\nIcon=start-here-kde-plasma\nExec={exe}\nX-KDE-ExecutablePath={exe}\nNoDisplay=true\nX-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2\n"
     );
-    if fs::read_to_string(&path).map(|old| old == content).unwrap_or(false) {
+    if fs::read_to_string(&path)
+        .map(|old| old == content)
+        .unwrap_or(false)
+    {
         return;
     }
     let _ = fs::create_dir_all(&dir);
     if fs::write(&path, content).is_ok() {
-        let _ = Command::new("kbuildsycoca6").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-        eprintln!("Installed {}; restart the session once so KWin allows window thumbnails.", path.display());
+        let _ = Command::new("kbuildsycoca6")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        eprintln!(
+            "Installed {}; restart the session once so KWin allows window thumbnails.",
+            path.display()
+        );
     }
 }
 
-struct Service {
-    tx: Sender<Vec<WindowInfo>>,
-}
+struct Service;
 
 #[zbus::interface(name = "org.plasma.mobile.rust.Recents")]
 impl Service {
@@ -187,7 +259,10 @@ impl Service {
                     title: text("title"),
                     app: text("app"),
                     resource_class: text("cls"),
-                    active: entry.get("active").and_then(|v| v.as_bool()).unwrap_or(false),
+                    active: entry
+                        .get("active")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
                     minimized: entry.get("min").and_then(|v| v.as_bool()).unwrap_or(false),
                 })
             })
@@ -198,7 +273,12 @@ impl Service {
         if let Ok(mut last) = latest().lock() {
             *last = windows.clone();
         }
-        let _ = self.tx.send(windows);
+        if let Ok(guard) = subscriber_slot().lock() {
+            if let Some(tx) = guard.as_ref() {
+                let _ = tx.send(windows);
+            }
+        }
+        notify_wake();
     }
 }
 
@@ -212,43 +292,87 @@ fn runtime_dir() -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
-fn busctl(args: &[&str]) -> Option<String> {
-    let output = Command::new("busctl")
-        .arg("--user")
-        .args(args)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+// ---------------------------------------------------------------------------
+// Typed zbus KWin D-Bus helpers (zero busctl subprocesses)
+// ---------------------------------------------------------------------------
+
+fn unload_kwin_script(conn: &zbus::blocking::Connection, name: &str) {
+    if let Ok(scripting) = zbus::blocking::Proxy::new(
+        conn,
+        KWIN_DEST,
+        KWIN_SCRIPTING_PATH,
+        KWIN_SCRIPTING_IFACE,
+    ) {
+        let _: Result<bool, _> = scripting.call("unloadScript", &(name,));
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// Loads and runs a KWin script from source. Returns once it was started.
+/// Loads and runs a KWin script from source over typed session D-Bus.
 fn run_kwin_script(name: &str, source: &str) -> bool {
     let path = runtime_dir().join(format!("{name}.js"));
     if fs::write(&path, source).is_err() {
         return false;
     }
-    let path = path.to_string_lossy().into_owned();
+    let path_str = path.to_string_lossy().into_owned();
+    let Ok(conn) = zbus::blocking::Connection::session() else {
+        return false;
+    };
+    let Ok(scripting) = zbus::blocking::Proxy::new(
+        &conn,
+        KWIN_DEST,
+        KWIN_SCRIPTING_PATH,
+        KWIN_SCRIPTING_IFACE,
+    ) else {
+        return false;
+    };
     // Make sure an older instance with the same name is gone.
-    let _ = busctl(&["call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", name]);
-    let Some(reply) = busctl(&["call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript", "ss", &path, name])
-    else {
+    let _: Result<bool, _> = scripting.call("unloadScript", &(name,));
+    let Ok(id): Result<i32, _> = scripting.call("loadScript", &(path_str.as_str(), name)) else {
         return false;
     };
-    // Reply looks like: "i 12"
-    let Some(id) = reply.split_whitespace().nth(1).and_then(|v| v.parse::<i32>().ok()) else {
+    if id < 0 {
         return false;
-    };
+    }
     for script_path in [format!("/Scripting/Script{id}"), format!("/{id}")] {
-        if busctl(&["call", "org.kde.KWin", &script_path, "org.kde.kwin.Script", "run"]).is_some() {
-            return true;
+        if let Ok(script) =
+            zbus::blocking::Proxy::new(&conn, KWIN_DEST, script_path.as_str(), KWIN_SCRIPT_IFACE)
+        {
+            if script.call::<_, _, ()>("run", &()).is_ok() {
+                return true;
+            }
         }
     }
-    false
+    scripting.call::<_, _, ()>("start", &()).is_ok()
+}
+
+fn load_kwin_effect(conn: &zbus::blocking::Connection, effect: &str) {
+    if let Ok(effects) =
+        zbus::blocking::Proxy::new(conn, KWIN_DEST, KWIN_EFFECTS_PATH, KWIN_EFFECTS_IFACE)
+    {
+        let _: Result<(), _> = effects.call("loadEffect", &(effect,));
+    }
+}
+
+fn reconfigure_kwin(conn: &zbus::blocking::Connection) {
+    if let Ok(kwin) = zbus::blocking::Proxy::new(conn, KWIN_DEST, "/KWin", KWIN_DEST) {
+        let _: Result<(), _> = kwin.call("reconfigure", &());
+    }
+}
+
+fn vk_set_property(conn: &zbus::blocking::Connection, prop: &str, value: bool) {
+    if let Ok(props) =
+        zbus::blocking::Proxy::new(conn, KWIN_DEST, KWIN_VK_PATH, DBUS_PROPS_IFACE)
+    {
+        let _: Result<(), _> =
+            props.call("Set", &(KWIN_VK_IFACE, prop, zbus::zvariant::Value::from(value)));
+    }
+}
+
+fn vk_get_property(conn: &zbus::blocking::Connection, prop: &str) -> Option<bool> {
+    let props =
+        zbus::blocking::Proxy::new(conn, KWIN_DEST, KWIN_VK_PATH, DBUS_PROPS_IFACE).ok()?;
+    let val: zbus::zvariant::OwnedValue = props.call("Get", &(KWIN_VK_IFACE, prop)).ok()?;
+    bool::try_from(val).ok()
 }
 
 /// Window management policy ("this KWin session is the mobile shell"): apps get no
@@ -256,8 +380,42 @@ fn run_kwin_script(name: &str, source: &str) -> bool {
 /// swipe from the bottom edge returns to it. Only enabled for the nested/real
 /// mobile session (`PLASMA_MOBILE_DE=1`), never on a normal desktop.
 pub fn manage_windows() -> bool {
-    std::env::var("PLASMA_MOBILE_DE").map(|v| v == "1").unwrap_or(false)
+    std::env::var("PLASMA_MOBILE_DE")
+        .map(|v| v == "1")
+        .unwrap_or(false)
 }
+
+/// Shared JS predicate helpers for KWin scripts.
+const JS_WINDOW_PREDICATES: &str = r#"
+var OVERLAY = "Plasma Mobile Overlay";
+var NAVBAR = "Plasma Mobile Navigation";
+var KEYBOARD = "Plasma Mobile Keyboard";
+function isOverlay(w) { return w && w.pid === ourPid && String(w.caption) === OVERLAY; }
+function isNav(w) { return w && w.pid === ourPid && String(w.caption) === NAVBAR; }
+function isKeyboard(w) { return w && w.pid === ourPid && String(w.caption) === KEYBOARD; }
+function isShell(w) { return w && w.pid === ourPid && !isOverlay(w) && !isNav(w) && !isKeyboard(w); }
+function isInitialStart(w) {
+    if (!w) return false;
+    var cap = String(w.caption || "");
+    var cls = String(w.resourceClass || "").toLowerCase();
+    var dfn = String(w.desktopFileName || "").toLowerCase();
+    return cap === "Initial Start"
+        || cls.indexOf("initial-start") >= 0
+        || cls.indexOf("initialstart") >= 0
+        || dfn.indexOf("initial-start") >= 0
+        || dfn.indexOf("initialstart") >= 0;
+}
+function isExternalApp(w) {
+    return w
+        && w.pid !== ourPid
+        && !isInitialStart(w)
+        && !w.desktopWindow
+        && !w.dock
+        && !w.notification
+        && !w.onScreenDisplay
+        && !w.criticalNotification;
+}
+"#;
 
 fn monitor_script() -> String {
     let pid = std::process::id();
@@ -277,16 +435,20 @@ var TOP = autohide ? 0 : {top};
 // Bottom strip kept free for the navigation bar (not in docked mode, which uses normal windows).
 var NAV = 24;
 function dbg(m) {{ callDBus("{SERVICE}", "{PATH}", "{SERVICE}", "Log", String(m)); }}
-var OVERLAY = "Plasma Mobile Overlay";
-var NAVBAR = "Plasma Mobile Navigation";
-var KEYBOARD = "Plasma Mobile Keyboard";
+{JS_WINDOW_PREDICATES}
 var lastFocus = null;
-function isOverlay(w) {{ return w && w.pid === ourPid && String(w.caption) === OVERLAY; }}
-function isNav(w) {{ return w && w.pid === ourPid && String(w.caption) === NAVBAR; }}
-function isKeyboard(w) {{ return w && w.pid === ourPid && String(w.caption) === KEYBOARD; }}
-function isShell(w) {{ return w && w.pid === ourPid && !isOverlay(w) && !isNav(w) && !isKeyboard(w); }}
 function fit(w) {{
     if (!manage || !w || w._fitting) return;
+    if (isInitialStart(w)) {{
+        var ia = workspace.clientArea(3, w);
+        var ig = w.frameGeometry;
+        if (ig.x !== ia.x || ig.y !== ia.y || ig.width !== ia.width || ig.height !== ia.height) {{
+            w._fitting = true;
+            w.frameGeometry = {{ x: ia.x, y: ia.y, width: ia.width, height: ia.height }};
+            w._fitting = false;
+        }}
+        return;
+    }}
     if (isOverlay(w)) {{
         // the overlay window sizes its own height; only pin it to the top-left, full width
         var oa = workspace.clientArea(3, w);
@@ -340,7 +502,12 @@ function applyPolicy(w) {{
     if (!manage || !w) return;
     try {{
         dbg("policy " + w.caption + " normal=" + w.normalWindow + " skip=" + w.skipTaskbar + " shell=" + isShell(w) + " nb=" + w.noBorder);
-        if (isOverlay(w) || isNav(w) || isKeyboard(w)) {{
+        if (isInitialStart(w)) {{
+            if (!w.noBorder) w.noBorder = true;
+            if (w.keepAbove) w.keepAbove = false;
+            w.skipTaskbar = true;
+            fit(w);
+        }} else if (isOverlay(w) || isNav(w) || isKeyboard(w)) {{
             if (!w.noBorder) w.noBorder = true;
             if (!w.keepAbove) w.keepAbove = true;
             w.skipTaskbar = true;
@@ -375,17 +542,23 @@ function goHome() {{
     var shell = null;
     for (var i = 0; i < wins.length; i++) {{
         var w = wins[i];
+        if (!w) continue;
         if (w.pid === ourPid) {{ if (isShell(w)) shell = w; continue; }}
-        if (w.normalWindow && !w.skipTaskbar) w.minimized = true;
+        if (isExternalApp(w)) {{
+            try {{ w.keepAbove = false; }} catch (e) {{}}
+            try {{ w.minimized = true; }} catch (e) {{}}
+        }}
     }}
-    if (shell) workspace.activeWindow = shell;
+    if (shell) {{
+        try {{ workspace.activeWindow = shell; }} catch (e) {{}}
+    }}
 }}
 if (manage) {{
     try {{ registerScreenEdge(4, goHome); }} catch (e) {{}}
     try {{ registerTouchScreenEdge(4, goHome); }} catch (e) {{}}
 }}
 function interesting(w) {{
-    return w && w.normalWindow && !w.skipTaskbar && w.pid !== ourPid;
+    return w && w.normalWindow && !w.skipTaskbar && w.pid !== ourPid && !isInitialStart(w);
 }}
 function snapshot() {{
     var list = [];
@@ -412,7 +585,23 @@ function watch(w) {{
 var existing = workspace.windowList();
 for (var i = 0; i < existing.length; i++) {{ watch(existing[i]); setup(existing[i]); }}
 workspace.windowAdded.connect(function (w) {{ dbg("added " + w.caption); setup(w); watch(w); snapshot(); }});
-workspace.windowRemoved.connect(snapshot);
+workspace.windowRemoved.connect(function () {{
+    var wins = workspace.windowList();
+    var shell = null;
+    var anyVisible = false;
+    for (var i = 0; i < wins.length; i++) {{
+        var w = wins[i];
+        if (!w) continue;
+        if (isShell(w)) {{ shell = w; continue; }}
+        if (isExternalApp(w) && !w.minimized) {{
+            anyVisible = true;
+        }}
+    }}
+    if (!anyVisible && shell) {{
+        try {{ workspace.activeWindow = shell; }} catch (e) {{}}
+    }}
+    snapshot();
+}});
 workspace.windowActivated.connect(function (w) {{
     if (w && !isKeyboard(w) && !isNav(w) && !isOverlay(w)) {{
         lastFocus = w;
@@ -439,7 +628,7 @@ pub fn reload_policy() {
 
 /// Ensures KWin animations are not globally disabled inside an isolated nested
 /// session (`RUSTMA_KWIN_ISOLATED_CONFIG=1`). Never touches host `~/.config/kdeglobals`.
-fn ensure_kwin_animations_enabled() {
+fn ensure_kwin_animations_enabled(conn: &zbus::blocking::Connection) {
     if std::env::var_os("RUSTMA_KWIN_ISOLATED_CONFIG").is_none() {
         return;
     }
@@ -476,12 +665,40 @@ fn ensure_kwin_animations_enabled() {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
-        let _ = busctl(&["call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"]);
+        reconfigure_kwin(conn);
     }
 }
 
+/// Starts the recents D-Bus service and KWin window policy without a wake closure.
+/// Safe to call early (e.g. before Initial Start); a subsequent `start_with_wake`
+/// seamlessly attaches the UI subscriber and wake callback to the running service.
 pub fn start() -> Recents {
+    start_with_wake(Arc::new(|| {}))
+}
+
+/// Starts (or re-subscribes to) the recents D-Bus service and KWin window policy,
+/// invoking `wake` whenever the window list or any cached thumbnail changes.
+pub fn start_with_wake(wake: WakeCallback) -> Recents {
     let (tx, rx) = mpsc::channel();
+    if let Ok(mut slot) = wake_slot().lock() {
+        *slot = Some(wake);
+    }
+    if let Ok(mut sub) = subscriber_slot().lock() {
+        *sub = Some(tx);
+    }
+
+    if STARTED.swap(true, Ordering::SeqCst) {
+        // Already running (e.g. started before Initial Start): deliver cached state now.
+        let cached = latest().lock().map(|l| l.clone()).unwrap_or_default();
+        if let Ok(guard) = subscriber_slot().lock() {
+            if let Some(tx) = guard.as_ref() {
+                let _ = tx.send(cached);
+            }
+        }
+        notify_wake();
+        return Recents { updates: rx };
+    }
+
     ensure_desktop_entry();
 
     // Keep a fresh thumbnail of whatever application is in front.
@@ -489,27 +706,31 @@ pub fn start() -> Recents {
         thread::sleep(Duration::from_millis(2500));
         let visible: Vec<String> = latest()
             .lock()
-            .map(|l| l.iter().filter(|w| !w.minimized).map(|w| w.id.clone()).collect())
+            .map(|l| {
+                l.iter()
+                    .filter(|w| !w.minimized)
+                    .map(|w| w.id.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         for id in visible {
             refresh_thumbnail(&id);
         }
     });
 
+    let (ready_tx, ready_rx) = mpsc::channel::<()>();
     thread::spawn(move || {
         let connection = zbus::blocking::ConnectionBuilder::session()
             .and_then(|b| b.name(SERVICE))
-            .and_then(|b| b.serve_at(PATH, Service { tx }))
+            .and_then(|b| b.serve_at(PATH, Service))
             .and_then(|b| b.build());
         match connection {
-            Ok(_connection) => {
-                // Give the bus a moment, then start the KWin side.
-                thread::sleep(Duration::from_millis(300));
+            Ok(connection) => {
                 if !run_kwin_script(SCRIPT_NAME, &monitor_script()) {
                     eprintln!("Recent apps: could not load the KWin script (is KWin running?)");
                 }
                 if manage_windows() {
-                    ensure_kwin_animations_enabled();
+                    ensure_kwin_animations_enabled(&connection);
                     // Open/close, minimize/unminimize, and window-switch animations (KWin 6 effect IDs).
                     for effect in [
                         "scale",
@@ -520,27 +741,28 @@ pub fn start() -> Recents {
                         "maximize",
                         "slide",
                     ] {
-                        let _ = busctl(&["call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "loadEffect", "s", effect]);
+                        load_kwin_effect(&connection, effect);
                     }
                     // Enable KWin's virtual keyboard ONLY inside our isolated DE session
                     // so `plasma-mobile-keyboard` (--inputmethod) activates automatically.
-                    let _ = busctl(&[
-                        "set-property",
-                        "org.kde.KWin",
-                        "/VirtualKeyboard",
-                        "org.kde.kwin.VirtualKeyboard",
-                        "enabled",
-                        "b",
-                        "true",
-                    ]);
+                    vk_set_property(&connection, "enabled", true);
                 }
+                let _ = ready_tx.send(());
                 loop {
                     thread::sleep(Duration::from_secs(3600));
                 }
             }
-            Err(error) => eprintln!("Recent apps service not started: {error}"),
+            Err(error) => {
+                eprintln!("Recent apps service not started: {error}");
+                let _ = ready_tx.send(());
+            }
         }
     });
+
+    // Wait briefly so the KWin policy is already active before subsequent windows map.
+    if manage_windows() {
+        let _ = ready_rx.recv_timeout(Duration::from_millis(500));
+    }
 
     Recents { updates: rx }
 }
@@ -554,40 +776,57 @@ fn run_action(source: String) {
         let name = format!("plasma-mobile-rust-action-{}", std::process::id());
         run_kwin_script(&name, &source);
         thread::sleep(Duration::from_secs(2));
-        let _ = busctl(&["call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", &name]);
+        if let Ok(conn) = zbus::blocking::Connection::session() {
+            unload_kwin_script(&conn, &name);
+        }
     });
 }
 
-/// Minimises every application (like Plasma Mobile's "go home"), after taking fresh
-/// thumbnails of what is on screen for the recent-apps view.
+/// Minimises every external application window (including dialogs/utility/secondary
+/// windows, clearing `keepAbove`), after taking fresh thumbnails of what is on screen.
 pub fn go_home() {
     thread::spawn(|| {
         let visible: Vec<String> = latest()
             .lock()
-            .map(|l| l.iter().filter(|w| !w.minimized).map(|w| w.id.clone()).collect())
+            .map(|l| {
+                l.iter()
+                    .filter(|w| !w.minimized)
+                    .map(|w| w.id.clone())
+                    .collect()
+            })
             .unwrap_or_default();
         for id in visible {
             refresh_thumbnail(&id);
         }
-        let name = format!("plasma-mobile-rust-home-{}", std::process::id());
+        let pid = std::process::id();
+        let name = format!("plasma-mobile-rust-home-{pid}");
         run_kwin_script(
             &name,
             &format!(
                 r#"
+var ourPid = {pid};
+{JS_WINDOW_PREDICATES}
 var wins = workspace.windowList();
 var shell = null;
 for (var i = 0; i < wins.length; i++) {{
     var w = wins[i];
-    if (w.pid === {pid}) {{ if (String(w.caption).indexOf("Plasma Mobile Overlay") < 0 && String(w.caption).indexOf("Plasma Mobile Navigation") < 0 && String(w.caption).indexOf("Plasma Mobile Keyboard") < 0) shell = w; continue; }}
-    if (w.normalWindow && !w.skipTaskbar) w.minimized = true;
+    if (!w) continue;
+    if (w.pid === ourPid) {{ if (isShell(w)) shell = w; continue; }}
+    if (isExternalApp(w)) {{
+        try {{ w.keepAbove = false; }} catch (e) {{}}
+        try {{ w.minimized = true; }} catch (e) {{}}
+    }}
 }}
-if (shell) workspace.activeWindow = shell;
-"#,
-                pid = std::process::id()
+if (shell) {{
+    try {{ workspace.activeWindow = shell; }} catch (e) {{}}
+}}
+"#
             ),
         );
         thread::sleep(Duration::from_secs(2));
-        let _ = busctl(&["call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", "s", &name]);
+        if let Ok(conn) = zbus::blocking::Connection::session() {
+            unload_kwin_script(&conn, &name);
+        }
     });
 }
 
@@ -607,13 +846,42 @@ for (var i = 0; i < wins.length; i++) {{
 }
 
 pub fn close(id: &str) {
+    let pid = std::process::id();
     run_action(format!(
         r#"
+var ourPid = {pid};
+{JS_WINDOW_PREDICATES}
 var wins = workspace.windowList();
+var target = null;
+var shell = null;
 for (var i = 0; i < wins.length; i++) {{
-    if (String(wins[i].internalId) === {id}) {{
-        wins[i].closeWindow();
+    var w = wins[i];
+    if (!w) continue;
+    if (isShell(w)) shell = w;
+    if (String(w.internalId) === {id}) target = w;
+}}
+if (target) {{
+    for (var j = 0; j < wins.length; j++) {{
+        var c = wins[j];
+        if (c && c !== target && c.transientFor === target) {{
+            try {{ c.keepAbove = false; }} catch (e) {{}}
+            try {{ c.minimized = true; }} catch (e) {{}}
+            try {{ c.closeWindow(); }} catch (e) {{}}
+        }}
     }}
+    try {{ target.keepAbove = false; }} catch (e) {{}}
+    try {{ target.minimized = true; }} catch (e) {{}}
+    try {{ target.closeWindow(); }} catch (e) {{}}
+}}
+var anyVisible = false;
+for (var k = 0; k < wins.length; k++) {{
+    var u = wins[k];
+    if (u && u !== target && isExternalApp(u) && !u.minimized) {{
+        anyVisible = true;
+    }}
+}}
+if (!anyVisible && shell) {{
+    try {{ workspace.activeWindow = shell; }} catch (e) {{}}
 }}
 "#,
         id = js_string(id)
@@ -624,12 +892,30 @@ pub fn close_all() {
     let pid = std::process::id();
     run_action(format!(
         r#"
+var ourPid = {pid};
+{JS_WINDOW_PREDICATES}
 var wins = workspace.windowList();
+var shell = null;
 for (var i = 0; i < wins.length; i++) {{
     var w = wins[i];
-    if (w && w.normalWindow && !w.skipTaskbar && w.pid !== {pid}) {{
-        w.closeWindow();
+    if (!w) continue;
+    if (isShell(w)) {{ shell = w; continue; }}
+    if (isExternalApp(w)) {{
+        for (var j = 0; j < wins.length; j++) {{
+            var c = wins[j];
+            if (c && c !== w && c.transientFor === w) {{
+                try {{ c.keepAbove = false; }} catch (e) {{}}
+                try {{ c.minimized = true; }} catch (e) {{}}
+                try {{ c.closeWindow(); }} catch (e) {{}}
+            }}
+        }}
+        try {{ w.keepAbove = false; }} catch (e) {{}}
+        try {{ w.minimized = true; }} catch (e) {{}}
+        try {{ w.closeWindow(); }} catch (e) {{}}
     }}
+}}
+if (shell) {{
+    try {{ workspace.activeWindow = shell; }} catch (e) {{}}
 }}
 "#
     ));
@@ -641,28 +927,13 @@ pub fn set_virtual_keyboard_active(active: bool) {
     if !manage_windows() {
         return;
     }
-    let val = if active { "true" } else { "false" };
     thread::spawn(move || {
-        if active {
-            let _ = busctl(&[
-                "set-property",
-                "org.kde.KWin",
-                "/VirtualKeyboard",
-                "org.kde.kwin.VirtualKeyboard",
-                "enabled",
-                "b",
-                "true",
-            ]);
+        if let Ok(conn) = zbus::blocking::Connection::session() {
+            if active {
+                vk_set_property(&conn, "enabled", true);
+            }
+            vk_set_property(&conn, "active", active);
         }
-        let _ = busctl(&[
-            "set-property",
-            "org.kde.KWin",
-            "/VirtualKeyboard",
-            "org.kde.kwin.VirtualKeyboard",
-            "active",
-            "b",
-            val,
-        ]);
     });
 }
 
@@ -673,35 +944,13 @@ pub fn toggle_virtual_keyboard() {
         return;
     }
     thread::spawn(|| {
-        let currently_active = busctl(&[
-            "get-property",
-            "org.kde.KWin",
-            "/VirtualKeyboard",
-            "org.kde.kwin.VirtualKeyboard",
-            "active",
-        ])
-        .map(|s| s.contains("true"))
-        .unwrap_or(false);
-        let next = if currently_active { "false" } else { "true" };
-        if !currently_active {
-            let _ = busctl(&[
-                "set-property",
-                "org.kde.KWin",
-                "/VirtualKeyboard",
-                "org.kde.kwin.VirtualKeyboard",
-                "enabled",
-                "b",
-                "true",
-            ]);
+        if let Ok(conn) = zbus::blocking::Connection::session() {
+            let currently_active = vk_get_property(&conn, "active").unwrap_or(false);
+            let next = !currently_active;
+            if next {
+                vk_set_property(&conn, "enabled", true);
+            }
+            vk_set_property(&conn, "active", next);
         }
-        let _ = busctl(&[
-            "set-property",
-            "org.kde.KWin",
-            "/VirtualKeyboard",
-            "org.kde.kwin.VirtualKeyboard",
-            "active",
-            "b",
-            next,
-        ]);
     });
 }

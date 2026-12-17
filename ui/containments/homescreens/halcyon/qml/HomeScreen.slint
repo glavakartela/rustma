@@ -49,16 +49,16 @@ export component HomeScreen inherits Rectangle {
     private property <length> launch-origin-h: 56px;
 
     animate launch-p {
-        duration: root.launch-visible ? 280ms : 0ms;
+        duration: root.launch-visible ? 240ms : 0ms;
         easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
     }
     animate launch-opacity {
-        duration: root.launch-visible ? 140ms : 0ms;
+        duration: root.launch-visible ? 110ms : 0ms;
         easing: ease-out;
     }
 
     launch-fade-timer := Timer {
-        interval: 280ms;
+        interval: 220ms;
         running: false;
         triggered => {
             self.running = false;
@@ -67,14 +67,29 @@ export component HomeScreen inherits Rectangle {
     }
 
     launch-reset-timer := Timer {
-        interval: 430ms;
+        interval: 340ms;
         running: false;
         triggered => {
             self.running = false;
-            root.launch-visible = false;
-            root.launch-p = 0.0;
-            root.launch-opacity = 1.0;
+            root.cancel-launch-anim();
         }
+    }
+
+    // Strict watchdog (<= 360ms) so the launch-morph card can never get stuck onscreen.
+    launch-watchdog := Timer {
+        interval: 350ms;
+        running: root.launch-visible;
+        triggered => {
+            root.cancel-launch-anim();
+        }
+    }
+
+    public function cancel-launch-anim() {
+        launch-fade-timer.stop();
+        launch-reset-timer.stop();
+        root.launch-visible = false;
+        root.launch-p = 0.0;
+        root.launch-opacity = 1.0;
     }
 
     function trigger-launch(storage-id: string, name: string, icon: image, has-icon: bool) {
@@ -119,11 +134,7 @@ export component HomeScreen inherits Rectangle {
     }
 
     public function reset-to-home() {
-        launch-fade-timer.stop();
-        launch-reset-timer.stop();
-        root.launch-visible = false;
-        root.launch-p = 0.0;
-        root.launch-opacity = 1.0;
+        root.cancel-launch-anim();
         root.page = 0;
         root.folder-shown = false;
         root.request-folder-keyboard(false);

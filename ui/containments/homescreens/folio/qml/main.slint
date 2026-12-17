@@ -139,6 +139,7 @@ export component Main inherits Window {
 
     private property <bool> close-anim-active: false;
     private property <bool> close-anim-running: false;
+    private property <bool> close-anim-debug: false;
     private property <float> close-anim-p: 0.0;
     private property <image> close-anim-icon;
     private property <image> close-anim-thumb;
@@ -157,7 +158,7 @@ export component Main inherits Window {
         easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
     }
     animate close-anim-p {
-        duration: root.close-anim-running ? 280ms : 0ms;
+        duration: root.close-anim-running ? 260ms : 0ms;
         easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
     }
     home-settle-timer := Timer {
@@ -181,14 +182,28 @@ export component Main inherits Window {
         }
     }
     close-anim-end-timer := Timer {
-        interval: 310ms;
+        interval: 300ms;
         running: false;
         triggered => {
             self.running = false;
-            root.close-anim-active = false;
-            root.close-anim-running = false;
-            root.close-anim-p = 0.0;
+            root.cancel-close-anim();
         }
+    }
+    // Strict watchdog (<= 360ms) so the close-morph card can never get stuck onscreen.
+    close-anim-watchdog := Timer {
+        interval: 350ms;
+        running: root.close-anim-active && !root.close-anim-debug;
+        triggered => {
+            root.cancel-close-anim();
+        }
+    }
+    public function cancel-close-anim() {
+        close-anim-kick-timer.stop();
+        close-anim-end-timer.stop();
+        root.close-anim-active = false;
+        root.close-anim-running = false;
+        root.close-anim-debug = false;
+        root.close-anim-p = 0.0;
     }
     public function trigger-home-settle() {
         root.home-settling = false;
@@ -204,9 +219,11 @@ export component Main inherits Window {
         target-w: length,
         target-h: length,
     ) {
+        home.cancel-launch-anim();
         close-anim-kick-timer.stop();
         close-anim-end-timer.stop();
         home-settle-timer.stop();
+        root.close-anim-debug = false;
         root.close-anim-running = false;
         root.close-anim-p = 0.0;
         root.close-anim-icon = icon;
@@ -231,9 +248,11 @@ export component Main inherits Window {
         target-w: length,
         target-h: length,
     ) {
+        home.cancel-launch-anim();
         close-anim-kick-timer.stop();
         close-anim-end-timer.stop();
         home-settle-timer.stop();
+        root.close-anim-debug = true;
         root.close-anim-running = false;
         root.close-anim-icon = icon;
         root.close-anim-thumb = thumbnail;
@@ -255,6 +274,7 @@ export component Main inherits Window {
     }
 
     public function close-transients() {
+        root.cancel-close-anim();
         root.kb-visible = false;
         root.kb-target = 0;
         home.close-transients();
@@ -423,7 +443,10 @@ export component Main inherits Window {
             krunner-query <=> root.krunner-query;
             active-folder-name <=> root.active-folder-name;
 
-            launch(storage-id) => { root.launch-app(storage-id); }
+            launch(storage-id) => {
+                root.cancel-close-anim();
+                root.launch-app(storage-id);
+            }
             search-changed(text) => { root.search-changed(text); }
             krunner-query-changed(text) => { root.krunner-query-changed(text); }
             place-app(storage-id, page, row, column, src-kind, src-index) => {
