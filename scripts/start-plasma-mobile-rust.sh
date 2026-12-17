@@ -2,14 +2,33 @@
 # SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Locate binaries cleanly across installed locations (/usr/bin via PATH,
-# /usr/lib/rustma) and source checkout builds (target/{release,debug}).
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+
+# Ensure SDDM / greetd sessions always resolve sibling & user-installed binaries.
+export PATH="$SCRIPT_DIR:$HOME/.local/bin:$PATH"
+
+# Log session startup and stderr cleanly so any DRM or compositor issue is visible.
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}"
+mkdir -p "$STATE_DIR"
+LOG_FILE="$STATE_DIR/rustma-session.log"
+if [[ -t 1 || -t 2 ]]; then
+    exec > >(tee -a "$LOG_FILE") 2>&1
+else
+    exec >>"$LOG_FILE" 2>&1
+fi
+printf '=== rustma session start %s (uid=%s wayland=%s) ===\n' \
+    "$(date -Is 2>/dev/null || date)" "$(id -u)" "${WAYLAND_DISPLAY:-none}"
+
+# Locate binaries cleanly across sibling install dir ($SCRIPT_DIR), source
+# checkout builds (target/{release,debug}), /usr/lib/rustma, and PATH.
 find_binary() {
     local name="$1"
     local found=""
     for candidate in \
+        "$SCRIPT_DIR/$name" \
+        "$HOME/.local/bin/$name" \
         "$ROOT/target/release/$name" \
         "$ROOT/target/debug/$name" \
         "/usr/lib/rustma/$name"; do
@@ -32,7 +51,7 @@ if [[ -z "$PLASMA_MOBILE_BIN" && -f "$ROOT/Cargo.toml" ]]; then
     PLASMA_MOBILE_BIN="$ROOT/target/release/plasma_mobile"
 fi
 if [[ -z "$PLASMA_MOBILE_BIN" || ! -x "$PLASMA_MOBILE_BIN" ]]; then
-    echo "plasma_mobile binary not found in PATH, /usr/lib/rustma, or $ROOT/target." >&2
+    echo "plasma_mobile binary not found in $SCRIPT_DIR, PATH, /usr/lib/rustma, or $ROOT/target." >&2
     exit 1
 fi
 export PLASMA_MOBILE_BIN
@@ -45,6 +64,9 @@ fi
 
 CLIENT=""
 for candidate in \
+    "$SCRIPT_DIR/plasma-mobile-rust-client" \
+    "$SCRIPT_DIR/plasma-mobile-rust-client.sh" \
+    "$HOME/.local/bin/plasma-mobile-rust-client" \
     "$ROOT/scripts/plasma-mobile-rust-client.sh" \
     "/usr/lib/rustma/plasma-mobile-rust-client" \
     "/usr/lib/rustma/plasma-mobile-rust-client.sh" \
@@ -56,6 +78,11 @@ for candidate in \
 done
 if [[ -z "$CLIENT" ]]; then
     echo "plasma-mobile-rust-client was not found." >&2
+    exit 1
+fi
+
+if ! command -v kwin_wayland >/dev/null 2>&1; then
+    echo "kwin_wayland not found in PATH ($PATH)." >&2
     exit 1
 fi
 
@@ -113,6 +140,9 @@ if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     DBUS_WRAP=(dbus-run-session --)
 fi
 
+printf 'Using plasma_mobile=%s client=%s keyboard=%s\n' \
+    "$PLASMA_MOBILE_BIN" "$CLIENT" "${KB_BIN:-none}"
+
 # Nested session when a host Wayland display is available; native DRM session
 # when launched from SDDM / greetd / TTY (never hardcoding 1920x1080 in DRM!).
 if [[ -n "${WAYLAND_DISPLAY:-}" && -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY" ]]; then
@@ -132,12 +162,17 @@ if [[ -n "${WAYLAND_DISPLAY:-}" && -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$W
         "${IM_ARGS[@]}" \
         --exit-with-session "$CLIENT"
 else
+    XWAYLAND_ARGS=()
+    if command -v Xwayland >/dev/null 2>&1; then
+        XWAYLAND_ARGS=(--xwayland)
+    fi
     exec env XDG_CONFIG_HOME="$KWIN_CFG_DIR" \
         RUSTMA_HOST_XDG_CONFIG_HOME="$HOST_XDG_CONFIG_HOME" \
         RUSTMA_KWIN_ISOLATED_CONFIG=1 \
         "${DBUS_WRAP[@]}" kwin_wayland \
         --drm \
-        --xwayland \
+        --no-lockscreen \
+        "${XWAYLAND_ARGS[@]}" \
         "${IM_ARGS[@]}" \
         --exit-with-session "$CLIENT"
 fi

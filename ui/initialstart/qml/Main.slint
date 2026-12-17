@@ -103,11 +103,22 @@ export component Main inherits Window {
     callback scaling-changed(int);
     callback kb-key-pressed(target: int, key: string);
 
+    // Full-bleed edge-to-edge OS first-boot background surface.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: Theme.dark
+            ? @linear-gradient(155deg, #101828 0%, #162338 50%, #0d1117 100%)
+            : @linear-gradient(155deg, #2563eb 0%, #1d4ed8 50%, #1e293b 100%);
+    }
+
     Wizard {
         x: 0px;
         y: 0px;
-        width: parent.width;
-        height: parent.height;
+        width: 100%;
+        height: 100%;
         steps: root.steps;
         current-index <=> root.current-index;
         showing-landing <=> root.showing-landing;
@@ -227,20 +238,31 @@ export component Main inherits Window {
         }
     }
 
-    WizardStatusBar {
+    // Full-bleed top DE status strip (live clock + Wi-Fi/Bluetooth/mobile/battery).
+    Rectangle {
         x: 0px;
         y: 0px;
-        width: parent.width;
+        width: 100%;
+        height: 30px;
         z: 10;
-        clock-text: root.clock-text;
-        battery-level: root.battery-level;
-        battery-charging: root.battery-charging;
-        wifi-enabled: root.wifi-enabled;
-        bluetooth-enabled: root.bluetooth-enabled;
-        mobile-data-enabled: root.mobile-data-enabled;
-        wifi-present: root.wifi-present;
-        bluetooth-present: root.bluetooth-present;
-        mobile-present: root.mobile-present;
+        background: @linear-gradient(180deg, #00000088 0%, #00000038 72%, #00000000 100%);
+
+        WizardStatusBar {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            bar-height: 30px;
+            clock-text: root.clock-text;
+            battery-level: root.battery-level;
+            battery-charging: root.battery-charging;
+            wifi-enabled: root.wifi-enabled;
+            bluetooth-enabled: root.bluetooth-enabled;
+            mobile-data-enabled: root.mobile-data-enabled;
+            wifi-present: root.wifi-present;
+            bluetooth-present: root.bluetooth-present;
+            mobile-present: root.mobile-present;
+        }
     }
 
     kb-focus-sink := FocusScope {

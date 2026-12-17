@@ -2,12 +2,23 @@
 # SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Locate plasma_mobile: explicit env, local dev build, /usr/lib/rustma, then PATH (/usr/bin).
-BIN="${PLASMA_MOBILE_BIN:-}"
-if [[ -z "$BIN" || ! -x "$BIN" ]]; then
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+
+# Ensure sibling & user-installed binaries are always on PATH (e.g. under SDDM).
+export PATH="$SCRIPT_DIR:$HOME/.local/bin:$PATH"
+
+# Locate plasma_mobile: sibling install dir first, explicit env, local dev build,
+# /usr/lib/rustma, then PATH (/usr/bin).
+BIN=""
+if [[ -x "$SCRIPT_DIR/plasma_mobile" ]]; then
+    BIN="$SCRIPT_DIR/plasma_mobile"
+elif [[ -n "${PLASMA_MOBILE_BIN:-}" && -x "${PLASMA_MOBILE_BIN}" ]]; then
+    BIN="$PLASMA_MOBILE_BIN"
+else
     for candidate in \
+        "$HOME/.local/bin/plasma_mobile" \
         "$ROOT/target/release/plasma_mobile" \
         "$ROOT/target/debug/plasma_mobile" \
         "/usr/lib/rustma/plasma_mobile" \
@@ -36,6 +47,17 @@ export PLASMA_MOBILE_INPUT_METHOD="${PLASMA_MOBILE_INPUT_METHOD:-1}"
 # Restore user's real XDG_CONFIG_HOME (KWin keeps its isolated config dir).
 if [[ -n "${RUSTMA_HOST_XDG_CONFIG_HOME:-}" ]]; then
     export XDG_CONFIG_HOME="$RUSTMA_HOST_XDG_CONFIG_HOME"
+fi
+
+# Wait up to 5s (50 x 0.1s) for KWin's Wayland socket to become ready before launching.
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+    for ((i = 0; i < 50; i++)); do
+        if [[ -S "$RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then
+            break
+        fi
+        sleep 0.1
+    done
 fi
 
 # Do NOT hardcode screen dimensions in native DRM mode; --fullscreen uses the

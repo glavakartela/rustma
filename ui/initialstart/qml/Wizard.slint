@@ -645,7 +645,7 @@ component PreparePage inherits Rectangle {
     callback brightness-changed(float);
     callback open-scaling-dialog();
 
-    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <length> card-width: max(0px, min(520px - Theme.grid-unit * 2, root.width - Theme.grid-unit * 2));
     private property <string> current-scaling-text: (root.current-scaling-index >= 0 && root.current-scaling-index < root.scaling-options.length)
         ? root.scaling-options[root.current-scaling-index]
         : "100%";
@@ -807,7 +807,7 @@ component TimePage inherits Rectangle {
     callback time-zone-selected(string);
     callback search-focused();
 
-    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <length> card-width: max(0px, min(520px - Theme.grid-unit * 2, root.width - Theme.grid-unit * 2));
 
     VerticalLayout {
         padding-top: Theme.grid-unit;
@@ -1046,7 +1046,7 @@ component WifiPage inherits Rectangle {
     callback rescan();
     callback network-selected(WifiNetwork);
 
-    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <length> card-width: max(0px, min(520px - Theme.grid-unit * 2, root.width - Theme.grid-unit * 2));
 
     // Periodic Wi-Fi scan while this step is visible (matches scanTimer: 10200ms in wifi/main.qml)
     Timer {
@@ -1224,7 +1224,7 @@ component CellularPage inherits Rectangle {
     callback add-profile-requested();
     callback remove-profile-requested(string);
 
-    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <length> card-width: max(0px, min(520px - Theme.grid-unit * 2, root.width - Theme.grid-unit * 2));
 
     VerticalLayout {
         padding-top: Theme.grid-unit;
@@ -1464,7 +1464,7 @@ component NavigationPage inherits Rectangle {
     in-out property <bool> navigation-panel-enabled: true;
     callback navigation-panel-changed(bool);
 
-    private property <length> card-width: max(0px, min(Theme.grid-unit * 30, root.width - Theme.grid-unit * 2));
+    private property <length> card-width: max(0px, min(520px - Theme.grid-unit * 2, root.width - Theme.grid-unit * 2));
 
     VerticalLayout {
         padding-top: Theme.grid-unit;
@@ -1871,11 +1871,12 @@ export component Wizard inherits Rectangle {
         }
 
         // Heading for all wizard steps (matches Wizard.qml: margins gridUnit,
-        // bottomMargin root.height * 0.7 + gridUnit, 18pt white, 200ms fade)
+        // bottomMargin root.height * 0.7 + gridUnit, 18pt white, 200ms fade).
+        // Clamped below the 30px top DE status strip on short viewports.
         step-heading := Text {
             x: Theme.grid-unit;
             width: max(0px, parent.width - Theme.grid-unit * 2);
-            y: parent.height - root.sheet-height - self.preferred-height - Theme.grid-unit;
+            y: max(40px, parent.height - root.sheet-height - self.preferred-height - Theme.grid-unit);
             opacity: root.showing-landing ? 0.0 : (root.heading-phase == 1 ? 0.0 : 1.0);
             color: #ffffff;
             horizontal-alignment: center;
@@ -1892,7 +1893,7 @@ export component Wizard inherits Rectangle {
 
         overlay-steps := Rectangle {
             clip: true;
-            width: min(parent.width, Theme.grid-unit * 30);
+            width: min(parent.width, 520px);
             height: root.sheet-height;
             x: (parent.width - self.width) / 2;
             y: parent.height - self.height;
@@ -1905,6 +1906,8 @@ export component Wizard inherits Rectangle {
                 height: parent.height + Theme.grid-unit;
                 border-radius: Theme.grid-unit;
                 background: Theme.background;
+                border-width: root.width > 520px ? 1px : 0px;
+                border-color: Theme.card-border;
             }
 
             steps-container := Rectangle {

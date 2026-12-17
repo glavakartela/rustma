@@ -77,7 +77,16 @@ export component WizardStatusBar inherits Rectangle {
             }
         }
 
-        // Battery: a compact vertical cell, vertically centered in the bar.
+        // Battery percentage + compact vertical cell, vertically centered in the bar.
+        Text {
+            height: parent.height;
+            text: root.battery-level + "%";
+            color: #ffffffee;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
         VerticalLayout {
             alignment: center;
 

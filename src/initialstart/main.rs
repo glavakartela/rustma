@@ -532,7 +532,10 @@ where
 
     let settings = Settings::new();
     let test_wizard = parser.is_set("test-wizard");
-    let fullscreen = parser.is_set("fullscreen");
+    let fullscreen = parser.is_set("fullscreen")
+        || env::var("PLASMA_MOBILE_DE")
+            .map(|v| v == "1")
+            .unwrap_or(false);
     if !test_wizard && !settings.should_start_wizard() {
         eprintln!("Initial Start has already been completed; skipping the wizard.");
         return 0;
@@ -784,7 +787,15 @@ where
     });
 
     // -- Time ------------------------------------------------------------
-    window.on_toggle_24_hour_time(system::set_24_hour_time);
+    {
+        let weak = window.as_weak();
+        window.on_toggle_24_hour_time(move |enabled| {
+            system::set_24_hour_time(enabled);
+            if let Some(ui) = weak.upgrade() {
+                ui.set_clock_text(system::clock_text().into());
+            }
+        });
+    }
 
     {
         let all_time_zones = all_time_zones.clone();
@@ -811,6 +822,7 @@ where
                     ui.set_current_time_zone(time_zone.clone());
                     ui.set_time_zone_status("Time zone updated".into());
                     ui.set_time_zone_status_error(false);
+                    ui.set_clock_text(system::clock_text().into());
                 }
                 Err(error) => {
                     ui.set_time_zone_status(

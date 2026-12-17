@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -euo pipefail
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+export PATH="$SCRIPT_DIR:$HOME/.local/bin:$PATH"
 
 BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
