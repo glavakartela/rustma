@@ -335,16 +335,7 @@ pub fn standalone_catalog() -> Vec<Plugin> {
             20,
             &["region", "language", "locale", "formats", "язык", "регион"],
         ),
-        // ---- System
-        make(
-            "kcm_mobile_info",
-            "Info / About KDE",
-            "System overview, hardware specifications, and software versions",
-            "hwinfo",
-            "system-administration",
-            10,
-            &["info", "about", "kde", "system", "hardware", "kernel", "cpu", "ram", "gpu", "о системе"],
-        ),
+        // ---- System (About this System is provided natively by `native:system`)
         make(
             "kcm_autostart",
             "Autostart",

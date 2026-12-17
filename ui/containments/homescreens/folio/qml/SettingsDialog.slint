@@ -269,51 +269,63 @@ component GridPresetPill inherits Rectangle {
     }
 }
 
-component SpecRow inherits VerticalLayout {
+// Authentic KDE Plasma 6 Kirigami FormCard key-value row (kcm_about-distro style).
+component FormTextRow inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
-    in property <string> subtitle: "";
-    spacing: 0px;
+    in property <string> caption: "";
 
-    Text {
-        text: root.label;
-        color: Theme.secondary-text;
-        font-size: 9.5px;
-        font-weight: 600;
-    }
-    Text {
-        text: root.value;
-        color: Theme.text;
-        font-size: 11px;
-        font-weight: 500;
-        wrap: word-wrap;
-    }
-    if root.subtitle != "" : Text {
-        text: root.subtitle;
-        color: Theme.secondary-text;
-        font-size: 9.5px;
-        wrap: word-wrap;
-    }
-}
-
-component CompactKVRow inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: 8px;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    spacing: 1px;
 
     Text {
         text: root.label;
         color: Theme.secondary-text;
         font-size: 10.5px;
-        font-weight: 600;
+        font-weight: 400;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-size: 12px;
+        font-weight: 400;
+        wrap: word-wrap;
+    }
+    if root.caption != "" : Text {
+        text: root.caption;
+        color: Theme.secondary-text;
+        font-size: 9.5px;
+        font-weight: 400;
+        wrap: word-wrap;
+    }
+}
+
+component FormCompactRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    spacing: 10px;
+
+    Text {
+        text: root.label;
+        color: Theme.secondary-text;
+        font-size: 11.5px;
+        font-weight: 400;
         vertical-alignment: center;
     }
     Text {
         horizontal-stretch: 1;
         text: root.value;
         color: Theme.text;
-        font-size: 11px;
-        font-weight: 500;
+        font-size: 11.5px;
+        font-weight: 400;
         horizontal-alignment: right;
         vertical-alignment: center;
         overflow: elide;
@@ -392,7 +404,7 @@ export component FolioSettingsDialog inherits Rectangle {
 
         Text {
             x: 14px;
-            width: parent.width - 122px;
+            width: parent.width - 58px;
             height: parent.height;
             text: root.active-tab == 1 ? "About this System" : "Homescreen Settings";
             color: Theme.text;
@@ -400,37 +412,6 @@ export component FolioSettingsDialog inherits Rectangle {
             font-weight: 700;
             vertical-alignment: center;
             overflow: elide;
-        }
-
-        // Quick "About" / "Grid" pill shortcut in header
-        Rectangle {
-            x: parent.width - 102px;
-            y: (parent.height - 26px) / 2;
-            width: 56px;
-            height: 26px;
-            border-radius: 13px;
-            background: root.active-tab == 1
-                ? Theme.accent.transparentize(0.82)
-                : (hdr-about-ta.pressed ? Theme.accent.transparentize(0.76) : Theme.field-bg);
-            border-width: 1px;
-            border-color: root.active-tab == 1 ? Theme.accent : Theme.border;
-
-            Text {
-                width: parent.width;
-                height: parent.height;
-                text: root.active-tab == 1 ? "Home" : "About";
-                color: root.active-tab == 1 ? Theme.accent : Theme.text;
-                font-size: 11px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-            hdr-about-ta := TouchArea {
-                clicked => {
-                    root.active-tab = root.active-tab == 1 ? 0 : 1;
-                    root.scroll-y = 0px;
-                }
-            }
         }
 
         Rectangle {
@@ -824,7 +805,7 @@ export component FolioSettingsDialog inherits Rectangle {
         }
     }
 
-    // ---- TAB 1: Always-Visible, Crisp "About System" Screen ----
+    // ---- TAB 1: Minimalist KDE Plasma 6 kcm_about-distro (Kirigami FormCard) ----
     if root.active-tab == 1 : Flickable {
         x: 0px;
         y: root.top-padding + 80px;
@@ -836,109 +817,60 @@ export component FolioSettingsDialog inherits Rectangle {
 
         about-col := VerticalLayout {
             width: parent.width;
-            padding-left: 10px;
-            padding-right: 10px;
+            padding-left: 12px;
+            padding-right: 12px;
             padding-top: 8px;
-            padding-bottom: 8px;
+            padding-bottom: 10px;
             spacing: 6px;
 
-            // Hero Branding Card: Distro SVG badge (52x52) + KDE Plasma logo + OS & copyright
-            Rectangle {
-                border-radius: 10px;
-                background: Theme.card-bg;
-                border-width: 1px;
-                border-color: Theme.border;
-                height: hero-row.preferred-height;
+            // Centered transparent distro logo + clean OS name & version subtitle
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                padding-bottom: 0px;
 
-                hero-row := HorizontalLayout {
-                    width: parent.width;
-                    padding: 10px;
-                    spacing: 10px;
-                    alignment: start;
+                HorizontalLayout {
+                    alignment: center;
 
-                    // Dual crisp 52x52 icon badges (Distro SVG + KDE Plasma)
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: center;
-
-                        if root.sys-has-distro-logo : Rectangle {
-                            width: 52px;
-                            height: 52px;
-                            border-radius: 12px;
-                            background: Theme.field-bg;
-                            border-width: 1px;
-                            border-color: Theme.border;
-
-                            Image {
-                                x: (parent.width - 38px) / 2;
-                                y: (parent.height - 38px) / 2;
-                                width: 38px;
-                                height: 38px;
-                                source: root.sys-distro-logo;
-                                image-fit: contain;
-                            }
-                        }
-
-                        Rectangle {
-                            width: 52px;
-                            height: 52px;
-                            border-radius: 12px;
-                            background: Theme.field-bg;
-                            border-width: 1px;
-                            border-color: Theme.border;
-
-                            Image {
-                                x: (parent.width - 38px) / 2;
-                                y: (parent.height - 38px) / 2;
-                                width: 38px;
-                                height: 38px;
-                                source: @image-url("icons/kde-logo.svg");
-                                image-fit: contain;
-                            }
-                        }
+                    Image {
+                        width: 56px;
+                        height: 56px;
+                        source: root.sys-has-distro-logo
+                            ? root.sys-distro-logo
+                            : @image-url("icons/kde-logo.svg");
+                        image-fit: contain;
                     }
+                }
 
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 1px;
+                Text {
+                    text: root.sys-os-name != "" ? root.sys-os-name : "Linux";
+                    color: Theme.text;
+                    font-size: 16.5px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
 
-                        Text {
-                            text: root.sys-os-name != ""
-                                ? (root.sys-os-version != "" ? (root.sys-os-name + " " + root.sys-os-version) : root.sys-os-name)
-                                : "Linux";
-                            color: Theme.text;
-                            font-size: 13.5px;
-                            font-weight: 700;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: "Rustma Plasma Mobile 6";
-                            color: Theme.accent;
-                            font-size: 11px;
-                            font-weight: 600;
-                            overflow: elide;
-                        }
-                        Text {
-                            text: "© 2026 Kulesha Evgeniy";
-                            color: Theme.secondary-text;
-                            font-size: 10px;
-                            overflow: elide;
-                        }
-                    }
+                Text {
+                    text: root.sys-os-version != "" ? root.sys-os-version : "Plasma Mobile 6";
+                    color: Theme.secondary-text;
+                    font-size: 11.5px;
+                    font-weight: 400;
+                    horizontal-alignment: center;
+                    overflow: elide;
                 }
             }
 
-            // Software Card
+            // Software FormCard
             Text {
                 text: "Software";
                 color: Theme.secondary-text;
-                font-size: 10.5px;
-                font-weight: 700;
+                font-size: 11px;
+                font-weight: 600;
             }
 
             Rectangle {
-                border-radius: 8px;
+                border-radius: 5px;
                 background: Theme.card-bg;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -946,32 +878,29 @@ export component FolioSettingsDialog inherits Rectangle {
 
                 sw-card := VerticalLayout {
                     width: parent.width;
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 7px;
-                    padding-bottom: 7px;
-                    spacing: 4px;
 
-                    CompactKVRow { label: "Linux Kernel"; value: root.sys-kernel; }
+                    FormCompactRow { label: "KDE Plasma Version"; value: "Rustma Plasma Mobile 6"; }
                     Divider {}
-                    CompactKVRow { label: "Graphics"; value: root.sys-window-system; }
+                    FormCompactRow { label: "Kernel Version"; value: root.sys-kernel; }
                     Divider {}
-                    CompactKVRow { label: "Hostname"; value: root.sys-hostname != "" ? root.sys-hostname : "localhost"; }
+                    FormCompactRow { label: "Graphics Platform"; value: root.sys-window-system; }
+                    Divider {}
+                    FormCompactRow { label: "Hostname"; value: root.sys-hostname != "" ? root.sys-hostname : "localhost"; }
                     if root.sys-uptime != "" : Divider {}
-                    if root.sys-uptime != "" : CompactKVRow { label: "Uptime"; value: root.sys-uptime; }
+                    if root.sys-uptime != "" : FormCompactRow { label: "Uptime"; value: root.sys-uptime; }
                 }
             }
 
-            // Hardware Card
+            // Hardware FormCard
             Text {
                 text: "Hardware";
                 color: Theme.secondary-text;
-                font-size: 10.5px;
-                font-weight: 700;
+                font-size: 11px;
+                font-weight: 600;
             }
 
             Rectangle {
-                border-radius: 8px;
+                border-radius: 5px;
                 background: Theme.card-bg;
                 border-width: 1px;
                 border-color: Theme.border;
@@ -979,77 +908,51 @@ export component FolioSettingsDialog inherits Rectangle {
 
                 hw-card := VerticalLayout {
                     width: parent.width;
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 7px;
-                    padding-bottom: 7px;
-                    spacing: 5px;
 
-                    SpecRow {
-                        label: "Processor";
+                    FormTextRow {
+                        label: "Processors";
                         value: root.sys-cpu-model;
-                        subtitle: root.sys-cpu-cores;
+                        caption: root.sys-cpu-cores;
                     }
                     Divider {}
-                    SpecRow {
+                    FormTextRow {
+                        label: "Memory";
+                        value: root.sys-memory;
+                        caption: root.sys-memory-detail;
+                    }
+                    Divider {}
+                    FormTextRow {
                         label: "Graphics Processor";
                         value: root.sys-gpu;
                     }
                     Divider {}
-                    SpecRow {
-                        label: "Memory";
-                        value: root.sys-memory;
-                        subtitle: root.sys-memory-detail;
+                    FormTextRow {
+                        label: "Storage";
+                        value: root.sys-storage != "" ? root.sys-storage : "Unavailable";
                     }
-                    Divider {}
-                    VerticalLayout {
-                        spacing: 4px;
-                        SpecRow {
-                            label: "Internal Storage";
-                            value: root.sys-storage != "" ? root.sys-storage : "Unavailable";
-                        }
-                        // Breeze progress bar for Internal Storage usage
-                        Rectangle {
-                            height: 6px;
-                            border-radius: 3px;
-                            background: Theme.field-bg;
-                            border-width: 1px;
-                            border-color: Theme.border;
-                            clip: true;
-
-                            Rectangle {
-                                x: 0px;
-                                y: 0px;
-                                width: parent.width * clamp(root.sys-storage-pct, 0.0, 1.0);
-                                height: parent.height;
-                                border-radius: 3px;
-                                background: root.sys-storage-pct > 0.90
-                                    ? Theme.negative
-                                    : (root.sys-storage-pct > 0.78 ? Theme.warning : Theme.accent);
-                            }
-                        }
-                    }
-                    Divider {}
-                    SpecRow {
+                    if root.sys-cameras != "" && root.sys-cameras != "None detected" : Divider {}
+                    if root.sys-cameras != "" && root.sys-cameras != "None detected" : FormTextRow {
                         label: "Cameras";
-                        value: root.sys-cameras != "" ? root.sys-cameras : "None detected";
+                        value: root.sys-cameras;
                     }
                 }
             }
 
-            // Launch full System Settings button
+            // Standard Breeze push button (5px radius, 1px border)
             Rectangle {
-                height: 34px;
-                border-radius: 8px;
-                background: open-sys-ta.pressed ? Theme.accent-pressed : Theme.accent;
+                height: 32px;
+                border-radius: 5px;
+                background: open-sys-ta.pressed ? Theme.accent.transparentize(0.78) : Theme.field-bg;
+                border-width: 1px;
+                border-color: open-sys-ta.pressed ? Theme.accent : Theme.border;
 
                 Text {
                     width: parent.width;
                     height: parent.height;
                     text: "Open System Settings";
-                    color: Theme.on-accent;
+                    color: Theme.text;
                     font-size: 12.5px;
-                    font-weight: 700;
+                    font-weight: 500;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }

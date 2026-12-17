@@ -309,6 +309,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         window.window().set_size(slint::LogicalSize::new(width, 760.0));
     }
     let active_theme = theme::apply(&window);
+    window.global::<Settings>().set_show_all(form_factor == "all");
     load_native_page(&window);
 
     let state = Rc::new(RefCell::new(State {

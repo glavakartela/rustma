@@ -58,7 +58,7 @@ impl SystemInfo {
         } else if let Some(v) = os.get("VERSION_ID").filter(|s| !s.is_empty()) {
             v.clone()
         } else if let Some(b) = os.get("BUILD_ID").filter(|s| !s.is_empty()) {
-            format!("Build {b}")
+            b.clone()
         } else {
             String::new()
         };
@@ -81,7 +81,7 @@ impl SystemInfo {
         let hostname = hostname_info();
         let uptime = uptime_info();
 
-        let desktop_env = "Rustma Plasma Mobile 6".to_string();
+        let desktop_env = "Rustma (Plasma Mobile)".to_string();
         let session = std::env::var("XDG_SESSION_TYPE")
             .ok()
             .filter(|s| !s.is_empty())
@@ -93,7 +93,7 @@ impl SystemInfo {
                 }
             })
             .unwrap_or_else(|| "Wayland".into());
-        let window_system = format!("{session} · Slint");
+        let window_system = session;
 
         Self {
             os_name,
@@ -149,62 +149,48 @@ impl SystemInfo {
     }
 
     pub fn format_for_clipboard(&self) -> String {
+        let bits = if std::mem::size_of::<usize>() == 8 { "64-bit" } else { "32-bit" };
         let mut lines = vec![
             if self.os_version.is_empty() {
                 format!("Operating System: {}", self.os_name)
             } else {
-                format!("Operating System: {} ({})", self.os_name, self.os_version)
+                format!("Operating System: {} {}", self.os_name, self.os_version)
             },
-            format!("Desktop Shell: {}", self.desktop_env),
-            format!("Graphics / Session: {}", self.window_system),
-            format!("Kernel Version: {} ({})", self.kernel_release, self.kernel_arch),
-            format!("Processor: {}", self.cpu_model),
+            format!("Desktop: {}", self.desktop_env),
+            format!("Kernel Version: {} ({bits})", self.kernel_release),
+            format!("Graphics Platform: {}", self.window_system),
+            format!("Host Name: {}", self.hostname),
+            if self.cpu_cores_summary.is_empty() {
+                format!("Processors: {}", self.cpu_model)
+            } else {
+                format!("Processors: {} ({})", self.cpu_model, self.cpu_cores_summary)
+            },
         ];
-        if !self.cpu_cores_summary.is_empty() {
-            lines.push(format!("CPU Topology: {}", self.cpu_cores_summary));
-        }
         if self.memory_detail.is_empty() {
             lines.push(format!("Memory: {}", self.memory_summary));
         } else {
             lines.push(format!("Memory: {} ({})", self.memory_summary, self.memory_detail));
         }
-        if !self.gpus.is_empty() {
-            for (idx, gpu) in self.gpus.iter().enumerate() {
-                if self.gpus.len() == 1 {
-                    lines.push(format!("Graphics: {gpu}"));
-                } else {
-                    lines.push(format!("Graphics {}: {gpu}", idx + 1));
-                }
-            }
-        }
         if !self.root_storage.summary.is_empty() {
-            let lbl = if self.root_storage.label.is_empty() {
-                "Internal Storage"
-            } else {
-                self.root_storage.label.as_str()
-            };
             lines.push(format!(
-                "{lbl}: {} ({})",
+                "Storage: {} ({})",
                 self.root_storage.summary, self.root_storage.detail
             ));
         }
         if let Some(home) = &self.home_storage {
-            let lbl = if home.label.is_empty() {
-                "Home Storage"
-            } else {
-                home.label.as_str()
-            };
-            lines.push(format!("{lbl}: {} ({})", home.summary, home.detail));
+            lines.push(format!("Home Storage: {} ({})", home.summary, home.detail));
+        }
+        if !self.gpus.is_empty() {
+            for (idx, gpu) in self.gpus.iter().enumerate() {
+                if self.gpus.len() == 1 {
+                    lines.push(format!("Graphics Processor: {gpu}"));
+                } else {
+                    lines.push(format!("Graphics Processor {}: {gpu}", idx + 1));
+                }
+            }
         }
         if !self.cameras.is_empty() {
-            lines.push(format!("Cameras: {}", self.cameras.join(", ")));
-        }
-        if !self.display_summary.is_empty() {
-            lines.push(format!("Display: {}", self.display_summary));
-        }
-        lines.push(format!("Hostname: {}", self.hostname));
-        if !self.uptime.is_empty() {
-            lines.push(format!("Uptime: {}", self.uptime));
+            lines.push(format!("Camera: {}", self.cameras.join(", ")));
         }
         lines.join("\n")
     }
@@ -676,7 +662,6 @@ fn memory_info() -> (String, String, f32) {
     let mut total_kb = 0u64;
     let mut avail_kb = 0u64;
     let mut swap_total_kb = 0u64;
-    let mut swap_free_kb = 0u64;
 
     for line in text.lines() {
         let mut parts = line.split_whitespace();
@@ -686,7 +671,6 @@ fn memory_info() -> (String, String, f32) {
             "MemTotal:" => total_kb = val,
             "MemAvailable:" => avail_kb = val,
             "SwapTotal:" => swap_total_kb = val,
-            "SwapFree:" => swap_free_kb = val,
             _ => {}
         }
     }
@@ -698,22 +682,20 @@ fn memory_info() -> (String, String, f32) {
     } else {
         0.0
     };
-    let pct = (ratio * 100.0).round() as u32;
-    let summary = format!(
-        "{:.1} GiB / {:.1} GiB ({pct}%)",
-        to_gib(used_kb),
-        to_gib(total_kb)
-    );
-
-    let mut detail = format!("{:.1} GiB free", to_gib(avail_kb));
-    if swap_total_kb > 0 {
-        let swap_used = swap_total_kb.saturating_sub(swap_free_kb);
-        detail.push_str(&format!(
-            " · Swap {:.1}/{:.1} GiB",
-            to_gib(swap_used),
+    let summary = format!("{:.1} GiB of RAM", to_gib(total_kb));
+    let detail = if swap_total_kb > 0 {
+        format!(
+            "{:.1} GiB used · Swap {:.1} GiB",
+            to_gib(used_kb),
             to_gib(swap_total_kb)
-        ));
-    }
+        )
+    } else {
+        format!(
+            "{:.1} GiB used · {:.1} GiB free",
+            to_gib(used_kb),
+            to_gib(avail_kb)
+        )
+    };
     (summary, detail, ratio)
 }
 
@@ -962,15 +944,14 @@ fn format_storage_mount(label: &str, m: &MountCandidate) -> StorageMount {
     } else {
         0.0
     };
-    let pct = (ratio * 100.0).round() as u32;
     StorageMount {
         label: label.to_string(),
-        summary: format!(
-            "{:.1} GiB / {:.1} GiB ({pct}%)",
+        summary: format!("{:.1} GiB", m.total_bytes as f64 / gib),
+        detail: format!(
+            "{:.1} GiB used · {:.1} GiB free",
             m.used_bytes as f64 / gib,
-            m.total_bytes as f64 / gib
+            m.avail_bytes as f64 / gib
         ),
-        detail: format!("{:.1} GiB free", m.avail_bytes as f64 / gib),
         used_ratio: ratio,
     }
 }
@@ -1466,7 +1447,8 @@ mod tests {
         ];
         let (root, home) = select_storage_mounts(&sandbox_mounts, Some("/home/evgeniy"));
         assert_eq!(root.label, "Internal Storage");
-        assert!(root.summary.contains("507.0 GiB / 920.0 GiB"), "got: {}", root.summary);
+        assert_eq!(root.summary, "920.0 GiB");
+        assert_eq!(root.detail, "507.0 GiB used · 366.0 GiB free");
         assert!(home.is_none(), "Same st_dev must not duplicate into Home Storage");
 
         // Case 2: Standard Linux with `/` and `/home` on the SAME partition -> deduplicated
@@ -1491,7 +1473,8 @@ mod tests {
             },
         ];
         let (root2, home2) = select_storage_mounts(&single_disk, Some("/home/user"));
-        assert!(root2.summary.contains("20.0 GiB / 64.0 GiB"));
+        assert_eq!(root2.summary, "64.0 GiB");
+        assert_eq!(root2.detail, "20.0 GiB used · 44.0 GiB free");
         assert!(home2.is_none());
 
         // Case 3: Distinct `/home` partition (`dev_id` differs) -> both shown
@@ -1516,9 +1499,11 @@ mod tests {
             },
         ];
         let (root3, home3) = select_storage_mounts(&split_disk, Some("/home/user"));
-        assert!(root3.summary.contains("40.0 GiB / 100.0 GiB"));
+        assert_eq!(root3.summary, "100.0 GiB");
+        assert_eq!(root3.detail, "40.0 GiB used · 60.0 GiB free");
         let home3 = home3.expect("Distinct /home st_dev should be returned");
         assert_eq!(home3.label, "Home Storage");
-        assert!(home3.summary.contains("250.0 GiB / 500.0 GiB"));
+        assert_eq!(home3.summary, "500.0 GiB");
+        assert_eq!(home3.detail, "250.0 GiB used · 250.0 GiB free");
     }
 }

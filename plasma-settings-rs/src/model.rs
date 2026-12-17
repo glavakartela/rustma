@@ -88,6 +88,10 @@ pub fn build(form_factor: &str, native: Vec<Node>) -> Model {
     build_with_plugins(form_factor, find_plugins(), native)
 }
 
+fn is_replaced_by_native_about(id: &str) -> bool {
+    matches!(id, "kcm_about-distro" | "kcm_mobile_info")
+}
+
 pub fn build_with_plugins(form_factor: &str, discovered: Vec<Plugin>, native: Vec<Node>) -> Model {
     let langs = languages();
 
@@ -96,12 +100,18 @@ pub fn build_with_plugins(form_factor: &str, discovered: Vec<Plugin>, native: Ve
     let mut plugins: Vec<Plugin> = Vec::new();
 
     for p in discovered {
-        if is_suitable(&p, form_factor) && seen_ids.insert(p.id.clone()) {
+        if !is_replaced_by_native_about(&p.id)
+            && is_suitable(&p, form_factor)
+            && seen_ids.insert(p.id.clone())
+        {
             plugins.push(p);
         }
     }
     for p in standalone_catalog() {
-        if is_suitable(&p, form_factor) && seen_ids.insert(p.id.clone()) {
+        if !is_replaced_by_native_about(&p.id)
+            && is_suitable(&p, form_factor)
+            && seen_ids.insert(p.id.clone())
+        {
             plugins.push(p);
         }
     }
@@ -174,7 +184,15 @@ pub fn build_with_plugins(form_factor: &str, discovered: Vec<Plugin>, native: Ve
     if let Some(about_node) = pinned_about {
         nodes.push(about_node);
         let about_idx = nodes.len() - 1;
+        // Always pinned at the top of the main list AND placed at the top of the System category
+        // in both handset and all form factors (referencing the same single node).
         nodes[top].children.insert(0, about_idx);
+        if let Some(sys_cat) = nodes
+            .iter()
+            .position(|n| n.kind == Kind::Category && n.id == "system-administration")
+        {
+            nodes[sys_cat].children.insert(0, about_idx);
+        }
     }
 
     Model { plugin_count: plugins.len(), nodes, top }
@@ -252,12 +270,16 @@ fn prune(nodes: &mut Vec<Node>, idx: usize) {
 }
 
 impl Model {
-    /// All launchable entries below `idx` (for search).
+    /// All launchable entries below `idx` (for search, deduplicated by node index).
     pub fn leaves(&self, idx: usize, out: &mut Vec<usize>) {
         for &c in &self.nodes[idx].children {
             match self.nodes[c].kind {
                 Kind::Category => self.leaves(c, out),
-                _ => out.push(c),
+                _ => {
+                    if !out.contains(&c) {
+                        out.push(c);
+                    }
+                }
             }
         }
     }
@@ -351,7 +373,6 @@ mod tests {
             "kcm_users",
             "kcm_disks",
             "kcm_componentchooser",
-            "kcm_mobile_info",
         ];
 
         for id in required {
@@ -364,6 +385,8 @@ mod tests {
                 "Expected standalone module '{id}' to route to a native detail page"
             );
         }
+        assert!(model.find_by_id("kcm_about-distro").is_none());
+        assert!(model.find_by_id("kcm_mobile_info").is_none());
 
         // Verify zero duplicate leaf IDs
         let mut leaves = Vec::new();
@@ -418,5 +441,79 @@ mod tests {
         model.leaves(model.top, &mut leaves);
         let wifi_count = leaves.iter().filter(|&&i| model.nodes[i].id == "kcm_mobile_wifi").count();
         assert_eq!(wifi_count, 1, "kcm_mobile_wifi must not be duplicated");
+    }
+
+    #[test]
+    fn about_this_system_visible_and_single_in_handset_and_all() {
+        let kde_discovered = vec![
+            Plugin {
+                id: "kcm_about-distro".into(),
+                name: "About this System".into(),
+                description: "KDE desktop about module".into(),
+                icon: "hwinfo".into(),
+                keywords: vec!["about".into(), "system".into()],
+                parent_category: "system-administration".into(),
+                parent_category_v2: String::new(),
+                weight: 10,
+                form_factors: vec!["desktop".into()],
+                only_platforms: Vec::new(),
+                hidden: false,
+                path: PathBuf::from("/usr/lib/qt6/plugins/plasma/kcms/kcm_about-distro.so"),
+            },
+            Plugin {
+                id: "kcm_mobile_info".into(),
+                name: "Information".into(),
+                description: "KDE mobile info module".into(),
+                icon: "hwinfo".into(),
+                keywords: vec!["info".into()],
+                parent_category: "system-administration".into(),
+                parent_category_v2: String::new(),
+                weight: 15,
+                form_factors: vec!["handset".into()],
+                only_platforms: Vec::new(),
+                hidden: false,
+                path: PathBuf::from("/usr/lib/qt6/plugins/plasma/kcms/kcm_mobile_info.so"),
+            },
+        ];
+
+        for factor in ["handset", "all"] {
+            let model = build_with_plugins(factor, kde_discovered.clone(), native::nodes());
+
+            // Exactly ONE native:system node in the model and in leaves()
+            let node_count = model.nodes.iter().filter(|n| n.id == "native:system").count();
+            assert_eq!(node_count, 1, "factor={factor}: expected exactly 1 native:system node");
+
+            let mut leaves = Vec::new();
+            model.leaves(model.top, &mut leaves);
+            let leaf_count = leaves.iter().filter(|&&i| model.nodes[i].id == "native:system").count();
+            assert_eq!(leaf_count, 1, "factor={factor}: expected exactly 1 native:system leaf");
+
+            // Pinned at top of main list
+            let first_top = model.nodes[model.top].children.first().copied().unwrap();
+            assert_eq!(
+                model.nodes[first_top].id, "native:system",
+                "factor={factor}: About this System must be pinned first in main list"
+            );
+
+            // Also visible at top of the System category
+            let sys_cat = model
+                .find_category("system-administration")
+                .expect("System category must exist");
+            let first_sys = model.nodes[sys_cat].children.first().copied().unwrap();
+            assert_eq!(
+                model.nodes[first_sys].id, "native:system",
+                "factor={factor}: About this System must be first in System category"
+            );
+
+            // No raw duplicate KDE about/info modules
+            assert!(
+                model.find_by_id("kcm_about-distro").is_none(),
+                "factor={factor}: kcm_about-distro must be filtered out"
+            );
+            assert!(
+                model.find_by_id("kcm_mobile_info").is_none(),
+                "factor={factor}: kcm_mobile_info must be filtered out"
+            );
+        }
     }
 }

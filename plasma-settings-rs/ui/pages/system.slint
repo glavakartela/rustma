@@ -1,110 +1,66 @@
 // SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import {
-    Theme, NativeSettings, SysCard, SectionTitle, StatusBanner, InfoRow, ActionButton
-} from "../common.slint";
+import { Theme, NativeSettings } from "../common.slint";
 
-component SoftwareGridCell inherits Rectangle {
-    in property <string> label;
-    in property <string> value;
-    in property <string> subvalue: "";
+// Authentic KDE Plasma 6 Kirigami FormHeader
+component FormHeader inherits Rectangle {
+    in property <string> text;
+    height: 26px;
 
-    // Equal 50/50 column widths in the 2x2 Software Card so vertical dividers stay 100% aligned
-    preferred-width: 0px;
-    horizontal-stretch: 1;
-
-    VerticalLayout {
-        padding-left: 14px;
-        padding-right: 12px;
-        padding-top: 9px;
-        padding-bottom: 9px;
-        spacing: 2px;
-
-        Text {
-            text: root.label;
-            color: Theme.subtle;
-            font-size: 11px;
-            overflow: elide;
-        }
-        Text {
-            text: root.value;
-            color: Theme.text;
-            font-size: 13px;
-            font-weight: 600;
-            overflow: elide;
-        }
-        if root.subvalue != "" : Text {
-            text: root.subvalue;
-            color: Theme.subtle;
-            font-size: 10.5px;
-            overflow: elide;
-        }
+    Text {
+        x: 4px;
+        y: 6px;
+        width: parent.width - 8px;
+        text: root.text;
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 700;
+        overflow: elide;
     }
 }
 
-component UsageBarRow inherits Rectangle {
-    in property <string> label;
-    in property <string> summary;
-    in property <string> detail;
-    in property <float> ratio: 0.0;
-    in property <bool> separator: true;
-
-    private property <color> bar-color: root.ratio >= 0.90
-        ? Theme.negative
-        : (root.ratio >= 0.78 ? Theme.warning : Theme.highlight);
+// Authentic KDE Plasma 6 Kirigami FormCard
+component FormCard inherits Rectangle {
+    background: Theme.card;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: Theme.is-light ? Theme.border : Theme.divider;
 
     VerticalLayout {
+        @children
+    }
+}
+
+// Crisp horizontal key-value row (for short Software properties)
+component FormKeyValueRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> separator: true;
+
+    HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
         padding-top: 9px;
-        padding-bottom: 10px;
-        spacing: 5px;
+        padding-bottom: 9px;
+        spacing: 12px;
+        alignment: space-between;
 
-        HorizontalLayout {
-            alignment: space-between;
-            spacing: 8px;
-
-            Text {
-                text: root.label;
-                color: Theme.subtle;
-                font-size: 11.5px;
-                horizontal-stretch: 1;
-                overflow: elide;
-            }
-            Text {
-                text: root.detail;
-                color: Theme.subtle;
-                font-size: 11px;
-                overflow: elide;
-            }
+        Text {
+            text: root.label;
+            color: Theme.secondary;
+            font-size: 12.5px;
+            vertical-alignment: center;
         }
 
         Text {
-            text: root.summary;
+            horizontal-stretch: 1;
+            text: root.value;
             color: Theme.text;
-            font-size: 13.5px;
-            font-weight: 500;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
             wrap: word-wrap;
-        }
-
-        // Crisp Breeze 6px usage progress bar
-        Rectangle {
-            height: 6px;
-            border-radius: 3px;
-            background: Theme.is-light ? #d5d9dc : #3c4045;
-            border-width: 1px;
-            border-color: Theme.border;
-            clip: true;
-
-            Rectangle {
-                x: 0px;
-                y: 0px;
-                width: parent.width * clamp(root.ratio, 0.0, 1.0);
-                height: parent.height;
-                border-radius: 3px;
-                background: root.bar-color;
-            }
         }
     }
 
@@ -113,7 +69,85 @@ component UsageBarRow inherits Rectangle {
         y: parent.height - 1px;
         width: parent.width - 28px;
         height: 1px;
-        background: Theme.separator;
+        background: Theme.divider;
+    }
+}
+
+// Clean Kirigami FormTextDelegate row (for Hardware lines with optional muted subtitle)
+component FormDetailRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> subtitle: "";
+    in property <bool> separator: true;
+
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 2px;
+
+        Text {
+            text: root.label;
+            color: Theme.secondary;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-size: 13.5px;
+            wrap: word-wrap;
+        }
+
+        if root.subtitle != "" : Text {
+            text: root.subtitle;
+            color: Theme.secondary;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.separator : Rectangle {
+        x: 14px;
+        y: parent.height - 1px;
+        width: parent.width - 28px;
+        height: 1px;
+        background: Theme.divider;
+    }
+}
+
+// Plain authentic KDE Breeze push button
+component BreezeButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+
+    height: 34px;
+    width: max(124px, btn-txt.preferred-width + 28px);
+    border-radius: 5px;
+    background: btn-ta.pressed
+        ? Theme.pressed
+        : (btn-ta.has-hover ? Theme.hover : Theme.field);
+    border-width: 1px;
+    border-color: (btn-ta.pressed || btn-ta.has-hover) ? Theme.highlight : Theme.border;
+    animate background { duration: 90ms; }
+    animate border-color { duration: 90ms; }
+
+    btn-txt := Text {
+        x: 14px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    btn-ta := TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -123,183 +157,132 @@ export component AboutSystemPage inherits Flickable {
     sys-col := VerticalLayout {
         alignment: start;
         width: parent.width;
-        padding: 12px;
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 16px;
+        padding-bottom: 16px;
         spacing: 8px;
 
-        // Flagship Hero Card
-        SysCard {
+        // Clean KDE Plasma 6 hero directly on the window background (no box, no pill badge)
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            padding-top: 4px;
+            padding-bottom: 8px;
+
             HorizontalLayout {
-                padding: 14px;
-                spacing: 14px;
-                alignment: start;
+                alignment: center;
+                padding-bottom: 4px;
 
-                // Rounded 56x56 distro emblem badge (never squished or clipped)
-                VerticalLayout {
-                    alignment: center;
-
-                    Rectangle {
-                        width: 56px;
-                        height: 56px;
-                        border-radius: 14px;
-                        background: Theme.is-light ? #edf1f5 : #2b2f35;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        clip: true;
-
-                        Image {
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            width: 38px;
-                            height: 38px;
-                            source: NativeSettings.sys-has-distro-logo
-                                ? NativeSettings.sys-distro-logo
-                                : @image-url("../../data/plasma-logo.svg");
-                            image-fit: contain;
-                        }
-                    }
+                Image {
+                    width: 64px;
+                    height: 64px;
+                    source: NativeSettings.sys-has-distro-logo
+                        ? NativeSettings.sys-distro-logo
+                        : @image-url("../../data/plasma-logo.svg");
+                    image-fit: contain;
                 }
+            }
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 3px;
+            Text {
+                text: NativeSettings.sys-os-name != "" ? NativeSettings.sys-os-name : "Linux";
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
 
-                    Text {
-                        text: NativeSettings.sys-os-name != "" ? NativeSettings.sys-os-name : "Linux";
-                        color: Theme.text;
-                        font-size: 19px;
-                        font-weight: 700;
-                        overflow: elide;
-                    }
-
-                    if NativeSettings.sys-os-version != "" : Text {
-                        text: NativeSettings.sys-os-version;
-                        color: Theme.subtle;
-                        font-size: 12px;
-                        overflow: elide;
-                    }
-
-                    HorizontalLayout {
-                        alignment: start;
-                        padding-top: 3px;
-
-                        Rectangle {
-                            height: 21px;
-                            width: shell-txt.preferred-width + 16px;
-                            border-radius: 10.5px;
-                            background: Theme.highlight.transparentize(0.84);
-                            border-width: 1px;
-                            border-color: Theme.highlight.transparentize(0.55);
-
-                            shell-txt := Text {
-                                x: 8px;
-                                height: parent.height;
-                                text: NativeSettings.sys-desktop;
-                                color: Theme.is-light ? Theme.accent-pressed : Theme.highlight;
-                                font-size: 10.5px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    Text {
-                        text: "© 2026 Kulesha Evgeniy";
-                        color: Theme.subtle;
-                        font-size: 10.5px;
-                        overflow: elide;
-                    }
-                }
+            if NativeSettings.sys-os-version != "" : Text {
+                text: NativeSettings.sys-os-version;
+                color: Theme.secondary;
+                font-size: 12px;
+                horizontal-alignment: center;
+                overflow: elide;
             }
         }
 
-        SectionTitle { text: "SOFTWARE"; height: 22px; }
-        SysCard {
-            HorizontalLayout {
-                SoftwareGridCell {
-                    label: "Linux Kernel";
-                    value: NativeSettings.sys-kernel;
-                    subvalue: NativeSettings.sys-arch;
-                }
-                Rectangle { width: 1px; background: Theme.separator; }
-                SoftwareGridCell {
-                    label: "Graphics / Session";
-                    value: NativeSettings.sys-window-system;
-                    subvalue: NativeSettings.sys-os-name;
-                }
+        // Software FormCard
+        FormHeader { text: "Software"; }
+        FormCard {
+            FormKeyValueRow {
+                label: "Operating System:";
+                value: NativeSettings.sys-os-version != ""
+                    ? (NativeSettings.sys-os-name + " " + NativeSettings.sys-os-version)
+                    : (NativeSettings.sys-os-name != "" ? NativeSettings.sys-os-name : "Linux");
             }
-            Rectangle { height: 1px; background: Theme.separator; }
-            HorizontalLayout {
-                SoftwareGridCell {
-                    label: "Hostname";
-                    value: NativeSettings.sys-hostname;
-                }
-                Rectangle { width: 1px; background: Theme.separator; }
-                SoftwareGridCell {
-                    label: "Uptime";
-                    value: NativeSettings.sys-uptime != "" ? NativeSettings.sys-uptime : "—";
-                }
+            FormKeyValueRow {
+                label: "Desktop:";
+                value: NativeSettings.sys-desktop;
             }
-        }
-
-        SectionTitle { text: "HARDWARE"; height: 22px; }
-        SysCard {
-            InfoRow {
-                label: "Processor";
-                value: NativeSettings.sys-cpu-model;
-                subvalue: NativeSettings.sys-cpu-cores;
+            FormKeyValueRow {
+                label: "Kernel Version:";
+                value: NativeSettings.sys-kernel;
             }
-            InfoRow {
-                label: "Graphics";
-                value: NativeSettings.sys-gpu;
+            FormKeyValueRow {
+                label: "Graphics Platform:";
+                value: NativeSettings.sys-window-system;
             }
-            UsageBarRow {
-                label: "Memory";
-                summary: NativeSettings.sys-memory;
-                detail: NativeSettings.sys-memory-detail;
-                ratio: NativeSettings.sys-memory-ratio;
-                separator: NativeSettings.sys-storage != ""
-                    || NativeSettings.sys-has-home-storage
-                    || NativeSettings.sys-cameras != ""
-                    || NativeSettings.sys-display != "";
-            }
-            if NativeSettings.sys-storage != "" : UsageBarRow {
-                label: NativeSettings.sys-storage-label != "" ? NativeSettings.sys-storage-label : "Internal Storage";
-                summary: NativeSettings.sys-storage;
-                detail: NativeSettings.sys-storage-detail;
-                ratio: NativeSettings.sys-storage-ratio;
-                separator: NativeSettings.sys-has-home-storage
-                    || NativeSettings.sys-cameras != ""
-                    || NativeSettings.sys-display != "";
-            }
-            if NativeSettings.sys-has-home-storage : UsageBarRow {
-                label: NativeSettings.sys-home-storage-label != "" ? NativeSettings.sys-home-storage-label : "Home Storage";
-                summary: NativeSettings.sys-home-storage;
-                detail: NativeSettings.sys-home-storage-detail;
-                ratio: NativeSettings.sys-home-storage-ratio;
-                separator: NativeSettings.sys-cameras != "" || NativeSettings.sys-display != "";
-            }
-            if NativeSettings.sys-cameras != "" : InfoRow {
-                label: "Cameras";
-                value: NativeSettings.sys-cameras;
-                separator: NativeSettings.sys-display != "";
-            }
-            if NativeSettings.sys-display != "" : InfoRow {
-                label: "Display";
-                value: NativeSettings.sys-display;
+            FormKeyValueRow {
+                label: "Host Name:";
+                value: NativeSettings.sys-hostname;
                 separator: false;
             }
         }
 
-        StatusBanner {
-            text: NativeSettings.sys-copy-status;
-            accent: true;
+        // Hardware FormCard
+        FormHeader { text: "Hardware"; }
+        FormCard {
+            FormDetailRow {
+                label: "Processors:";
+                value: NativeSettings.sys-cpu-model;
+                subtitle: NativeSettings.sys-cpu-cores;
+            }
+            FormDetailRow {
+                label: "Memory:";
+                value: NativeSettings.sys-memory;
+                subtitle: NativeSettings.sys-memory-detail;
+            }
+            if NativeSettings.sys-storage != "" : FormDetailRow {
+                label: "Storage:";
+                value: NativeSettings.sys-storage;
+                subtitle: NativeSettings.sys-storage-detail;
+            }
+            if NativeSettings.sys-has-home-storage : FormDetailRow {
+                label: "Home Storage:";
+                value: NativeSettings.sys-home-storage;
+                subtitle: NativeSettings.sys-home-storage-detail;
+            }
+            FormDetailRow {
+                label: "Graphics Processor:";
+                value: NativeSettings.sys-gpu;
+                separator: NativeSettings.sys-cameras != "";
+            }
+            if NativeSettings.sys-cameras != "" : FormDetailRow {
+                label: "Camera:";
+                value: NativeSettings.sys-cameras;
+                separator: false;
+            }
         }
 
-        ActionButton {
-            label: "Copy System Info";
-            primary: true;
-            clicked => { NativeSettings.copy-system-info(); }
+        // Quiet inline copy feedback
+        if NativeSettings.sys-copy-status != "" : Text {
+            text: NativeSettings.sys-copy-status;
+            color: Theme.secondary;
+            font-size: 12px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        // Plain authentic Breeze button
+        HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+
+            BreezeButton {
+                label: "Copy Details";
+                clicked => { NativeSettings.copy-system-info(); }
+            }
         }
     }
 }
