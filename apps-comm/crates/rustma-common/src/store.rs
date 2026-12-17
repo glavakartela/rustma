@@ -9,7 +9,6 @@
 use serde::{Deserialize, Serialize};
 use slint::Color;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn xdg_data_base() -> PathBuf {
     std::env::var_os("XDG_DATA_HOME")
@@ -38,41 +37,35 @@ pub fn kde_contacts_dir() -> PathBuf {
 }
 
 pub fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
+    rustma_kit::timefmt::now_unix_secs()
 }
 
 /// Format unix timestamp as "HH:MM" if today, or "Mon DD" / "YYYY-MM-DD" otherwise.
 pub fn format_timestamp_short(unix_secs: i64) -> String {
-    let now = now_unix();
-    let local_tm = unix_to_tm(unix_secs);
-    let now_tm = unix_to_tm(now);
-    if local_tm.tm_year == now_tm.tm_year && local_tm.tm_yday == now_tm.tm_yday {
-        format!("{:02}:{:02}", local_tm.tm_hour, local_tm.tm_min)
-    } else if local_tm.tm_year == now_tm.tm_year {
-        const MONTHS: [&str; 12] = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        let m = MONTHS
-            .get(local_tm.tm_mon.clamp(0, 11) as usize)
-            .copied()
-            .unwrap_or("Jan");
-        format!("{m} {:02}", local_tm.tm_mday)
-    } else {
-        format!(
-            "{:04}-{:02}-{:02}",
-            local_tm.tm_year + 1900,
-            local_tm.tm_mon + 1,
-            local_tm.tm_mday
-        )
+    let Some(lt) = rustma_kit::timefmt::local_tm(unix_secs) else {
+        return "--:--".to_string();
+    };
+    let now_lt = rustma_kit::timefmt::now_local();
+    if let Some(now) = now_lt {
+        if lt.year == now.year && lt.month == now.month && lt.day == now.day {
+            return format!("{:02}:{:02}", lt.hour, lt.minute);
+        }
+        if lt.year == now.year {
+            const MONTHS: [&str; 12] = [
+                "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+            ];
+            let m = MONTHS
+                .get(lt.month.saturating_sub(1) as usize)
+                .copied()
+                .unwrap_or("Jan");
+            return format!("{m} {:02}", lt.day);
+        }
     }
+    format!("{:04}-{:02}-{:02}", lt.year, lt.month, lt.day)
 }
 
 pub fn format_time_hm(unix_secs: i64) -> String {
-    let tm = unix_to_tm(unix_secs);
-    format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    rustma_kit::timefmt::format_hm(unix_secs, true)
 }
 
 pub fn format_duration(seconds: u32) -> String {
@@ -84,15 +77,6 @@ pub fn format_duration(seconds: u32) -> String {
     } else {
         format!("{m:02}:{s:02}")
     }
-}
-
-fn unix_to_tm(unix_secs: i64) -> libc::tm {
-    let t = unix_secs as libc::time_t;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe {
-        libc::localtime_r(&t, &mut tm);
-    }
-    tm
 }
 
 fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> std::io::Result<()> {

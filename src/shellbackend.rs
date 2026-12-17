@@ -10,7 +10,6 @@
 
 use std::collections::HashMap;
 use std::env;
-use std::ffi::CStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -1117,20 +1116,11 @@ fn unix_time() -> u64 {
 // ---------------------------------------------------------------------------
 
 pub fn clock() -> (String, String) {
-    unsafe {
-        let mut now: libc::time_t = 0;
-        libc::time(&mut now);
-        let mut local: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut local);
-        let mut time_buf = [0 as libc::c_char; 32];
-        let mut date_buf = [0 as libc::c_char; 128];
-        libc::strftime(time_buf.as_mut_ptr(), time_buf.len(), c"%H:%M".as_ptr(), &local);
-        libc::strftime(date_buf.as_mut_ptr(), date_buf.len(), c"%A, %-d %B %Y".as_ptr(), &local);
-        (
-            CStr::from_ptr(time_buf.as_ptr()).to_string_lossy().into_owned(),
-            CStr::from_ptr(date_buf.as_ptr()).to_string_lossy().into_owned(),
-        )
-    }
+    let secs = rustma_kit::timefmt::now_unix_secs();
+    (
+        rustma_kit::timefmt::format_hm(secs, true),
+        rustma_kit::timefmt::format_date_long(secs),
+    )
 }
 
 // ---------------------------------------------------------------------------

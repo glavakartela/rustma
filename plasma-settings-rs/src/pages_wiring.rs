@@ -13,7 +13,6 @@ use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecMode
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
 
 /// Maps any KCM module ID to its native detail page kind (or `None` if unknown).
 pub fn module_id_to_detail(id: &str) -> Option<i32> {
@@ -1523,14 +1522,13 @@ pub fn wire_all(window: &Main, on_theme_switched: Rc<dyn Fn(&Main, bool)>) -> sl
     // Live 1-second clock refresh when Time/Date page is active
     let clock_timer = slint::Timer::default();
     let weak = window.as_weak();
-    let _guard = Arc::new(Mutex::new(()));
     clock_timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
         if let Some(w) = weak.upgrade() {
             if w.get_detail() == 22 {
-                let st = system_extra::region_time_state();
+                let (time_text, date_text) = system_extra::current_time_and_date();
                 let ns = w.global::<NativeSettings>();
-                ns.set_time_now(st.time_text.into());
-                ns.set_date_now(st.date_text.into());
+                ns.set_time_now(time_text.into());
+                ns.set_date_now(date_text.into());
             }
         }
     });

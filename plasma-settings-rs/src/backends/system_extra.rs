@@ -25,32 +25,38 @@ pub struct RegionTimeState {
 }
 
 fn format_local_time(use_24h: bool) -> (String, String) {
-    unsafe {
-        let mut t: libc::time_t = 0;
-        libc::time(&mut t);
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&t, &mut tm);
-        let time_str = if use_24h {
-            format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
-        } else {
-            let (h12, ampm) = match tm.tm_hour {
-                0 => (12, "AM"),
-                1..=11 => (tm.tm_hour, "AM"),
-                12 => (12, "PM"),
-                h => (h - 12, "PM"),
-            };
-            format!("{h12:02}:{:02}:{:02} {ampm}", tm.tm_min, tm.tm_sec)
+    let Some(lt) = rustma_kit::timefmt::now_local() else {
+        return ("--:--:--".into(), String::new());
+    };
+    let time_str = if use_24h {
+        format!("{:02}:{:02}:{:02}", lt.hour, lt.minute, lt.second)
+    } else {
+        let (h12, ampm) = match lt.hour {
+            0 => (12, "AM"),
+            1..=11 => (lt.hour, "AM"),
+            12 => (12, "PM"),
+            h => (h - 12, "PM"),
         };
-        let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-        let months = [
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December",
-        ];
-        let wd = weekdays.get(tm.tm_wday as usize).copied().unwrap_or("");
-        let mo = months.get(tm.tm_mon as usize).copied().unwrap_or("");
-        let date_str = format!("{wd}, {} {mo} {}", tm.tm_mday, tm.tm_year + 1900);
-        (time_str, date_str)
-    }
+        format!("{h12:02}:{:02}:{:02} {ampm}", lt.minute, lt.second)
+    };
+    const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ];
+    let wd = WEEKDAYS.get(lt.weekday as usize).copied().unwrap_or("");
+    let mo = MONTHS
+        .get(lt.month.saturating_sub(1) as usize)
+        .copied()
+        .unwrap_or("");
+    let date_str = format!("{wd}, {} {mo} {}", lt.day, lt.year);
+    (time_str, date_str)
+}
+
+/// Lightweight local time/date snapshot without invoking `timedatectl` or scanning zoneinfo.
+pub fn current_time_and_date() -> (String, String) {
+    let use_24h = config::read_bool("Clock", "Use24HourFormat", true);
+    format_local_time(use_24h)
 }
 
 fn current_timezone() -> String {

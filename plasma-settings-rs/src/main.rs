@@ -333,7 +333,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
     };
     let _clock_timer = pages_wiring::wire_all(&window, on_theme_switched);
-    let _theme_watch = theme::watch(&window);
+    theme::watch(&window);
 
     {
         let (state, rows, prev, weak) = (state.clone(), rows.clone(), prev.clone(), window.as_weak());

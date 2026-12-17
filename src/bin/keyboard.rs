@@ -16,9 +16,11 @@ use plasma_mobile::uinput_kb::KeyInjector;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::env;
+use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod keyboard_im;
@@ -260,18 +262,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let haptics = cfg.haptics_enabled;
     let sound = cfg.sound_enabled;
 
-    // Live theme watch (~1.5s) so switching themes in Settings updates the keyboard live.
-    let _theme_timer = slint::Timer::default();
+    // Event-driven theme & config watch via Linux inotify (0% idle CPU, zero polling timers).
     {
+        let cfg_dir = appconfig::config_dir();
+        let themes_dir = plasma_mobile::theme::custom_themes_dir();
+        let _ = fs::create_dir_all(&cfg_dir);
+        let _ = fs::create_dir_all(&themes_dir);
         let weak = window.as_weak();
-        let last_stamp = RefCell::new(plasma_mobile::theme::theme_stamp());
-        _theme_timer.start(slint::TimerMode::Repeated, Duration::from_millis(1500), move || {
+        let last_stamp = Arc::new(Mutex::new(plasma_mobile::theme::theme_stamp()));
+        rustma_kit::inotify::watch_paths(vec![cfg_dir, themes_dir], move || {
             let now = plasma_mobile::theme::theme_stamp();
-            if *last_stamp.borrow() != now {
-                *last_stamp.borrow_mut() = now;
-                if let Some(ui) = weak.upgrade() {
-                    apply_keyboard_theme(&ui);
-                }
+            let changed = last_stamp
+                .lock()
+                .map(|mut prev| {
+                    if *prev != now {
+                        *prev = now;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(true);
+            if changed {
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        apply_keyboard_theme(&ui);
+                    }
+                });
             }
         });
     }

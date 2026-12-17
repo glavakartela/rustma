@@ -140,19 +140,31 @@ pub fn apply(window: &Main) -> ThemeDef {
     def
 }
 
-/// Re-applies the active theme whenever `plasmamobilerc` or `kdeglobals` changes.
-pub fn watch(window: &Main) -> slint::Timer {
+/// Re-applies the active theme whenever `plasmamobilerc` or `kdeglobals` changes
+/// via Linux inotify (0% CPU, zero periodic timer wakeups while idle).
+pub fn watch(window: &Main) {
+    let dir = config_home();
+    let _ = std::fs::create_dir_all(&dir);
+    let last = std::sync::Arc::new(std::sync::Mutex::new(stamp()));
     let weak = window.as_weak();
-    let last = std::cell::Cell::new(stamp());
-    let timer = slint::Timer::default();
-    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || {
+    rustma_kit::inotify::watch_paths(vec![dir], move || {
         let now = stamp();
-        if now != last.get() {
-            last.set(now);
-            if let Some(window) = weak.upgrade() {
-                apply(&window);
+        let changed = {
+            let mut guard = last.lock().unwrap_or_else(|e| e.into_inner());
+            if *guard != now {
+                *guard = now;
+                true
+            } else {
+                false
             }
+        };
+        if changed {
+            let weak_ui = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak_ui.upgrade() {
+                    apply(&window);
+                }
+            });
         }
     });
-    timer
 }

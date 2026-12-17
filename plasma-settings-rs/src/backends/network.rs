@@ -169,16 +169,9 @@ pub fn wifi_rescan() -> String {
 }
 
 pub fn wifi_connect(ssid: &str, password: &str) -> String {
-    let (ok, out, err) = if password.is_empty() {
-        run_cmd("nmcli", &["device", "wifi", "connect", ssid])
-    } else {
-        run_cmd("nmcli", &["device", "wifi", "connect", ssid, "password", password])
-    };
-    if ok {
-        format!("Connected to {ssid}")
-    } else {
-        let msg = if !err.trim().is_empty() { err.trim() } else { out.trim() };
-        format!("Connection failed: {msg}")
+    match rustma_kit::nm_dbus::connect_wifi(ssid, password) {
+        Ok(()) => format!("Connected to {ssid}"),
+        Err(msg) => format!("Connection failed: {msg}"),
     }
 }
 
@@ -251,25 +244,168 @@ pub fn hotspot_save_config(ssid: &str, password: &str) {
     config::write_value("Hotspot", "Password", password);
 }
 
+fn build_hotspot_settings(
+    ssid: &str,
+    psk: &str,
+) -> Result<rustma_kit::nm_dbus::ConnectionSettings, String> {
+    use zbus::zvariant::{OwnedValue, Str, Value};
+
+    let mut settings: rustma_kit::nm_dbus::ConnectionSettings = HashMap::new();
+
+    let mut connection = HashMap::new();
+    connection.insert("id".to_string(), OwnedValue::from(Str::from("Hotspot")));
+    connection.insert(
+        "type".to_string(),
+        OwnedValue::from(Str::from("802-11-wireless")),
+    );
+    connection.insert("autoconnect".to_string(), OwnedValue::from(false));
+    settings.insert("connection".to_string(), connection);
+
+    let mut wireless = HashMap::new();
+    let ssid_val = OwnedValue::try_from(Value::from(ssid.as_bytes().to_vec()))
+        .map_err(|e| format!("Failed to encode SSID: {e}"))?;
+    wireless.insert("ssid".to_string(), ssid_val);
+    wireless.insert("mode".to_string(), OwnedValue::from(Str::from("ap")));
+    wireless.insert("band".to_string(), OwnedValue::from(Str::from("bg")));
+    settings.insert("802-11-wireless".to_string(), wireless);
+
+    let mut security = HashMap::new();
+    security.insert(
+        "key-mgmt".to_string(),
+        OwnedValue::from(Str::from("wpa-psk")),
+    );
+    security.insert(
+        "psk".to_string(),
+        OwnedValue::from(Str::from(psk.to_owned())),
+    );
+    settings.insert("802-11-wireless-security".to_string(), security);
+
+    let mut ipv4 = HashMap::new();
+    ipv4.insert("method".to_string(), OwnedValue::from(Str::from("shared")));
+    settings.insert("ipv4".to_string(), ipv4);
+
+    let mut ipv6 = HashMap::new();
+    ipv6.insert("method".to_string(), OwnedValue::from(Str::from("ignore")));
+    settings.insert("ipv6".to_string(), ipv6);
+
+    Ok(settings)
+}
+
+fn start_hotspot_dbus(ssid: &str, psk: &str) -> Result<(), String> {
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::{ObjectPath, OwnedObjectPath};
+
+    const NM_SERVICE: &str = "org.freedesktop.NetworkManager";
+    const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+    const NM_IFACE: &str = "org.freedesktop.NetworkManager";
+    const NM_DEVICE_IFACE: &str = "org.freedesktop.NetworkManager.Device";
+    const NM_SETTINGS_PATH: &str = "/org/freedesktop/NetworkManager/Settings";
+    const NM_SETTINGS_IFACE: &str = "org.freedesktop.NetworkManager.Settings";
+    const NM_CONN_IFACE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+    const NM_DEVICE_TYPE_WIFI: u32 = 2;
+    const NM_DEVICE_STATE_UNMANAGED: u32 = 10;
+    const NM_DEVICE_STATE_UNAVAILABLE: u32 = 20;
+
+    let conn = Connection::system()
+        .map_err(|e| format!("Failed to connect to system D-Bus: {e}"))?;
+    let nm = Proxy::new(&conn, NM_SERVICE, NM_PATH, NM_IFACE)
+        .map_err(|e| format!("NetworkManager proxy failed: {e}"))?;
+
+    let devices: Vec<OwnedObjectPath> = nm
+        .call("GetDevices", &())
+        .map_err(|e| format!("NetworkManager.GetDevices failed: {e}"))?;
+
+    let mut wifi_dev: Option<OwnedObjectPath> = None;
+    let mut fallback: Option<OwnedObjectPath> = None;
+    for dev_path in devices {
+        let (dev_type, state) = {
+            let Ok(dev_proxy) = Proxy::new(&conn, NM_SERVICE, dev_path.as_str(), NM_DEVICE_IFACE)
+            else {
+                continue;
+            };
+            let Ok(dev_type) = dev_proxy.get_property::<u32>("DeviceType") else {
+                continue;
+            };
+            let state = dev_proxy.get_property::<u32>("State").unwrap_or(0);
+            (dev_type, state)
+        };
+        if dev_type != NM_DEVICE_TYPE_WIFI {
+            continue;
+        }
+        if state != NM_DEVICE_STATE_UNMANAGED && state != NM_DEVICE_STATE_UNAVAILABLE {
+            wifi_dev = Some(dev_path);
+            break;
+        }
+        if fallback.is_none() {
+            fallback = Some(dev_path);
+        }
+    }
+    let device_path = wifi_dev
+        .or(fallback)
+        .ok_or_else(|| "No Wi-Fi device found via NetworkManager".to_string())?;
+
+    let settings = build_hotspot_settings(ssid, psk)?;
+    let root_obj = ObjectPath::try_from("/")
+        .map_err(|e| format!("Invalid root object path: {e}"))?;
+
+    // If a "Hotspot" saved connection already exists, update it in place and activate it.
+    if let Ok(settings_proxy) = Proxy::new(&conn, NM_SERVICE, NM_SETTINGS_PATH, NM_SETTINGS_IFACE) {
+        if let Ok(conns) = settings_proxy.call::<_, _, Vec<OwnedObjectPath>>("ListConnections", &()) {
+            for conn_path in conns {
+                let Ok(c_proxy) = Proxy::new(&conn, NM_SERVICE, conn_path.as_str(), NM_CONN_IFACE)
+                else {
+                    continue;
+                };
+                let Ok(map) = c_proxy
+                    .call::<_, _, rustma_kit::nm_dbus::ConnectionSettings>("GetSettings", &())
+                else {
+                    continue;
+                };
+                let is_hotspot = map
+                    .get("connection")
+                    .and_then(|c| c.get("id"))
+                    .and_then(|v| <&str>::try_from(v).ok())
+                    .map(|id| id == "Hotspot")
+                    .unwrap_or(false);
+                if is_hotspot {
+                    c_proxy
+                        .call::<_, _, ()>("Update", &(settings,))
+                        .map_err(|e| format!("NetworkManager.Connection.Update failed: {e}"))?;
+                    let _active: OwnedObjectPath = nm
+                        .call(
+                            "ActivateConnection",
+                            &(conn_path.as_ref(), device_path.as_ref(), &root_obj),
+                        )
+                        .map_err(|e| format!("NetworkManager.ActivateConnection failed: {e}"))?;
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    let (_conn_path, _active_path): (OwnedObjectPath, OwnedObjectPath) = nm
+        .call(
+            "AddAndActivateConnection",
+            &(settings, device_path.as_ref(), &root_obj),
+        )
+        .map_err(|e| format!("NetworkManager.AddAndActivateConnection failed: {e}"))?;
+
+    Ok(())
+}
+
 pub fn hotspot_set_active(on: bool, ssid: &str, password: &str) -> String {
     hotspot_save_config(ssid, password);
-    if !has_tool("nmcli") {
-        return "NetworkManager (nmcli) not installed".into();
-    }
     if on {
         let ssid_eff = if ssid.trim().is_empty() { "PlasmaMobile" } else { ssid.trim() };
         let pw_eff = if password.len() < 8 { "12345678" } else { password };
-        let (ok, out, err) = run_cmd(
-            "nmcli",
-            &["device", "wifi", "hotspot", "con-name", "Hotspot", "ssid", ssid_eff, "password", pw_eff],
-        );
-        if ok {
-            format!("Hotspot started: {ssid_eff}")
-        } else {
-            let msg = if !err.trim().is_empty() { err.trim() } else { out.trim() };
-            format!("Hotspot failed: {msg}")
+        match start_hotspot_dbus(ssid_eff, pw_eff) {
+            Ok(()) => format!("Hotspot started: {ssid_eff}"),
+            Err(msg) => format!("Hotspot failed: {msg}"),
         }
     } else {
+        if !has_tool("nmcli") {
+            return "NetworkManager (nmcli) not installed".into();
+        }
         let (ok, _, err) = run_cmd("nmcli", &["connection", "down", "Hotspot"]);
         if ok {
             "Hotspot stopped".into()
@@ -496,5 +632,37 @@ pub fn cellular_delete_apn(name: &str) -> String {
         format!("Deleted APN '{name}'")
     } else {
         format!("Could not delete APN: {}", err.trim())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hotspot_settings_use_ap_mode_and_wpa_psk() {
+        let settings = build_hotspot_settings("PlasmaMobile", "s3cr3t-hotspot").expect("settings");
+        let wifi = settings.get("802-11-wireless").expect("wifi section");
+        assert_eq!(<&str>::try_from(wifi.get("mode").unwrap()).unwrap(), "ap");
+        let sec = settings
+            .get("802-11-wireless-security")
+            .expect("security section");
+        assert_eq!(<&str>::try_from(sec.get("key-mgmt").unwrap()).unwrap(), "wpa-psk");
+        assert_eq!(
+            <&str>::try_from(sec.get("psk").unwrap()).unwrap(),
+            "s3cr3t-hotspot"
+        );
+        let ipv4 = settings.get("ipv4").expect("ipv4 section");
+        assert_eq!(<&str>::try_from(ipv4.get("method").unwrap()).unwrap(), "shared");
+    }
+
+    #[test]
+    fn no_password_passed_to_nmcli_argv() {
+        let src = include_str!("network.rs");
+        let code = src.split("#[cfg(test)]").next().unwrap_or(src);
+        assert!(
+            !code.contains("\"password\""),
+            "network.rs must never pass password arguments in nmcli argv"
+        );
     }
 }

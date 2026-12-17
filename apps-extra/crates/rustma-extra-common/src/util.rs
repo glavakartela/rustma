@@ -32,53 +32,32 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Formats a `SystemTime` as local `"YYYY-MM-DD HH:MM"` using `libc::localtime_r`.
+/// Formats a `SystemTime` as local `"YYYY-MM-DD HH:MM"` using `rustma_kit::timefmt`.
 pub fn format_system_time(time: SystemTime) -> String {
-    let secs = time
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as libc::time_t)
-        .unwrap_or(0);
-    format_unix_time(secs)
+    let secs = match time.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    };
+    rustma_kit::timefmt::format_ymd_hm(secs)
 }
 
 /// Formats a Unix timestamp as local `"YYYY-MM-DD HH:MM"`.
 pub fn format_unix_time(secs: libc::time_t) -> String {
-    unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
-            return String::from("1970-01-01 00:00");
-        }
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}",
-            tm.tm_year + 1900,
-            tm.tm_mon + 1,
-            tm.tm_mday,
-            tm.tm_hour,
-            tm.tm_min
-        )
-    }
+    rustma_kit::timefmt::format_ymd_hm(secs as i64)
 }
 
 /// Formats a Unix timestamp as `"YYYYMMDD_HHMMSS"` for filenames (e.g. voice recordings).
 pub fn format_filename_timestamp(time: SystemTime) -> String {
-    let secs = time
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as libc::time_t)
-        .unwrap_or(0);
-    unsafe {
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&secs, &mut tm).is_null() {
-            return String::from("19700101_000000");
-        }
-        format!(
+    let secs = match time.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    };
+    match rustma_kit::timefmt::local_tm(secs) {
+        Some(lt) => format!(
             "{:04}{:02}{:02}_{:02}{:02}{:02}",
-            tm.tm_year + 1900,
-            tm.tm_mon + 1,
-            tm.tm_mday,
-            tm.tm_hour,
-            tm.tm_min,
-            tm.tm_sec
-        )
+            lt.year, lt.month, lt.day, lt.hour, lt.minute, lt.second
+        ),
+        None => String::from("00000000_000000"),
     }
 }
 

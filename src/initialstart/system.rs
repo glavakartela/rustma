@@ -321,25 +321,9 @@ pub fn bluetooth_enabled() -> bool {
 // Status bar
 // ---------------------------------------------------------------------------
 
-/// Local wall-clock time formatted as HH:MM.
+/// Local wall-clock time formatted as HH:MM (or H:MM AM/PM) via timezone-aware `rustma_kit::timefmt`.
 pub fn clock_text() -> String {
-    unsafe {
-        let mut now: libc::time_t = 0;
-        libc::time(&mut now);
-        let mut local: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut local);
-
-        let mut buffer = [0_i8; 32];
-        libc::strftime(
-            buffer.as_mut_ptr(),
-            buffer.len(),
-            b"%H:%M\0".as_ptr().cast(),
-            &local,
-        );
-        std::ffi::CStr::from_ptr(buffer.as_ptr())
-            .to_string_lossy()
-            .into_owned()
-    }
+    rustma_kit::timefmt::format_now_hm(is_24_hour_time())
 }
 
 /// Battery percentage and whether the battery is currently charging.
@@ -430,29 +414,10 @@ pub fn wifi_networks(rescan: bool) -> Vec<WifiNetwork> {
     networks
 }
 
+/// Connects to a Wi-Fi network over NetworkManager D-Bus via `rustma_kit::nm_dbus`
+/// so Wi-Fi credentials are NEVER leaked in process command-line arguments (`argv`).
 pub fn connect_wifi(ssid: &str, password: &str) -> Result<(), String> {
-    let mut command = localized_command("nmcli");
-    command.args(["--wait", "45", "device", "wifi", "connect", ssid]);
-    if !password.is_empty() {
-        command.args(["password", password]);
-    }
-
-    let output = command
-        .output()
-        .map_err(|error| format!("Could not run nmcli: {error}"))?;
-
-    if output.status.success() {
-        Ok(())
-    } else {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let message = if stderr.trim().is_empty() {
-            stdout.trim()
-        } else {
-            stderr.trim()
-        };
-        Err(message.to_string())
-    }
+    rustma_kit::nm_dbus::connect_wifi(ssid, password)
 }
 
 fn split_nmcli_line(line: &str) -> Vec<String> {
@@ -613,6 +578,8 @@ pub fn activate_cellular_profile(uni: &str) {
         .status();
 }
 
+/// Saves or updates a GSM/APN profile directly over NetworkManager D-Bus so
+/// credentials are never exposed in process command-line arguments (`argv`).
 pub fn save_cellular_profile(
     edit_uni: &str,
     name: &str,
@@ -620,35 +587,64 @@ pub fn save_cellular_profile(
     username: &str,
     password: &str,
 ) {
+    use std::collections::HashMap;
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue, Str};
+
+    let Ok(conn) = Connection::system() else {
+        return;
+    };
+    let Ok(settings_proxy) = Proxy::new(
+        &conn,
+        "org.freedesktop.NetworkManager",
+        "/org/freedesktop/NetworkManager/Settings",
+        "org.freedesktop.NetworkManager.Settings",
+    ) else {
+        return;
+    };
+
+    let s = |v: &str| OwnedValue::from(Str::from(v.to_owned()));
+    let mut profile: HashMap<String, HashMap<String, OwnedValue>> = HashMap::new();
+
+    let mut connection = HashMap::new();
+    connection.insert("id".to_string(), s(name));
+    connection.insert("type".to_string(), s("gsm"));
+    if !edit_uni.is_empty() {
+        connection.insert("uuid".to_string(), s(edit_uni));
+    }
+    profile.insert("connection".to_string(), connection);
+
+    let mut gsm = HashMap::new();
+    gsm.insert("apn".to_string(), s(apn));
+    if !username.is_empty() {
+        gsm.insert("username".to_string(), s(username));
+    }
+    if !password.is_empty() {
+        gsm.insert("password".to_string(), s(password));
+    }
+    profile.insert("gsm".to_string(), gsm);
+
+    let mut ipv4 = HashMap::new();
+    ipv4.insert("method".to_string(), s("auto"));
+    profile.insert("ipv4".to_string(), ipv4);
+
+    let mut ipv6 = HashMap::new();
+    ipv6.insert("method".to_string(), s("auto"));
+    profile.insert("ipv6".to_string(), ipv6);
+
     if edit_uni.is_empty() {
-        let mut cmd = localized_command("nmcli");
-        cmd.args(["connection", "add", "type", "gsm", "con-name", name, "apn", apn]);
-        if !username.is_empty() {
-            cmd.args(["user", username]);
+        let _: Result<OwnedObjectPath, _> = settings_proxy.call("AddConnection", &(profile,));
+    } else if let Ok(path) =
+        settings_proxy.call::<_, _, OwnedObjectPath>("GetConnectionByUuid", &(edit_uni,))
+    {
+        if let Ok(conn_proxy) = Proxy::new(
+            &conn,
+            "org.freedesktop.NetworkManager",
+            path.as_str(),
+            "org.freedesktop.NetworkManager.Settings.Connection",
+        ) {
+            let _: Result<(), _> = conn_proxy.call("Update", &(profile,));
         }
-        if !password.is_empty() {
-            cmd.args(["password", password]);
-        }
-        let _ = cmd.status();
-    } else {
-        let mut cmd = localized_command("nmcli");
-        cmd.args([
-            "connection",
-            "modify",
-            "uuid",
-            edit_uni,
-            "connection.id",
-            name,
-            "gsm.apn",
-            apn,
-        ]);
-        if !username.is_empty() {
-            cmd.args(["gsm.username", username]);
-        }
-        if !password.is_empty() {
-            cmd.args(["gsm.password", password]);
-        }
-        let _ = cmd.status();
     }
 }
 
