@@ -1,0 +1,20 @@
+[package]
+name = "qmlkonsole-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+
+[[bin]]
+name = "rustma-qmlkonsole"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+rustma-utils-common.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
