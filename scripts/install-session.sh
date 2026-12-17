@@ -53,7 +53,8 @@ install -m 0644 "$ROOT/ui/assets/plasma-mobile-rust-logo-256.png" \
 # Keep the helper launch scripts next to the installed binaries. They fall
 # back to PATH and /usr/lib/rustma when no source checkout is present.
 install -m 0755 "$ROOT/scripts/start-plasma-mobile-rust.sh" \
-    "$BIN_DIR/plasma-mobile-rust-session"
+    "$BIN_DIR/start-plasma-mobile-rust"
+ln -sf "start-plasma-mobile-rust" "$BIN_DIR/plasma-mobile-rust-session"
 install -m 0755 "$ROOT/scripts/plasma-mobile-rust-client.sh" \
     "$BIN_DIR/plasma-mobile-rust-client"
 
@@ -63,8 +64,8 @@ cat > "$SESSION_DIR/plasma-mobile-rust.desktop" <<DESKTOP
 Type=Application
 Name=Plasma Mobile (Rust)
 Comment=Standalone Slint-based Rustma Plasma Mobile Wayland session
-Exec=$BIN_DIR/plasma-mobile-rust-session
-TryExec=$BIN_DIR/plasma-mobile-rust-session
+Exec=$BIN_DIR/start-plasma-mobile-rust
+TryExec=$BIN_DIR/start-plasma-mobile-rust
 Icon=plasma-mobile-rust
 DesktopNames=KDE;Rustma
 X-KDE-StartupNotify=false
