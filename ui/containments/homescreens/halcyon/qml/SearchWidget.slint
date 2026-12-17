@@ -1,0 +1,323 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2014 Aaron Seigo <aseigo@kde.org>
+// SPDX-FileCopyrightText: 2015 Marco Martin <notmart@gmail.com>
+// SPDX-FileCopyrightText: 2021-2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct SearchResultItem {
+    name: string,
+    subtext: string,
+    icon: image,
+    storage-id: string,
+}
+
+export component SearchWidget inherits Rectangle {
+    in property <length> top-padding: 0px;
+    in property <length> bottom-padding: 0px;
+    in property <length> left-padding: 0px;
+    in property <length> right-padding: 0px;
+
+    in-out property <bool> is-open: false;
+    in-out property <string> query: "";
+    in property <[SearchResultItem]> results: [];
+
+    out property <float> open-factor: root.is-open ? 1.0 : 0.0;
+
+    private property <length> content-area-w: max(0px, root.width - root.left-padding - root.right-padding);
+    private property <length> content-area-h: max(0px, root.height - root.top-padding - root.bottom-padding);
+    private property <length> column-w: min(max(0px, root.content-area-w - Theme.grid-unit * 2), Theme.grid-unit * 30);
+
+    callback query-changed(text: string);
+    callback launch-result(storage-id: string);
+    callback close-requested();
+    callback release-focus-requested();
+    callback input-tapped();
+    callback kb-hide-requested();
+
+    animate open-factor {
+        duration: Theme.long-duration;
+        easing: ease-out-quad;
+    }
+
+    public function open() {
+        root.is-open = true;
+        search-input.focus();
+        root.input-tapped();
+    }
+
+    public function close() {
+        root.is-open = false;
+        search-input.clear-focus();
+        root.kb-hide-requested();
+        root.query = "";
+        root.query-changed("");
+        root.close-requested();
+        root.release-focus-requested();
+    }
+
+    public function clear-field() {
+        root.query = "";
+        root.query-changed("");
+    }
+
+    background: transparent;
+    visible: root.open-factor > 0.001;
+
+    // Translucent dark overlay (matches SearchWidget.qml)
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: rgba(0, 0, 0, 0.35);
+        opacity: root.open-factor;
+    }
+
+    // Tap outside search bar / results closes search (matches KRunnerScreen.qml)
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.close();
+        }
+    }
+
+    FocusScope {
+        x: root.left-padding;
+        y: root.top-padding - (1.0 - root.open-factor) * Theme.grid-unit * 3;
+        width: root.content-area-w;
+        height: root.content-area-h;
+        opacity: root.open-factor;
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close();
+                return accept;
+            }
+            return reject;
+        }
+
+        // Kirigami.SearchField (matches KRunnerScreen.qml & reference photo)
+        search-box := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: Theme.grid-unit;
+            width: root.column-w;
+            height: Theme.grid-unit * 2.3;
+            border-radius: Theme.corner-radius;
+            background: search-input.has-focus
+                ? rgba(255, 255, 255, 0.2)
+                : rgba(255, 255, 255, 0.14);
+
+            animate background { duration: Theme.short-duration; }
+
+            // Prevent clicks on the search bar from bubbling to close TouchArea
+            TouchArea {
+                clicked => {
+                    search-input.focus();
+                    root.input-tapped();
+                }
+            }
+
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding-left: Theme.large-spacing + Theme.small-spacing;
+                padding-right: Theme.large-spacing + Theme.small-spacing;
+                spacing: Theme.large-spacing;
+
+                Rectangle {
+                    horizontal-stretch: 0;
+                    width: Theme.icon-small;
+                    height: parent.height;
+
+                    Image {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.icon-small;
+                        height: Theme.icon-small;
+                        source: @image-url("icons/search.png");
+                        colorize: rgba(255, 255, 255, 0.85);
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: parent.height;
+
+                    if root.query == "" : Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: @tr("Search…");
+                        color: rgba(255, 255, 255, 0.8);
+                        font-size: 10pt;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    search-input := TextInput {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> root.query;
+                        color: #ffffff;
+                        font-size: 10pt;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        single-line: true;
+
+                        changed has-focus => {
+                            if (self.has-focus && root.is-open) {
+                                root.input-tapped();
+                            }
+                        }
+
+                        edited => {
+                            root.query-changed(self.text);
+                        }
+
+                        accepted => {
+                            if (root.results.length > 0) {
+                                let sid = root.results[0].storage-id;
+                                root.close();
+                                root.launch-result(sid);
+                            }
+                        }
+                    }
+                }
+
+                if root.query != "" : Rectangle {
+                    horizontal-stretch: 0;
+                    width: Theme.icon-small + Theme.small-spacing;
+                    height: parent.height;
+
+                    Rectangle {
+                        x: 0px;
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
+                        height: parent.width;
+                        border-radius: self.width / 2;
+                        background: clear-ta.pressed ? rgba(255, 255, 255, 0.2) : transparent;
+
+                        Image {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                            source: @image-url("icons/edit-clear.png");
+                            colorize: rgba(255, 255, 255, 0.85);
+                        }
+
+                        clear-ta := TouchArea {
+                            clicked => {
+                                root.clear-field();
+                                search-input.focus();
+                                root.input-tapped();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Milou.ResultsView section & list (matches KRunnerScreen.qml)
+        if root.results.length > 0 : results-scroll := ScrollView {
+            x: (parent.width - self.width) / 2;
+            y: search-box.y + search-box.height + Theme.large-spacing;
+            width: root.column-w;
+            height: max(0px, parent.height - self.y - Theme.grid-unit);
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+
+            VerticalLayout {
+                width: root.column-w;
+                spacing: 2px;
+                alignment: start;
+
+                // Section header
+                Rectangle {
+                    width: root.column-w;
+                    height: section-label.preferred-height + Theme.small-spacing * 2;
+                    background: transparent;
+
+                    section-label := Text {
+                        x: Theme.small-spacing;
+                        y: Theme.small-spacing;
+                        width: parent.width - Theme.small-spacing * 2;
+                        text: @tr("Applications");
+                        color: rgba(255, 255, 255, 0.7);
+                        font-size: 9pt;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                }
+
+                for item in root.results : Rectangle {
+                    width: root.column-w;
+                    height: Theme.grid-unit * 3;
+                    border-radius: Theme.corner-radius;
+                    background: res-ta.pressed
+                        ? rgba(255, 255, 255, 0.3)
+                        : (res-ta.has-hover ? rgba(255, 255, 255, 0.1) : transparent);
+
+                    res-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            let sid = item.storage-id;
+                            root.close();
+                            root.launch-result(sid);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        spacing: Theme.small-spacing * 2;
+
+                        Rectangle {
+                            horizontal-stretch: 0;
+                            width: Theme.icon-medium;
+                            height: parent.height;
+
+                            Image {
+                                x: 0px;
+                                y: (parent.height - self.height) / 2;
+                                width: Theme.icon-medium;
+                                height: Theme.icon-medium;
+                                source: item.icon;
+                                image-fit: contain;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: item.name;
+                                color: #ffffff;
+                                font-size: 10pt;
+                                overflow: elide;
+                            }
+
+                            if item.subtext != "" : Text {
+                                text: item.subtext;
+                                color: rgba(255, 255, 255, 0.8);
+                                font-size: 8pt;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,487 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2021 Devin Lin <espidev@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct HalcyonApplication {
+    name: string,
+    icon: string,
+    icon-source: image,
+    storage-id: string,
+    pinned: bool,
+}
+
+component GridAppTile inherits Rectangle {
+    in property <HalcyonApplication> application;
+    in property <length> reserved-space-for-label;
+    in property <length> label-font-size: 10pt * 0.85;
+    in property <bool> is-current: false;
+    in property <bool> animations-enabled: true;
+
+    out property <length> icon-center-x: root.width / 2;
+    out property <length> icon-center-y: root.margins + icon-box.height / 2;
+    out property <length> icon-min-size: min(icon-box.width, icon-box.height);
+
+    callback activated();
+    callback long-pressed();
+    callback launch(x: length, y: length, icon: string, title: string, storage-id: string);
+
+    // Exact margins & press animation from original GridAppDelegate.qml
+    private property <length> margins: floor((root.width * 0.2) / 1px) * 1px;
+    private property <length> label-line-height: root.label-font-size * 1.25;
+    private property <length> col-height: max(0px, root.height - root.margins * 2);
+    private property <length> icon-preferred-height: max(0px, floor((root.col-height - root.reserved-space-for-label) / 1px) * 1px);
+    private property <length> icon-height: min(root.icon-preferred-height, root.label-line-height * 7);
+    private property <bool> long-fired: false;
+    private property <bool> shrinking: false;
+    private property <bool> growing: false;
+    private property <bool> launch-requested: false;
+    private property <float> zoom-scale: 1.0;
+
+    animate zoom-scale {
+        duration: root.animations-enabled ? 80ms : 1ms;
+        easing: linear;
+    }
+
+    function do-launch() {
+        root.activated();
+        root.launch(
+            root.icon-center-x,
+            root.icon-center-y,
+            root.application.icon,
+            root.application.name,
+            root.application.storage-id,
+        );
+    }
+
+    long-timer := Timer {
+        interval: 600ms;
+        running: ta.pressed && !root.long-fired;
+        triggered => {
+            root.long-fired = true;
+            root.long-pressed();
+        }
+    }
+
+    shrink-timer := Timer {
+        interval: root.animations-enabled ? 80ms : 1ms;
+        running: root.shrinking;
+        triggered => {
+            root.shrinking = false;
+            if (!ta.pressed) {
+                root.growing = true;
+                root.zoom-scale = 1.0;
+            }
+        }
+    }
+
+    grow-timer := Timer {
+        interval: root.animations-enabled ? 80ms : 1ms;
+        running: root.growing;
+        triggered => {
+            root.growing = false;
+            if (root.launch-requested) {
+                root.launch-requested = false;
+                root.do-launch();
+            }
+        }
+    }
+
+    content := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        transform-scale: root.zoom-scale;
+
+        icon-box := Rectangle {
+            x: root.margins;
+            y: root.margins + max(0px, root.icon-preferred-height - self.height);
+            width: max(0px, root.width - root.margins * 2);
+            height: root.icon-height;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.application.icon-source;
+                image-fit: contain;
+            }
+
+            // Darken effect when pressed (matches GridAppDelegate.qml MultiEffect)
+            if ta.pressed : Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.application.icon-source;
+                image-fit: contain;
+                colorize: #000000;
+                opacity: 0.3;
+            }
+        }
+
+        if root.application.name != "" : Rectangle {
+            x: Theme.small-spacing;
+            y: root.margins + root.icon-preferred-height + Theme.small-spacing;
+            width: max(0px, root.width - Theme.small-spacing * 2);
+            height: root.reserved-space-for-label;
+
+            // Subtle drop shadow
+            Text {
+                x: 0px;
+                y: 1px;
+                width: parent.width;
+                height: parent.height;
+                text: root.application.name;
+                color: rgba(0, 0, 0, 0.55);
+                font-size: root.label-font-size;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: root.application.name;
+                color: #ffffff;
+                font-size: root.label-font-size;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: pointer;
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                root.long-pressed();
+            } else if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.long-fired = false;
+                    root.launch-requested = false;
+                    root.growing = false;
+                    root.shrinking = true;
+                    root.zoom-scale = root.animations-enabled ? 0.8 : 1.0;
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    if (!root.shrinking) {
+                        root.growing = true;
+                        root.zoom-scale = 1.0;
+                    }
+                }
+            }
+        }
+
+        moved => {
+            if (abs(self.mouse-x - self.pressed-x) > 8px || abs(self.mouse-y - self.pressed-y) > 8px) {
+                root.long-fired = true;
+            }
+        }
+
+        clicked => {
+            if (!root.long-fired) {
+                root.launch-requested = true;
+                if (!root.shrinking && !root.growing) {
+                    root.launch-requested = false;
+                    root.do-launch();
+                }
+            }
+        }
+    }
+}
+
+export component GridAppList inherits Rectangle {
+    in property <[HalcyonApplication]> applications: [];
+    in-out property <int> current-index: -1;
+    in property <int> screen: 0;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+    in property <length> icon-huge: Theme.icon-huge;
+    in property <length> default-font-size: 10pt;
+
+    out property <length> reserved-space-for-label: metrics.preferred-height;
+    out property <length> effective-content-width: max(0px, root.width - root.left-margin - root.right-margin);
+    out property <length> cell-width: root.effective-content-width / max(1.0, min(floor(root.effective-content-width / (root.icon-huge + Theme.large-spacing * 2)), 8.0));
+    out property <length> cell-height: root.cell-width + root.reserved-space-for-label;
+    out property <int> columns: root.cell-width > 0px ? max(1.0, floor(root.effective-content-width / root.cell-width)) : 1;
+    out property <int> rows: root.columns > 0 ? ceil((root.applications.length * 1.0) / root.columns) : 0;
+
+    callback open-app-launch-animation-with-position(
+        screen: int,
+        icon: string,
+        title: string,
+        storage-id: string,
+        x: length,
+        y: length,
+        size: length,
+    );
+    callback set-minimized-delegate(index: int, storage-id: string);
+    callback launch-or-activate-app(storage-id: string);
+    callback toggle-pinned(storage-id: string);
+    callback show-app-info(storage-id: string);
+
+    private property <bool> animating-to-beginning: false;
+    private property <int> menu-index: -1;
+    private property <length> menu-x: 0px;
+    private property <length> menu-y: 0px;
+
+    clip: true;
+    background: transparent;
+
+    public function go-to-beginning() {
+        root.animating-to-beginning = true;
+        scroll-view.content-y = 0px;
+    }
+
+    public function on-focus-requested() {
+        focus-scope.focus();
+    }
+
+    function trigger-launch(idx: int, icon: string, title: string, storage-id: string, icon-x: length, icon-y: length, icon-size: length) {
+        if (icon != "") {
+            root.open-app-launch-animation-with-position(
+                root.screen,
+                icon,
+                title,
+                storage-id,
+                icon-x,
+                icon-y,
+                icon-size,
+            );
+        }
+        root.set-minimized-delegate(idx, storage-id);
+        root.launch-or-activate-app(storage-id);
+    }
+
+    init => {
+        root.go-to-beginning();
+    }
+
+    Timer {
+        interval: Theme.long-duration;
+        running: root.animating-to-beginning;
+        triggered => {
+            root.animating-to-beginning = false;
+        }
+    }
+
+    metrics := Text {
+        text: "M\nM";
+        visible: false;
+        font-size: root.default-font-size * 0.85;
+        font-weight: 700;
+    }
+
+    focus-scope := FocusScope {
+        width: root.width;
+        height: root.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.Return && root.current-index >= 0 && root.current-index < root.applications.length) {
+                root.trigger-launch(
+                    root.current-index,
+                    root.applications[root.current-index].icon,
+                    root.applications[root.current-index].name,
+                    root.applications[root.current-index].storage-id,
+                    root.left-margin + mod(root.current-index, root.columns) * root.cell-width + root.cell-width / 2,
+                    header.height + floor(root.current-index / root.columns) * root.cell-height + scroll-view.content-y + Theme.small-spacing + max(0px, root.cell-height - root.reserved-space-for-label - Theme.small-spacing * 2) / 2,
+                    min(root.icon-huge, max(0px, min(root.cell-width - Theme.small-spacing * 2, root.cell-height - root.reserved-space-for-label - Theme.small-spacing * 2))),
+                );
+                return accept;
+            }
+            return reject;
+        }
+
+        scroll-view := ScrollView {
+            width: parent.width;
+            height: parent.height;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
+
+            animate content-y {
+                duration: root.animating-to-beginning ? Theme.long-duration : 0ms;
+                easing: ease-in-out;
+            }
+
+            VerticalLayout {
+                width: root.width;
+                padding-left: root.left-margin;
+                padding-right: root.right-margin;
+                padding-bottom: Theme.grid-unit * 2;
+
+                // Clean header matching original GridAppList.qml
+                header := Rectangle {
+                    width: root.effective-content-width;
+                    height: header-layout.preferred-height;
+
+                    header-layout := VerticalLayout {
+                        padding-top: Theme.grid-unit + round(root.height * 0.1 / 1px) * 1px;
+                        padding-bottom: Theme.grid-unit;
+                        padding-left: Theme.small-spacing;
+
+                        Text {
+                            color: #ffffff;
+                            font-size: 16pt;
+                            font-weight: 700;
+                            text: @tr("Applications");
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: root.effective-content-width;
+                    height: root.rows * root.cell-height;
+
+                    for app[idx] in root.applications : GridAppTile {
+                        x: mod(idx, root.columns) * root.cell-width;
+                        y: floor(idx / root.columns) * root.cell-height;
+                        width: root.cell-width;
+                        height: root.cell-height;
+                        application: app;
+                        reserved-space-for-label: root.reserved-space-for-label;
+                        label-font-size: root.default-font-size * 0.85;
+                        is-current: idx == root.current-index;
+
+                        activated => {
+                            root.current-index = idx;
+                            focus-scope.focus();
+                        }
+
+                        long-pressed => {
+                            root.current-index = idx;
+                            root.menu-index = idx;
+                            root.menu-x = root.left-margin + mod(idx, root.columns) * root.cell-width + root.cell-width / 2;
+                            root.menu-y = header.height + floor(idx / root.columns) * root.cell-height
+                                + scroll-view.content-y + root.cell-height - Theme.small-spacing;
+                        }
+
+                        launch(local-x, local-y, icon, title, storage-id) => {
+                            root.trigger-launch(
+                                idx,
+                                icon,
+                                title,
+                                storage-id,
+                                root.left-margin + mod(idx, root.columns) * root.cell-width + local-x,
+                                header.height + floor(idx / root.columns) * root.cell-height + scroll-view.content-y + local-y,
+                                self.icon-min-size,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Context menu (Add/Remove from favourites + App info)
+    if root.menu-index >= 0 && root.menu-index < root.applications.length : Rectangle {
+        z: 50;
+        width: root.width;
+        height: root.height;
+
+        TouchArea {
+            clicked => {
+                root.menu-index = -1;
+            }
+        }
+
+        Rectangle {
+            width: Theme.grid-unit * 12.5;
+            height: grid-menu-layout.preferred-height;
+            x: clamp(root.menu-x - self.width / 2, Theme.large-spacing, root.width - self.width - Theme.large-spacing);
+            y: clamp(root.menu-y, Theme.large-spacing, root.height - self.height - Theme.large-spacing);
+            border-radius: Theme.corner-radius;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.text.transparentize(0.85);
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #00000090;
+            drop-shadow-offset-y: 4px;
+
+            grid-menu-layout := VerticalLayout {
+                padding: Theme.small-spacing;
+                spacing: 2px;
+
+                Rectangle {
+                    height: Theme.icon-small + Theme.large-spacing * 2;
+                    border-radius: Theme.corner-radius;
+                    background: pin-ta.pressed ? Theme.highlight : transparent;
+
+                    pin-ta := TouchArea {
+                        clicked => {
+                            root.toggle-pinned(root.applications[root.menu-index].storage-id);
+                            root.menu-index = -1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        spacing: Theme.large-spacing;
+
+                        Image {
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/emblem-favorite.png");
+                            colorize: pin-ta.pressed ? Theme.highlighted-text : Theme.text;
+                        }
+
+                        Text {
+                            text: root.applications[root.menu-index].pinned ? @tr("Remove from favourites") : @tr("Add to favourites");
+                            color: pin-ta.pressed ? Theme.highlighted-text : Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: Theme.icon-small + Theme.large-spacing * 2;
+                    border-radius: Theme.corner-radius;
+                    background: appinfo-ta.pressed ? Theme.highlight : transparent;
+
+                    appinfo-ta := TouchArea {
+                        clicked => {
+                            root.show-app-info(root.applications[root.menu-index].storage-id);
+                            root.menu-index = -1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        spacing: Theme.large-spacing;
+
+                        Image {
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/info.png");
+                            colorize: appinfo-ta.pressed ? Theme.highlighted-text : Theme.text;
+                        }
+
+                        Text {
+                            text: @tr("App info");
+                            color: appinfo-ta.pressed ? Theme.highlighted-text : Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

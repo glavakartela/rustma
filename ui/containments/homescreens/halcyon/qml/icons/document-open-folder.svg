@@ -1,0 +1,4 @@
+<!-- file: icons/document-open-folder.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" fill-rule="evenodd" d="M 3 4 L 3 20 L 21 20 L 21 7 L 12 7 L 10 4 Z M 4 5 L 9.46 5 L 11.46 8 L 20 8 L 20 10 L 4 10 Z M 4 11 L 20 11 L 20 19 L 4 19 Z"/>
+</svg>

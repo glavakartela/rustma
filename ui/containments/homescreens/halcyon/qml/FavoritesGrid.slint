@@ -1,0 +1,463 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Clock } from "Clock.slint";
+import { FavoritesAppDelegate } from "FavoritesAppDelegate.slint";
+
+export struct ApplicationData {
+    storage-id: string,
+    name: string,
+    icon: image,
+}
+
+export struct FolderData {
+    id: string,
+    name: string,
+    previews: [image],
+}
+
+export struct FavoriteItem {
+    is-folder: bool,
+    folder: FolderData,
+    application: ApplicationData,
+    visible: bool,
+}
+
+export component FavoritesGrid inherits Rectangle {
+    in property <int> mask-manager-id: 0;
+    in property <bool> two-column: false;
+    in property <[FavoriteItem]> model: [];
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+    in property <length> cell-width: root.two-column ? (root.width - root.left-margin - root.right-margin) / 2 : (root.width - root.left-margin - root.right-margin);
+    in property <length> cell-height: Theme.grid-unit * 3;
+    in property <length> swipe-view-height: root.height;
+    in property <bool> transition-running: false;
+    in property <string> clock-time: "";
+    in property <string> clock-date: "";
+    in property <bool> interactive: true;
+
+    in-out property <int> current-index: -1;
+    in-out property <int> menu-index: -1;
+    in-out property <bool> opening-search-widget: false;
+    in-out property <bool> can-open-search-widget: false;
+    in-out property <length> old-vertical-overshoot: 0px;
+    in-out property <length> vertical-overshoot: 0px;
+    in-out property <bool> dragging: false;
+    in-out property <int> dragged-index: -1;
+    in-out property <length> drag-offset-x: 0px;
+    in-out property <length> drag-offset-y: 0px;
+
+    out property <int> count: root.model.length;
+
+    private property <int> row-count: root.two-column ? ceil(root.model.length / 2) : root.model.length;
+    private property <bool> root-long-press-active: false;
+    private property <length> root-press-x: 0px;
+    private property <length> root-press-y: 0px;
+    private property <bool> header-long-press-active: false;
+    private property <length> header-press-x: 0px;
+    private property <length> header-press-y: 0px;
+    private property <bool> header-pulling-search: false;
+    private property <bool> placeholder-long-press-active: false;
+    private property <length> placeholder-press-x: 0px;
+    private property <length> placeholder-press-y: 0px;
+    private property <bool> animating-to-beginning: false;
+
+    callback open-configure-requested();
+    callback request-open-folder(index: int);
+    callback open-search-requested();
+    callback search-widget-start-gesture();
+    callback search-widget-update-gesture-offset(offset: length);
+    callback search-widget-end-gesture();
+    callback move-entry(from: int, to: int);
+    callback add-app-to-folder(from-index: int, to-index: int);
+    callback create-folder-from-apps(from-index: int, to-index: int);
+    callback remove-entry(index: int);
+    callback show-app-info(storage-id: string);
+    callback launch-app(index: int);
+
+    public function go-to-beginning() {
+        root.animating-to-beginning = true;
+        grid-flickable.content-y = 0px;
+    }
+
+    public function handle-vertical-overshoot-changed(overshoot: length) {
+        if (root.dragging && root.can-open-search-widget && overshoot < 0px) {
+            if (!root.opening-search-widget) {
+                if (root.old-vertical-overshoot == 0px) {
+                    root.opening-search-widget = true;
+                    root.search-widget-start-gesture();
+                }
+            } else {
+                root.search-widget-update-gesture-offset(overshoot - root.old-vertical-overshoot);
+            }
+        }
+        root.old-vertical-overshoot = overshoot;
+        root.vertical-overshoot = overshoot;
+    }
+
+    public function handle-dragging-changed(is-dragging: bool) {
+        root.dragging = is-dragging;
+        if (is-dragging) {
+            root.can-open-search-widget = (-grid-flickable.content-y) <= 0px;
+        } else if (!is-dragging && root.opening-search-widget) {
+            root.opening-search-widget = false;
+            root.search-widget-end-gesture();
+        }
+    }
+
+    background: transparent;
+
+    Timer {
+        interval: Theme.long-duration;
+        running: root.animating-to-beginning;
+        triggered => {
+            root.animating-to-beginning = false;
+        }
+    }
+
+    root-long-press-timer := Timer {
+        interval: 600ms;
+        running: root.root-long-press-active;
+        triggered => {
+            root.root-long-press-active = false;
+            root.open-configure-requested();
+        }
+    }
+
+    header-long-press-timer := Timer {
+        interval: 600ms;
+        running: root.header-long-press-active;
+        triggered => {
+            root.header-long-press-active = false;
+            root.open-configure-requested();
+        }
+    }
+
+    placeholder-long-press-timer := Timer {
+        interval: 600ms;
+        running: root.placeholder-long-press-active;
+        triggered => {
+            root.placeholder-long-press-active = false;
+            root.open-configure-requested();
+        }
+    }
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.Return && root.current-index >= 0 && root.current-index < root.model.length) {
+                if (root.model[root.current-index].is-folder) {
+                    root.request-open-folder(root.current-index);
+                } else {
+                    root.launch-app(root.current-index);
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        // Open configure menu when held on background
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.root-press-x = self.mouse-x;
+                    root.root-press-y = self.mouse-y;
+                    root.root-long-press-active = true;
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    root.root-long-press-active = false;
+                }
+            }
+            moved => {
+                if (abs(self.mouse-x - root.root-press-x) > 8px || abs(self.mouse-y - root.root-press-y) > 8px) {
+                    root.root-long-press-active = false;
+                }
+            }
+        }
+
+        grid-flickable := Flickable {
+            width: parent.width;
+            height: parent.height;
+            interactive: root.interactive && root.dragged-index < 0;
+            content-width: root.width;
+            content-height: max(root.height, header-item.height + root.row-count * root.cell-height + Theme.grid-unit * 2);
+
+            animate content-y {
+                duration: root.animating-to-beginning ? Theme.long-duration : 0ms;
+                easing: ease-in-out;
+            }
+
+            header-item := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.width;
+                height: round(root.height * 0.2 / 1px) * 1px + clock.height + Theme.grid-unit;
+                background: transparent;
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.header-press-x = self.mouse-x;
+                            root.header-press-y = self.mouse-y;
+                            root.header-long-press-active = true;
+                            root.header-pulling-search = (-grid-flickable.content-y) <= 2px;
+                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            root.header-long-press-active = false;
+                            if (root.header-pulling-search && (self.mouse-y - root.header-press-y) > Theme.grid-unit * 2.5) {
+                                root.open-search-requested();
+                            }
+                            root.header-pulling-search = false;
+                        }
+                    }
+                    moved => {
+                        if (abs(self.mouse-x - root.header-press-x) > 8px || abs(self.mouse-y - root.header-press-y) > 8px) {
+                            root.header-long-press-active = false;
+                        }
+                    }
+                }
+
+                // Aligned with GridView's leftMargin (10% of width) like original FavoritesGrid.qml
+                clock := Clock {
+                    x: root.left-margin;
+                    y: round(root.height * 0.2 / 1px) * 1px;
+                    width: max(0px, parent.width - root.left-margin - root.right-margin);
+                    height: self.preferred-height;
+                    time-text: root.clock-time;
+                    date-text: root.clock-date;
+                }
+            }
+
+            for item[idx] in root.model : delegate-root := Rectangle {
+                private property <int> cell-col: root.two-column ? mod(idx, 2) : 0;
+                private property <int> cell-row: root.two-column ? floor(idx / 2) : idx;
+                private property <bool> folder-drop-hovered: false;
+                private property <float> folder-anim-progress: folder-drop-hovered ? 1.0 : 0.0;
+
+                animate folder-anim-progress { duration: Theme.short-duration; }
+                animate x, y { duration: 250ms; easing: cubic-bezier(0.333, 0.667, 0.667, 1.0); }
+
+                x: root.left-margin + cell-col * root.cell-width;
+                y: header-item.height + cell-row * root.cell-height;
+                width: root.cell-width;
+                height: root.cell-height;
+                background: transparent;
+
+                app-delegate := FavoritesAppDelegate {
+                    visual-index: idx;
+                    is-folder: item.is-folder;
+                    folder-name: item.folder.name;
+                    folder-previews: item.folder.previews;
+                    application-name: item.application.name;
+                    application-storage-id: item.application.storage-id;
+                    application-icon: item.application.icon;
+                    visible: item.visible;
+                    drag-folder-animation-progress: delegate-root.folder-anim-progress;
+
+                    width: root.cell-width;
+                    height: self.visible ? root.cell-height : 0px;
+                    x: (delegate-root.width - self.width) / 2;
+                    y: (delegate-root.height - self.height) / 2;
+
+                    folder-open-requested => {
+                        root.request-open-folder(idx);
+                    }
+
+                    open-context-menu => {
+                        root.menu-index = idx;
+                    }
+
+                    close-context-menu => {
+                        root.menu-index = -1;
+                    }
+
+                    launch-app-with-anim(x, y, has-source, title, storage-id, scene-x, scene-y, icon-size) => {
+                        root.launch-app(idx);
+                    }
+                }
+            }
+
+            // Context menu of a favourite (hold / right click).
+            if root.menu-index >= 0 && root.menu-index < root.model.length : Rectangle {
+                z: 50;
+                x: 0px;
+                y: 0px;
+                width: root.width;
+                height: max(root.height, header-item.height + root.row-count * root.cell-height + Theme.grid-unit * 2);
+
+                TouchArea {
+                    clicked => {
+                        root.menu-index = -1;
+                    }
+                }
+
+                Rectangle {
+                    width: Theme.grid-unit * 12.5;
+                    height: fav-menu-layout.preferred-height;
+                    x: clamp(root.left-margin + (root.two-column ? mod(root.menu-index, 2) : 0) * root.cell-width
+                        + root.cell-width / 2 - self.width / 2,
+                        Theme.large-spacing, root.width - self.width - Theme.large-spacing);
+                    y: clamp(
+                        header-item.height + (root.two-column ? floor(root.menu-index / 2) : root.menu-index) * root.cell-height
+                            + root.cell-height - Theme.small-spacing,
+                        Theme.large-spacing,
+                        max(Theme.large-spacing, grid-flickable.content-height - self.height - Theme.large-spacing)
+                    );
+                    border-radius: Theme.corner-radius;
+                    background: Theme.background;
+                    border-width: 1px;
+                    border-color: Theme.text.transparentize(0.85);
+                    drop-shadow-blur: 14px;
+                    drop-shadow-color: #00000090;
+                    drop-shadow-offset-y: 4px;
+
+                    fav-menu-layout := VerticalLayout {
+                        padding: Theme.small-spacing;
+                        spacing: 2px;
+
+                        // Remove from favourites
+                        Rectangle {
+                            height: Theme.icon-small + Theme.large-spacing * 2;
+                            border-radius: Theme.corner-radius;
+                            background: rm-ta.pressed ? Theme.highlight : transparent;
+
+                            rm-ta := TouchArea {
+                                clicked => {
+                                    root.remove-entry(root.menu-index);
+                                    root.menu-index = -1;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: Theme.large-spacing;
+                                padding-right: Theme.large-spacing;
+                                spacing: Theme.large-spacing;
+
+                                Image {
+                                    width: Theme.icon-small;
+                                    height: Theme.icon-small;
+                                    y: (parent.height - self.height) / 2;
+                                    source: @image-url("icons/emblem-favorite.png");
+                                    colorize: rm-ta.pressed ? Theme.highlighted-text : Theme.text;
+                                }
+
+                                Text {
+                                    text: @tr("Remove from favourites");
+                                    color: rm-ta.pressed ? Theme.highlighted-text : Theme.text;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // App info (for non-folder items)
+                        if !root.model[root.menu-index].is-folder : Rectangle {
+                            height: Theme.icon-small + Theme.large-spacing * 2;
+                            border-radius: Theme.corner-radius;
+                            background: info-ta.pressed ? Theme.highlight : transparent;
+
+                            info-ta := TouchArea {
+                                clicked => {
+                                    root.show-app-info(root.model[root.menu-index].application.storage-id);
+                                    root.menu-index = -1;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: Theme.large-spacing;
+                                padding-right: Theme.large-spacing;
+                                spacing: Theme.large-spacing;
+
+                                Image {
+                                    width: Theme.icon-small;
+                                    height: Theme.icon-small;
+                                    y: (parent.height - self.height) / 2;
+                                    source: @image-url("icons/info.png");
+                                    colorize: info-ta.pressed ? Theme.highlighted-text : Theme.text;
+                                }
+
+                                Text {
+                                    text: @tr("App info");
+                                    color: info-ta.pressed ? Theme.highlighted-text : Theme.text;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.count == 0 : placeholder := Rectangle {
+            x: root.left-margin;
+            y: round(root.swipe-view-height * 0.2 / 1px) * 1px - (-grid-flickable.content-y);
+            width: root.width - root.left-margin - root.right-margin;
+            height: max(0px, root.height - self.y);
+            opacity: 0.9;
+            background: transparent;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) {
+                        root.placeholder-press-x = self.mouse-x;
+                        root.placeholder-press-y = self.mouse-y;
+                        root.placeholder-long-press-active = true;
+                    } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                        root.placeholder-long-press-active = false;
+                    }
+                }
+                moved => {
+                    if (abs(self.mouse-x - root.placeholder-press-x) > 8px || abs(self.mouse-y - root.placeholder-press-y) > 8px) {
+                        root.placeholder-long-press-active = false;
+                    }
+                }
+            }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                alignment: center;
+                spacing: Theme.grid-unit;
+
+                HorizontalLayout {
+                    alignment: center;
+                    icon := Image {
+                        width: Theme.icon-large;
+                        height: self.width;
+                        source: @image-url("icons/arrow-left.png");
+                        colorize: #ffffff;
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    Text {
+                        width: min(placeholder.width * 0.75, placeholder.width);
+                        color: #ffffff;
+                        font-size: 16px;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        text: @tr("Add applications to your favourites so they show up here.");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,388 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022-2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FavoritesView } from "FavoritesView.slint";
+import { GridAppList, HalcyonApplication } from "GridAppList.slint";
+import { FavoriteItem } from "FavoritesGrid.slint";
+import { FolderAppEntry } from "FolderGrid.slint";
+import { SettingsScreen } from "settings/SettingsScreen.slint";
+
+export component HomeScreen inherits Rectangle {
+    in property <bool> mask-manager-active: false;
+    in property <length> top-margin: 0px;
+    in property <length> bottom-margin: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+
+    in property <bool> interactive: true;
+    in property <float> search-widget-open-factor: 0.0;
+    in property <bool> double-tap-to-lock: false;
+    in property <bool> showing-window: false;
+
+    in property <[HalcyonApplication]> applications: [];
+    in property <[FavoriteItem]> favorites: [];
+    in property <string> clock-time: "";
+    in property <string> clock-date: "";
+
+    in-out property <int> page: 0;
+    in-out property <bool> settings-open: false;
+    out property <float> settings-open-factor: root.settings-open ? 1.0 : 0.0;
+
+    in-out property <bool> folder-shown: false;
+    in-out property <string> active-folder-name: "";
+    in property <[FolderAppEntry]> active-folder-apps: [];
+
+    private property <bool> long-press-fired: false;
+
+    // iOS / HyperOS-style fluid app launch morph animation (x/y/w/h/radius/opacity only)
+    private property <bool> launch-visible: false;
+    private property <float> launch-p: 0.0;
+    private property <float> launch-opacity: 1.0;
+    private property <image> launch-feedback-icon;
+    private property <string> launch-feedback-name: "";
+    private property <bool> launch-feedback-has-icon: false;
+    private property <length> launch-origin-x: (root.width - 56px) / 2;
+    private property <length> launch-origin-y: (root.height - 56px) / 2;
+    private property <length> launch-origin-w: 56px;
+    private property <length> launch-origin-h: 56px;
+
+    animate launch-p {
+        duration: root.launch-visible ? 280ms : 0ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    animate launch-opacity {
+        duration: root.launch-visible ? 140ms : 0ms;
+        easing: ease-out;
+    }
+
+    launch-fade-timer := Timer {
+        interval: 280ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.launch-opacity = 0.0;
+        }
+    }
+
+    launch-reset-timer := Timer {
+        interval: 430ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.launch-visible = false;
+            root.launch-p = 0.0;
+            root.launch-opacity = 1.0;
+        }
+    }
+
+    function trigger-launch(storage-id: string, name: string, icon: image, has-icon: bool) {
+        launch-fade-timer.stop();
+        launch-reset-timer.stop();
+        root.launch-feedback-name = name;
+        root.launch-feedback-icon = icon;
+        root.launch-feedback-has-icon = has-icon;
+        root.launch-origin-w = 56px;
+        root.launch-origin-h = 56px;
+        root.launch-origin-x = (root.width - 56px) / 2;
+        root.launch-origin-y = (root.height - 56px) / 2;
+        root.launch-visible = true;
+        root.launch-opacity = 1.0;
+        root.launch-p = 1.0;
+        launch-fade-timer.restart();
+        launch-reset-timer.restart();
+        root.launch-app(storage-id);
+    }
+
+    callback wallpaper-selector-triggered();
+    callback trigger-homescreen();
+    callback open-configure();
+    callback open-containment-settings();
+    callback open-search-requested();
+    callback focus-child();
+    callback trigger-device-lock();
+    callback page-changed(page: int);
+    callback launch-app(storage-id: string);
+    callback show-app-info(storage-id: string);
+    callback remove-favorite(index: int);
+    callback toggle-pinned(storage-id: string);
+    callback request-open-folder(index: int);
+    callback folder-name-changed(name: string);
+    callback folder-remove-app(app-index: int);
+    callback folder-move-app-out(app-index: int);
+    callback folder-move-entry(from: int, to: int);
+    callback request-folder-keyboard(show: bool);
+
+    animate settings-open-factor {
+        duration: Theme.long-duration;
+    }
+
+    public function reset-to-home() {
+        launch-fade-timer.stop();
+        launch-reset-timer.stop();
+        root.launch-visible = false;
+        root.launch-p = 0.0;
+        root.launch-opacity = 1.0;
+        root.page = 0;
+        root.folder-shown = false;
+        root.request-folder-keyboard(false);
+        favorites-view.go-to-beginning();
+        grid-app-list.go-to-beginning();
+        root.page-changed(0);
+    }
+
+    settings := SettingsScreen {
+        z: 1;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        bottom-margin: root.bottom-margin;
+        opacity: root.settings-open-factor;
+        visible: self.opacity > 0;
+
+        wallpaper-selector-triggered => {
+            root.wallpaper-selector-triggered();
+        }
+        open-containment-settings => {
+            root.open-containment-settings();
+        }
+        close-settings => {
+            root.settings-open = false;
+        }
+    }
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow && root.page == 0 && !root.folder-shown) {
+                root.page = 1;
+                root.page-changed(1);
+                return accept;
+            } else if (event.text == Key.LeftArrow && root.page == 1) {
+                root.page = 0;
+                root.page-changed(0);
+                return accept;
+            }
+            return reject;
+        }
+
+        swipe-view := Flickable {
+            x: root.left-margin;
+            y: root.top-margin;
+            width: max(0px, parent.width - root.left-margin - root.right-margin);
+            height: max(0px, parent.height - root.top-margin - root.bottom-margin);
+            opacity: min(1.0 - root.settings-open-factor, 1.0 - root.search-widget-open-factor);
+            interactive: root.interactive && !root.folder-shown;
+            content-width: self.width * 2;
+            content-height: self.height;
+            content-x: -root.page * self.width;
+
+            animate content-x {
+                duration: Theme.long-duration;
+                easing: ease-out-quad;
+            }
+
+            flicked => {
+                if (self.content-x < -self.width / 2) {
+                    root.page = 1;
+                } else {
+                    root.page = 0;
+                }
+                root.page-changed(root.page);
+                root.focus-child();
+            }
+
+            page0 := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: swipe-view.width;
+                height: swipe-view.height;
+
+                callback focus-requested();
+
+                long-press-timer := Timer {
+                    interval: 800ms;
+                    running: page0-tap.pressed && !root.long-press-fired;
+                    triggered => {
+                        root.long-press-fired = true;
+                        root.settings-open = true;
+                        root.open-configure();
+                    }
+                }
+
+                page0-tap := TouchArea {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.long-press-fired = false;
+                            favorites-view.reset-highlight();
+                        }
+                    }
+
+                    double-clicked => {
+                        if (root.double-tap-to-lock) {
+                            root.trigger-device-lock();
+                        }
+                    }
+                }
+
+                favorites-view := FavoritesView {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    mask-manager: 0;
+                    search-widget: 0;
+                    interactive: root.interactive && root.page == 0;
+                    favorites: root.favorites;
+                    clock-time: root.clock-time;
+                    clock-date: root.clock-date;
+                    folder-shown <=> root.folder-shown;
+                    active-folder-name <=> root.active-folder-name;
+                    active-folder-apps: root.active-folder-apps;
+
+                    open-configure-requested => {
+                        root.settings-open = true;
+                        root.open-configure();
+                    }
+
+                    open-search-requested => {
+                        root.open-search-requested();
+                    }
+
+                    page-forward-requested => {
+                        root.page = 1;
+                        root.page-changed(1);
+                        root.focus-child();
+                        self.reset-highlight();
+                    }
+
+                    request-open-folder(index) => {
+                        root.request-open-folder(index);
+                    }
+
+                    folder-name-changed(name) => {
+                        root.folder-name-changed(name);
+                    }
+
+                    folder-remove-app(app-index) => {
+                        root.folder-remove-app(app-index);
+                    }
+
+                    folder-move-app-out(app-index) => {
+                        root.folder-move-app-out(app-index);
+                    }
+
+                    folder-move-entry(from, to) => {
+                        root.folder-move-entry(from, to);
+                    }
+
+                    launch-folder-app(storage-id) => {
+                        root.trigger-launch(storage-id, "", root.launch-feedback-icon, false);
+                    }
+
+                    launch-app(index) => {
+                        if (index >= 0 && index < root.favorites.length) {
+                            root.trigger-launch(
+                                root.favorites[index].application.storage-id,
+                                root.favorites[index].application.name,
+                                root.favorites[index].application.icon,
+                                true
+                            );
+                        }
+                    }
+
+                    show-app-info(storage-id) => {
+                        root.show-app-info(storage-id);
+                    }
+
+                    remove-entry(index) => {
+                        root.remove-favorite(index);
+                    }
+
+                    request-folder-keyboard(show) => {
+                        root.request-folder-keyboard(show);
+                    }
+                }
+            }
+
+            page1 := Rectangle {
+                x: swipe-view.width;
+                y: 0px;
+                width: swipe-view.width;
+                height: swipe-view.height;
+
+                callback focus-requested();
+
+                grid-app-list := GridAppList {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    applications: root.applications;
+                    left-margin: round(swipe-view.width / 1px * 0.05) * 1px;
+                    right-margin: round(swipe-view.width / 1px * 0.05) * 1px;
+                    icon-huge: Theme.icon-huge;
+
+                    launch-or-activate-app(storage-id) => {
+                        root.trigger-launch(storage-id, "", root.launch-feedback-icon, false);
+                    }
+                    toggle-pinned(storage-id) => {
+                        root.toggle-pinned(storage-id);
+                    }
+                    show-app-info(storage-id) => {
+                        root.show-app-info(storage-id);
+                    }
+                }
+            }
+        }
+    }
+
+    // iOS / HyperOS-style fluid app-launch morph card (no transform-scale + clip).
+    if root.launch-visible : Rectangle {
+        z: 50;
+        private property <float> p: root.launch-p;
+        x: root.launch-origin-x * (1.0 - self.p);
+        y: root.launch-origin-y * (1.0 - self.p);
+        width: root.launch-origin-w + (parent.width - root.launch-origin-w) * self.p;
+        height: root.launch-origin-h + (parent.height - root.launch-origin-h) * self.p;
+        background: Theme.window-bg;
+        border-radius: (1.0 - self.p) * 22px;
+        border-width: self.p < 0.96 ? 1px : 0px;
+        border-color: Theme.border;
+        opacity: clamp(0.86 + self.p * 0.14, 0.0, 1.0) * root.launch-opacity;
+        drop-shadow-blur: (1.0 - self.p) * 24px;
+        drop-shadow-color: #00000099;
+
+        if root.launch-feedback-has-icon : Image {
+            private property <length> sz: 44px + 40px * root.launch-p;
+            x: (parent.width - self.sz) / 2;
+            y: (parent.height - self.sz) / 2 - 14px * root.launch-p;
+            width: self.sz;
+            height: self.sz;
+            source: root.launch-feedback-icon;
+            image-fit: contain;
+        }
+
+        if root.launch-feedback-name != "" : Text {
+            x: 16px;
+            y: (parent.height + 84px) / 2 + 4px;
+            width: max(0px, parent.width - 32px);
+            text: root.launch-feedback-name;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            overflow: elide;
+            opacity: clamp((root.launch-p - 0.35) / 0.55, 0.0, 1.0);
+        }
+    }
+}

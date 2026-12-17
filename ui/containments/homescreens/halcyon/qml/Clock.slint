@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Clock inherits Rectangle {
+    in property <bool> software-rendering: false;
+    in property <bool> is-24-hour-time: true;
+    in property <string> time-text: "";
+    in property <string> date-text: "";
+
+    preferred-width: root-layout.preferred-width;
+    preferred-height: root-layout.preferred-height;
+    background: transparent;
+
+    root-layout := VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        Rectangle {
+            height: time-label.preferred-height;
+            background: transparent;
+
+            // MobileShell.TextDropShadow (1px vertical offset, 0.6 opacity)
+            Text {
+                x: 0px;
+                y: 1px;
+                width: parent.width;
+                text: root.time-text;
+                color: rgba(0, 0, 0, 0.6);
+                horizontal-alignment: left;
+                font-weight: 700;
+                font-size: 28pt;
+            }
+
+            time-label := Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                text: root.time-text;
+                color: #ffffff;
+                horizontal-alignment: left;
+                font-weight: 700;
+                font-size: 28pt;
+            }
+        }
+
+        VerticalLayout {
+            padding-top: Theme.small-spacing;
+
+            Rectangle {
+                height: date-label.preferred-height;
+                background: transparent;
+
+                Text {
+                    x: 0px;
+                    y: 1px;
+                    width: parent.width;
+                    text: root.date-text;
+                    color: rgba(0, 0, 0, 0.6);
+                    horizontal-alignment: left;
+                    font-size: 12pt;
+                }
+
+                date-label := Text {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    text: root.date-text;
+                    color: #ffffff;
+                    horizontal-alignment: left;
+                    font-size: 12pt;
+                }
+            }
+        }
+    }
+}

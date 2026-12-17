@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022-2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+// Dynamic multi-theme Kirigami / Breeze palette (10pt Noto Sans: gridUnit = 18px).
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <color> window-bg: #1b1e20;
+    in-out property <color> card-bg: #232629;
+    in-out property <color> field-bg: #292c30;
+    in-out property <color> header-bg: #202326;
+    in-out property <color> border: #3b4046;
+    in-out property <color> divider: #31363b;
+    in-out property <color> text: #fcfcfc;
+    in-out property <color> secondary-text: #a1a9b1;
+    in-out property <color> accent: #3daee9;
+    in-out property <color> accent-pressed: #2a95cc;
+    in-out property <color> on-accent: #ffffff;
+    in-out property <color> positive: #27ae60;
+    in-out property <color> warning: #f67400;
+    in-out property <color> negative: #da4453;
+
+    // Legacy Kirigami-compatible aliases
+    out property <color> background: root.header-bg;
+    out property <color> background-alt: root.field-bg;
+    out property <color> view-background: root.window-bg;
+    out property <color> disabled-text: root.secondary-text;
+    out property <color> highlight: root.accent;
+    out property <color> highlighted-text: root.on-accent;
+    out property <color> neutral: root.warning;
+
+    out property <length> grid-unit: 18px;
+    out property <length> small-spacing: 4px;
+    out property <length> medium-spacing: 6px;
+    out property <length> large-spacing: 8px;
+    out property <length> corner-radius: 5px;
+    out property <length> icon-small: 16px;
+    out property <length> icon-small-medium: 22px;
+    out property <length> icon-medium: 32px;
+    out property <length> icon-large: 48px;
+    out property <length> icon-huge: 64px;
+    out property <duration> very-short-duration: 50ms;
+    out property <duration> short-duration: 100ms;
+    out property <duration> long-duration: 200ms;
+    out property <duration> very-long-duration: 400ms;
+}

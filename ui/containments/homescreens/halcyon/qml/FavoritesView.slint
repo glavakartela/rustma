@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FavoritesGrid, FavoriteItem } from "FavoritesGrid.slint";
+import { FolderGrid, FolderAppEntry } from "FolderGrid.slint";
+
+export component FavoritesView inherits Rectangle {
+    in property <int> mask-manager: -1;
+    in property <bool> interactive: true;
+    in property <int> search-widget: -1;
+    in property <bool> animations-enabled: true;
+    in property <[FavoriteItem]> favorites: [];
+    in property <string> clock-time: "";
+    in property <string> clock-date: "";
+
+    in-out property <bool> folder-shown: false;
+    in-out property <string> active-folder-name: "";
+    in property <[FolderAppEntry]> active-folder-apps: [];
+
+    out property <length> two-column-threshold: Theme.grid-unit * 16;
+    out property <bool> two-column: (root.width / 2) > root.two-column-threshold;
+
+    out property <length> left-margin: round((root.width / 1px) * 0.1) * 1px;
+    out property <length> right-margin: round((root.width / 1px) * 0.1) * 1px;
+    out property <length> delegate-height: round((Theme.grid-unit / 1px) * 3) * 1px;
+
+    out property <length> cell-width: root.two-column ? (root.width - root.left-margin - root.right-margin) / 2 : (root.width - root.left-margin - root.right-margin);
+    out property <length> cell-height: root.delegate-height;
+
+    private property <float> favorites-open-folder-progress: 0.0;
+    private property <float> folder-open-progress: 0.0;
+    private property <duration> anim-duration: root.animations-enabled ? Theme.long-duration : 0ms;
+
+    private property <bool> is-dragging-folder: false;
+    private property <bool> snapping-back-folder: false;
+    private property <float> drag-open-progress: 1.0;
+    private property <length> drag-start-x: 0px;
+    private property <length> drag-old-translation-x: 0px;
+    private property <bool> drag-is-closing: false;
+    private property <bool> folder-drag-active: false;
+
+    callback open-configure-requested();
+    callback open-search-requested();
+    callback page-forward-requested();
+    callback go-to-beginning-requested();
+    callback request-open-folder(index: int);
+    callback folder-name-changed(name: string);
+    callback folder-remove-app(app-index: int);
+    callback folder-move-app-out(app-index: int);
+    callback folder-move-entry(from: int, to: int);
+    callback launch-folder-app(storage-id: string);
+    callback launch-app(index: int);
+    callback show-app-info(storage-id: string);
+    callback remove-entry(index: int);
+    callback request-folder-keyboard(show: bool);
+
+    forward-focus: focus-scope;
+
+    public function go-to-beginning() {
+        favorites-grid.go-to-beginning();
+        root.go-to-beginning-requested();
+    }
+
+    public function close-folder() {
+        root.snapping-back-folder = false;
+        root.is-dragging-folder = false;
+        root.folder-shown = false;
+        root.request-folder-keyboard(false);
+    }
+
+    public function open-folder() {
+        root.snapping-back-folder = false;
+        root.is-dragging-folder = false;
+        root.folder-shown = true;
+    }
+
+    public function reset-highlight() {
+        favorites-grid.current-index = -1;
+    }
+
+    public function on-focus-requested() {
+        focus-scope.focus();
+    }
+
+    focus-scope := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
+
+    favorites-grid := FavoritesGrid {
+        x: root.favorites-open-folder-progress * -Theme.grid-unit;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        opacity: 1.0 - root.favorites-open-folder-progress;
+        visible: self.opacity != 0.0;
+
+        mask-manager-id: root.mask-manager;
+        interactive: root.interactive && !root.folder-shown;
+        model: root.favorites;
+        clock-time: root.clock-time;
+        clock-date: root.clock-date;
+
+        cell-width: root.cell-width;
+        cell-height: root.cell-height;
+
+        left-margin: root.left-margin;
+        right-margin: root.right-margin;
+        two-column: root.two-column;
+
+        open-configure-requested => {
+            root.open-configure-requested();
+        }
+
+        open-search-requested => {
+            root.open-search-requested();
+        }
+
+        request-open-folder(index) => {
+            root.request-open-folder(index);
+            root.open-folder();
+        }
+
+        launch-app(index) => {
+            root.launch-app(index);
+        }
+
+        show-app-info(storage-id) => {
+            root.show-app-info(storage-id);
+        }
+
+        remove-entry(index) => {
+            root.remove-entry(index);
+        }
+    }
+
+    folder-grid := FolderGrid {
+        x: (1.0 - root.folder-open-progress) * Theme.grid-unit;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        opacity: root.folder-open-progress;
+        visible: self.opacity != 0.0;
+
+        folder-name <=> root.active-folder-name;
+        folder-model: root.active-folder-apps;
+        interactive: root.interactive && root.folder-shown;
+
+        cell-width: root.cell-width;
+        cell-height: root.cell-height;
+
+        left-margin: root.left-margin;
+        right-margin: root.right-margin;
+        two-column: root.two-column;
+
+        open-configure-requested => {
+            root.open-configure-requested();
+        }
+
+        close-requested => {
+            root.close-folder();
+        }
+
+        folder-name-changed(name) => {
+            root.folder-name-changed(name);
+        }
+
+        move-entry-requested(from, to) => {
+            root.folder-move-entry(from, to);
+        }
+
+        remove-app-requested(app-index) => {
+            root.folder-remove-app(app-index);
+        }
+
+        move-app-out-requested(app-index) => {
+            root.folder-move-app-out(app-index);
+        }
+
+        show-app-info-requested(storage-id) => {
+            root.show-app-info(storage-id);
+        }
+
+        launch-app-requested(storage-id) => {
+            root.launch-folder-app(storage-id);
+        }
+
+        request-keyboard(show) => {
+            root.request-folder-keyboard(show);
+        }
+    }
+
+    states [
+        folder-open when root.folder-shown && !root.is-dragging-folder : {
+            favorites-open-folder-progress: 1.0;
+            folder-open-progress: 1.0;
+            in {
+                animate favorites-open-folder-progress {
+                    duration: root.anim-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+                animate folder-open-progress {
+                    delay: root.snapping-back-folder ? 0ms : root.anim-duration;
+                    duration: root.anim-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+            }
+            out {
+                animate folder-open-progress {
+                    duration: root.is-dragging-folder ? 0ms : root.anim-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+                animate favorites-open-folder-progress {
+                    delay: root.is-dragging-folder ? 0ms : root.anim-duration;
+                    duration: root.is-dragging-folder ? 0ms : root.anim-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+            }
+        }
+        folder-dragging when root.folder-shown && root.is-dragging-folder : {
+            favorites-open-folder-progress: 1.0;
+            folder-open-progress: root.drag-open-progress;
+            out {
+                animate folder-open-progress {
+                    duration: root.folder-shown ? 0ms : root.anim-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+                animate favorites-open-folder-progress {
+                    delay: root.folder-shown ? 0ms : root.anim-duration;
+                    duration: root.folder-shown ? 0ms : root.anim-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+            }
+        }
+    ]
+}

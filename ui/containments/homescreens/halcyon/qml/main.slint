@@ -1,0 +1,568 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022-2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { HomeScreen } from "HomeScreen.slint";
+import { GridAppList, HalcyonApplication } from "GridAppList.slint";
+import { FavoriteItem } from "FavoritesGrid.slint";
+import { FolderAppEntry } from "FolderGrid.slint";
+import { SearchWidget, SearchResultItem } from "SearchWidget.slint";
+import { ConfigGeneral } from "settings/ConfigGeneral.slint";
+import { VirtualKeyboard, KeyboardTheme } from "../../../../keyboard/VirtualKeyboard.slint";
+export { Theme } from "theme.slint";
+export { KeyboardTheme } from "../../../../keyboard/VirtualKeyboard.slint";
+
+export struct MaskManagerData {
+    width: length,
+    height: length,
+    mask-layer: image,
+}
+
+export struct ScreenGeometry {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+export component Main inherits Window {
+    preferred-width: 360px;
+    preferred-height: 720px;
+    title: "Plasma Mobile";
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Wallpaper and app data supplied by the Rust host
+    in property <image> wallpaper-image;
+    in property <image> wallpaper-blur-image;
+    in property <[HalcyonApplication]> applications: [];
+    in property <[FavoriteItem]> favorites: [];
+    in property <[SearchResultItem]> search-results: [];
+    in property <string> clock-time: "";
+    in property <string> clock-date: "";
+
+    // Folder state synchronized with Rust host
+    in-out property <bool> folder-shown: false;
+    in-out property <string> active-folder-name: "";
+    in property <[FolderAppEntry]> active-folder-apps: [];
+
+    callback launch-app(storage-id: string);
+    callback show-app-info(storage-id: string);
+    callback remove-favorite(index: int);
+    callback toggle-pinned(storage-id: string);
+    callback search-changed(text: string);
+    callback request-open-folder(index: int);
+    callback folder-name-changed(name: string);
+    callback folder-remove-app(app-index: int);
+    callback folder-move-app-out(app-index: int);
+    callback folder-move-entry(from: int, to: int);
+    callback wallpaper-blur-effect-changed(value: int);
+    callback double-tap-to-lock-changed(checked: bool);
+    callback trigger-device-lock();
+
+    // Containment / Plasmoid & C++ backend properties
+    in property <ScreenGeometry> screen-geometry: {
+        x: 0px,
+        y: 0px,
+        width: root.width,
+        height: root.height,
+    };
+    in-out property <int> wallpaper-blur-effect: 2;
+    in-out property <bool> double-tap-to-lock: true;
+    in-out property <bool> settings-open: false;
+    in-out property <bool> config-open: false;
+    in property <image> wallpaper-graphics;
+
+    // MobileShellState.ShellDBusClient
+    in-out property <bool> is-action-drawer-open: false;
+    callback close-action-drawer();
+
+    // WindowPlugin.WindowUtil & WindowMaximizedTracker
+    in-out property <bool> is-showing-desktop: false;
+    in property <bool> showing-window: false;
+
+    // Mask managers
+    in-out property <MaskManagerData> mask-manager: {
+        width: root.width,
+        height: root.height,
+    };
+    in-out property <MaskManagerData> front-mask-manager: {
+        width: root.width,
+        height: root.height,
+    };
+
+    // MobileShell.HomeScreen properties
+    in property <float> home-screen-content-opacity: 1.0;
+    in property <length> home-screen-top-margin: 28px;
+    in property <length> home-screen-bottom-margin: 0px;
+    in property <length> home-screen-left-margin: 0px;
+    in property <length> home-screen-right-margin: 0px;
+
+    // Halcyon HomeScreen properties
+    in-out property <int> halcyon-page: 0;
+    out property <float> settings-open-factor: halcyon-home-screen.settings-open-factor;
+
+    // SearchWidget properties
+    in-out property <bool> search-is-open: false;
+    in-out property <string> search-query: "";
+    out property <float> search-open-factor: search.open-factor;
+
+    // Embedded virtual keyboard properties (1 = search, 2 = folder rename)
+    in-out property <bool> kb-visible: false;
+    in-out property <int> kb-target: 0;
+    callback kb-key-pressed(target: int, key: string);
+
+    // Blur & WallpaperSelector loader properties
+    in property <length> homescreen-blur-texture-width: root.width;
+    in property <length> homescreen-blur-texture-height: root.height;
+    in-out property <bool> wallpaper-selector-active: false;
+
+    // Darken factor driven by Halcyon page
+    in-out property <float> darken-background-factor: root.halcyon-page == 1 ? 1.0 : 0.0;
+    animate darken-background-factor {
+        duration: Theme.long-duration;
+        easing: linear;
+    }
+
+    // Reverse homescreen settle & iOS/HyperOS reverse app close/minimize morph overlay.
+    private property <bool> home-settling: false;
+    private property <float> home-settle-p: 1.0;
+
+    private property <bool> close-anim-active: false;
+    private property <bool> close-anim-running: false;
+    private property <float> close-anim-p: 0.0;
+    private property <image> close-anim-icon;
+    private property <image> close-anim-thumb;
+    private property <bool> close-anim-has-thumb: false;
+    private property <length> close-target-x: (root.width - 56px) / 2;
+    private property <length> close-target-y: root.height - 84px;
+    private property <length> close-target-w: 56px;
+    private property <length> close-target-h: 56px;
+
+    animate home-settle-p {
+        duration: root.home-settling ? 280ms : 0ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    animate close-anim-p {
+        duration: root.close-anim-running ? 280ms : 0ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    close-anim-kick-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.close-anim-running = true;
+            root.close-anim-p = 1.0;
+            root.home-settling = true;
+            root.home-settle-p = 1.0;
+        }
+    }
+    close-anim-end-timer := Timer {
+        interval: 310ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.close-anim-active = false;
+            root.close-anim-running = false;
+            root.close-anim-p = 0.0;
+        }
+    }
+    public function trigger-app-close-anim(
+        icon: image,
+        thumbnail: image,
+        has-thumb: bool,
+        target-x: length,
+        target-y: length,
+        target-w: length,
+        target-h: length,
+    ) {
+        close-anim-kick-timer.stop();
+        close-anim-end-timer.stop();
+        root.close-anim-running = false;
+        root.close-anim-p = 0.0;
+        root.close-anim-icon = icon;
+        root.close-anim-thumb = thumbnail;
+        root.close-anim-has-thumb = has-thumb;
+        root.close-target-w = clamp(target-w, 36px, 84px);
+        root.close-target-h = clamp(target-h, 36px, 84px);
+        root.close-target-x = clamp(target-x, 8px, max(8px, root.width - root.close-target-w - 8px));
+        root.close-target-y = clamp(target-y, 8px, max(8px, root.height - root.close-target-h - 8px));
+        root.close-anim-active = true;
+        root.home-settling = false;
+        root.home-settle-p = 0.0;
+        close-anim-kick-timer.restart();
+        close-anim-end-timer.restart();
+    }
+    public function debug-preview-close-anim(
+        icon: image,
+        thumbnail: image,
+        has-thumb: bool,
+        target-x: length,
+        target-y: length,
+        target-w: length,
+        target-h: length,
+    ) {
+        close-anim-kick-timer.stop();
+        close-anim-end-timer.stop();
+        root.close-anim-running = false;
+        root.close-anim-icon = icon;
+        root.close-anim-thumb = thumbnail;
+        root.close-anim-has-thumb = has-thumb;
+        root.close-target-w = clamp(target-w, 36px, 84px);
+        root.close-target-h = clamp(target-h, 36px, 84px);
+        root.close-target-x = clamp(target-x, 8px, max(8px, root.width - root.close-target-w - 8px));
+        root.close-target-y = clamp(target-y, 8px, max(8px, root.height - root.close-target-h - 8px));
+        root.close-anim-p = 0.48;
+        root.close-anim-active = true;
+        root.home-settling = false;
+        root.home-settle-p = 0.45;
+    }
+
+    private property <float> full-blur-factor: min(
+        1.0,
+        max(
+            1.0 - root.home-screen-content-opacity,
+            max(
+                root.settings-open-factor,
+                max(root.darken-background-factor, root.search-open-factor)
+            )
+        )
+    );
+
+    // Lifecycle & containment callbacks
+    callback initialize();
+    callback plasmoid-activated();
+    callback reset-home-screen-position();
+    callback home-triggered();
+    callback trigger-homescreen();
+    callback open-containment-settings();
+    callback close-search();
+    callback release-focus-requested();
+    callback trigger-wallpaper-selector();
+    callback wallpaper-selector-loaded();
+    callback wallpaper-selector-closed();
+    callback wallpaper-settings-requested();
+
+    // Sharp wallpaper
+    Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.wallpaper-image;
+        image-fit: cover;
+    }
+
+    // Pre-blurred wallpaper used by the app drawer, search, and settings overlay.
+    Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.wallpaper-blur-image;
+        image-fit: cover;
+        opacity: root.wallpaper-blur-effect > 0 ? root.full-blur-factor : 0.0;
+    }
+
+    // Darken background overlay (matches main.qml: 0.2 base + 0.5 on page 1)
+    darken-background := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: rgba(0, 0, 0, 0.2 + (0.5 * root.darken-background-factor));
+    }
+
+    // Darken settings background overlay
+    darken-settings-background := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: rgba(0, 0, 0, 0.7);
+        opacity: root.settings-open-factor;
+    }
+
+    // MobileShell.HomeScreen
+    home-screen := Rectangle {
+        private property <length> settle-inset: (1.0 - root.home-settle-p) * 12px;
+        x: self.settle-inset;
+        y: self.settle-inset;
+        width: parent.width - self.settle-inset * 2;
+        height: parent.height - self.settle-inset * 2;
+        background: transparent;
+        opacity: root.home-screen-content-opacity * (0.88 + 0.12 * root.home-settle-p);
+
+        home-screen-content := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+
+            // Halcyon HomeScreen
+            halcyon-home-screen := HomeScreen {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                top-margin: root.home-screen-top-margin;
+                bottom-margin: root.home-screen-bottom-margin;
+                left-margin: root.home-screen-left-margin;
+                right-margin: root.home-screen-right-margin;
+                page <=> root.halcyon-page;
+                settings-open <=> root.settings-open;
+                folder-shown <=> root.folder-shown;
+                active-folder-name <=> root.active-folder-name;
+                active-folder-apps: root.active-folder-apps;
+                search-widget-open-factor: search.open-factor;
+                applications: root.applications;
+                favorites: root.favorites;
+                clock-time: root.clock-time;
+                clock-date: root.clock-date;
+                double-tap-to-lock: root.double-tap-to-lock;
+
+                remove-favorite(index) => {
+                    root.remove-favorite(index);
+                }
+                toggle-pinned(storage-id) => {
+                    root.toggle-pinned(storage-id);
+                }
+                show-app-info(storage-id) => {
+                    root.show-app-info(storage-id);
+                }
+                trigger-device-lock => {
+                    root.trigger-device-lock();
+                }
+                open-search-requested => {
+                    search.open();
+                }
+                request-open-folder(index) => {
+                    root.request-open-folder(index);
+                }
+                folder-name-changed(name) => {
+                    root.folder-name-changed(name);
+                }
+                folder-remove-app(app-index) => {
+                    root.folder-remove-app(app-index);
+                }
+                folder-move-app-out(app-index) => {
+                    root.folder-move-app-out(app-index);
+                }
+                folder-move-entry(from, to) => {
+                    root.folder-move-entry(from, to);
+                }
+                page-changed(page) => {
+                    root.halcyon-page = page;
+                }
+                launch-app(storage-id) => {
+                    root.launch-app(storage-id);
+                }
+                wallpaper-selector-triggered => {
+                    root.trigger-wallpaper-selector();
+                }
+                trigger-homescreen => {
+                    root.trigger-homescreen();
+                }
+                open-containment-settings => {
+                    root.config-open = true;
+                    root.open-containment-settings();
+                }
+                focus-child => {
+                    root.release-focus-requested();
+                }
+                request-folder-keyboard(show) => {
+                    if (show) {
+                        root.kb-target = 2;
+                        root.kb-visible = true;
+                    } else if (root.kb-target == 2) {
+                        root.kb-visible = false;
+                        root.kb-target = 0;
+                    }
+                }
+            }
+
+            // SearchWidget (KRunner pull-down overlay)
+            search := SearchWidget {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                top-padding: root.home-screen-top-margin;
+                bottom-padding: root.home-screen-bottom-margin;
+                left-padding: root.home-screen-left-margin;
+                right-padding: root.home-screen-right-margin;
+                is-open <=> root.search-is-open;
+                query <=> root.search-query;
+                results: root.search-results;
+
+                query-changed(text) => {
+                    root.search-changed(text);
+                }
+                launch-result(storage-id) => {
+                    root.launch-app(storage-id);
+                }
+                close-requested => {
+                    root.kb-visible = false;
+                    root.kb-target = 0;
+                    root.close-search();
+                }
+                release-focus-requested => {
+                    root.release-focus-requested();
+                }
+                input-tapped => {
+                    root.kb-target = 1;
+                    root.kb-visible = true;
+                }
+                kb-hide-requested => {
+                    if (root.kb-target == 1) {
+                        root.kb-visible = false;
+                        root.kb-target = 0;
+                    }
+                }
+            }
+        }
+    }
+
+    // Homescreen settings (opened from the "Settings" button of the long-press bar).
+    if root.config-open : config-panel := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+
+        VerticalLayout {
+            Rectangle {
+                height: root.home-screen-top-margin + Theme.grid-unit * 2.6;
+                background: Theme.background-alt;
+
+                Text {
+                    x: Theme.grid-unit * 3;
+                    y: root.home-screen-top-margin;
+                    width: parent.width - Theme.grid-unit * 4;
+                    height: parent.height - root.home-screen-top-margin;
+                    text: @tr("Homescreen Settings");
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    x: Theme.small-spacing;
+                    y: root.home-screen-top-margin;
+                    width: Theme.grid-unit * 2.6;
+                    height: parent.height - root.home-screen-top-margin;
+                    border-radius: Theme.corner-radius;
+                    background: back-ta.pressed ? Theme.highlight.transparentize(0.7) : transparent;
+
+                    Text {
+                        text: "‹";
+                        color: Theme.text;
+                        font-size: 26px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    back-ta := TouchArea {
+                        clicked => {
+                            root.config-open = false;
+                        }
+                    }
+                }
+            }
+
+            ConfigGeneral {
+                vertical-stretch: 1;
+                wallpaper-blur-effect: root.wallpaper-blur-effect;
+                double-tap-to-lock: root.double-tap-to-lock;
+
+                wallpaper-blur-effect-changed(value) => {
+                    root.wallpaper-blur-effect = value;
+                    root.wallpaper-blur-effect-changed(value);
+                }
+                double-tap-to-lock-changed(checked) => {
+                    root.double-tap-to-lock = checked;
+                    root.double-tap-to-lock-changed(checked);
+                }
+            }
+        }
+    }
+
+    // iOS / HyperOS reverse app close/minimize morph overlay (no transform-scale + clip).
+    if root.close-anim-active : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        Rectangle {
+            private property <float> p: root.close-anim-p;
+            x: root.close-target-x * self.p;
+            y: root.close-target-y * self.p;
+            width: parent.width + (root.close-target-w - parent.width) * self.p;
+            height: parent.height + (root.close-target-h - parent.height) * self.p;
+            border-radius: 16px * self.p;
+            background: Theme.card-bg;
+            border-width: self.p > 0.04 ? 1px : 0px;
+            border-color: Theme.border.transparentize(0.25);
+            clip: true;
+            opacity: clamp(1.0 - max(0.0, self.p - 0.82) / 0.18, 0.0, 1.0);
+            drop-shadow-blur: self.p * 20px;
+            drop-shadow-color: #00000088;
+
+            if root.close-anim-has-thumb : Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.close-anim-thumb;
+                image-fit: cover;
+                opacity: clamp(1.0 - max(0.0, root.close-anim-p - 0.48) / 0.36, 0.0, 1.0);
+            }
+
+            Image {
+                private property <length> end-sz: min(root.close-target-w, root.close-target-h) * 0.86;
+                private property <length> sz: 72px + (self.end-sz - 72px) * root.close-anim-p;
+                x: (parent.width - self.sz) / 2;
+                y: (parent.height - self.sz) / 2;
+                width: self.sz;
+                height: self.sz;
+                source: root.close-anim-icon;
+                image-fit: contain;
+                opacity: root.close-anim-has-thumb
+                    ? clamp((root.close-anim-p - 0.44) / 0.34, 0.0, 1.0)
+                    : 1.0;
+            }
+        }
+    }
+
+    kb-focus-sink := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
+
+    // Embedded Maliit-style Breeze Dark on-screen keyboard for Search & Folder rename.
+    VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.kb-visible ? parent.height - self.height : parent.height;
+        visible: root.kb-visible || self.y < parent.height - 1px;
+        show-gesture-pill: true;
+        animate y { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => {
+            root.kb-key-pressed(root.kb-target, k);
+        }
+        hide-requested => {
+            root.kb-visible = false;
+            root.kb-target = 0;
+            kb-focus-sink.focus();
+        }
+    }
+}

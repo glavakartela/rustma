@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022 Devin Lin <espidev@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ContextMenuAction {
+    text: string,
+    icon: image,
+}
+
+export component FavoritesAppDelegate inherits Rectangle {
+    in property <int> visual-index: 0;
+    in property <float> drag-folder-animation-progress: 0;
+    in property <[ContextMenuAction]> menu-actions: [];
+
+    in property <bool> is-folder: false;
+    in property <string> folder-name: "";
+    in property <[image]> folder-previews: [];
+
+    in property <string> application-name: "";
+    in property <string> application-storage-id: "";
+    in property <image> application-icon;
+    in property <bool> application-running: false;
+
+    in property <bool> animations-enabled: true;
+
+    // Compatibility with FavoritesGrid's reorder/drop geometry.
+    in-out property <bool> drag-active: false;
+    out property <length> left-padding: Theme.grid-unit * 0.5;
+    out property <length> right-padding: Theme.grid-unit * 0.5;
+
+    callback folder-open-requested();
+    callback open-context-menu();
+    callback close-context-menu();
+    callback menu-action-triggered(index: int);
+    callback drag-started();
+    callback drag-moved(dx: length, dy: length);
+    callback drag-dropped();
+    callback launch-app-with-anim(
+        x: length,
+        y: length,
+        has-source: bool,
+        title: string,
+        storage-id: string,
+        scene-x: length,
+        scene-y: length,
+        icon-size: length
+    );
+
+    private property <bool> in-drag: false;
+    private property <bool> hold-pending: false;
+    private property <bool> shrinking: false;
+    private property <bool> growing: false;
+    private property <bool> launch-app-requested: false;
+    private property <float> zoom-scale: 1.0;
+
+    animate zoom-scale {
+        duration: root.animations-enabled ? 80ms : 1ms;
+    }
+
+    function launch() {
+        if (root.is-folder) {
+            root.folder-open-requested();
+        } else {
+            if (root.application-running) {
+                root.launch-app-with-anim(
+                    0px,
+                    0px,
+                    false,
+                    root.application-name,
+                    root.application-storage-id,
+                    icon-container.absolute-position.x + icon-container.width / 2,
+                    icon-container.absolute-position.y + icon-container.height / 2,
+                    min(icon-container.width, icon-container.height)
+                );
+            } else {
+                root.launch-app-with-anim(
+                    root.x + (Theme.small-spacing * 2),
+                    root.y + (Theme.small-spacing * 2),
+                    true,
+                    root.application-name,
+                    root.application-storage-id,
+                    icon-container.absolute-position.x + icon-container.width / 2,
+                    icon-container.absolute-position.y + icon-container.height / 2,
+                    min(icon-container.width, icon-container.height)
+                );
+            }
+        }
+    }
+
+    hold-timer := Timer {
+        interval: 600ms;
+        running: root.hold-pending;
+        triggered => {
+            root.hold-pending = false;
+            root.in-drag = true;
+            root.drag-active = true;
+            root.drag-started();
+            root.open-context-menu();
+        }
+    }
+
+    shrink-timer := Timer {
+        interval: root.animations-enabled ? 80ms : 1ms;
+        running: root.shrinking;
+        triggered => {
+            root.shrinking = false;
+            if (!mouse-area.pressed) {
+                root.growing = true;
+                root.zoom-scale = 1.0;
+            }
+        }
+    }
+
+    grow-timer := Timer {
+        interval: root.animations-enabled ? 80ms : 1ms;
+        running: root.growing;
+        triggered => {
+            root.growing = false;
+            if (root.launch-app-requested) {
+                root.launch();
+                root.launch-app-requested = false;
+            }
+        }
+    }
+
+    scale-container := Rectangle {
+        width: 100%;
+        height: 100%;
+        transform-scale: root.zoom-scale;
+
+        mouse-area := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right && event.kind == PointerEventKind.up) {
+                    root.open-context-menu();
+                } else if (event.button == PointerEventButton.left) {
+                    if (event.kind == PointerEventKind.down) {
+                        root.growing = false;
+                        root.shrinking = true;
+                        root.hold-pending = true;
+                        root.zoom-scale = root.animations-enabled ? 0.95 : 1.0;
+                    } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                        root.hold-pending = false;
+                        if (root.in-drag) {
+                            root.drag-dropped();
+                            root.in-drag = false;
+                            root.drag-active = false;
+                        }
+                        if (!root.shrinking) {
+                            root.growing = true;
+                            root.zoom-scale = 1.0;
+                        }
+                    }
+                }
+            }
+
+            moved => {
+                if (root.hold-pending && (abs(self.mouse-x - self.pressed-x) > 8px || abs(self.mouse-y - self.pressed-y) > 8px)) {
+                    root.hold-pending = false;
+                }
+                if (root.in-drag) {
+                    root.close-context-menu();
+                    root.drag-moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+                }
+            }
+
+            clicked => {
+                if (!root.in-drag) {
+                    root.launch-app-requested = true;
+                    if (!root.shrinking && !root.growing) {
+                        root.launch-app-requested = false;
+                        root.launch();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: self.height / 2;
+            background: mouse-area.pressed ? rgba(255, 255, 255, 0.2) : transparent;
+        }
+
+        row-layout := HorizontalLayout {
+            padding-left: Theme.small-spacing * 2;
+            padding-top: Theme.small-spacing;
+            padding-right: Theme.small-spacing * 2;
+            padding-bottom: Theme.small-spacing;
+            spacing: 0px;
+
+            icon-container := Rectangle {
+                width: scale-container.height - Theme.small-spacing * 2;
+                height: scale-container.height - Theme.small-spacing * 2;
+                horizontal-stretch: 0;
+
+                if !root.is-folder : Rectangle {
+                    width: 100%;
+                    height: 100%;
+
+                    Rectangle {
+                        x: Theme.small-spacing;
+                        y: Theme.small-spacing;
+                        width: parent.width - Theme.small-spacing * 2;
+                        height: parent.height - Theme.small-spacing * 2;
+                        background: rgba(255, 255, 255, 0.2);
+                        border-radius: Theme.corner-radius;
+                        opacity: root.drag-folder-animation-progress;
+                    }
+
+                    Rectangle {
+                        width: 100%;
+                        height: 100%;
+                        transform-scale: 1.0 - root.drag-folder-animation-progress * 0.5;
+
+                        Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.application-icon;
+                            image-fit: contain;
+                        }
+
+                        if root.application-running : Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: parent.height - self.height;
+                            width: Theme.small-spacing;
+                            height: self.width;
+                            border-radius: self.width;
+                            background: Theme.highlight;
+                        }
+                    }
+                }
+
+                if root.is-folder : Rectangle {
+                    width: 100%;
+                    height: 100%;
+
+                    Rectangle {
+                        x: Theme.small-spacing;
+                        y: Theme.small-spacing;
+                        width: parent.width - Theme.small-spacing * 2;
+                        height: parent.height - Theme.small-spacing * 2;
+                        background: rgba(255, 255, 255, 0.2);
+                        border-radius: Theme.corner-radius;
+                        transform-scale: 1.0 + root.drag-folder-animation-progress * 0.5;
+                    }
+
+                    grid := Rectangle {
+                        x: Theme.small-spacing * 2;
+                        y: Theme.small-spacing * 2;
+                        width: parent.width - Theme.small-spacing * 4;
+                        height: parent.height - Theme.small-spacing * 4;
+
+                        for preview[i] in root.folder-previews : Image {
+                            property <length> cell-size: (grid.width - Theme.small-spacing) / 2;
+                            x: mod(i, 2) * (cell-size + Theme.small-spacing);
+                            y: floor(i / 2) * (cell-size + Theme.small-spacing);
+                            width: cell-size;
+                            height: cell-size;
+                            source: preview;
+                            image-fit: contain;
+                        }
+                    }
+                }
+            }
+
+            if (root.is-folder ? root.folder-name : root.application-name) != "" : HorizontalLayout {
+                horizontal-stretch: 1;
+                padding-left: Theme.small-spacing * 2;
+                padding-right: Theme.grid-unit;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+
+                    // MobileShell.TextDropShadow
+                    Text {
+                        x: 0px;
+                        y: 1px;
+                        width: parent.width;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        wrap: no-wrap;
+                        overflow: elide;
+                        text: root.is-folder ? root.folder-name : root.application-name;
+                        font-size: 10pt;
+                        font-weight: 700;
+                        color: rgba(0, 0, 0, 0.6);
+                    }
+
+                    Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        vertical-alignment: center;
+                        wrap: no-wrap;
+                        overflow: elide;
+                        text: root.is-folder ? root.folder-name : root.application-name;
+                        font-size: 10pt;
+                        font-weight: 700;
+                        color: #ffffff;
+                    }
+                }
+            }
+
+            if root.is-folder : Rectangle {
+                width: Theme.icon-small;
+                horizontal-stretch: 0;
+
+                Image {
+                    y: (parent.height - self.height) / 2 + 1px;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    source: @image-url("icons/arrow-right.png");
+                    colorize: rgba(0, 0, 0, 0.7);
+                }
+
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    source: @image-url("icons/arrow-right.png");
+                    colorize: #ffffff;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,119 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component SettingsToolButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    callback clicked();
+
+    width: Theme.grid-unit * 5;
+    height: Theme.grid-unit * 4;
+    opacity: 0.9;
+    border-radius: Theme.corner-radius;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: parent.border-radius;
+        background: Theme.highlight;
+        opacity: ta.pressed ? 0.3 : (ta.has-hover ? 0.15 : 0.0);
+
+        animate opacity { duration: Theme.short-duration; }
+    }
+
+    VerticalLayout {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: self.preferred-height;
+        spacing: Theme.large-spacing;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: root.icon;
+                colorize: Theme.text;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: Theme.text;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component SettingsScreen inherits Rectangle {
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+    in property <length> bottom-margin: 0px;
+    in-out property <bool> settings-open: false;
+
+    callback close-settings();
+    callback wallpaper-selector-triggered();
+    callback open-containment-settings();
+
+    close-settings-area := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: max(0px, settings-bar.y);
+
+        clicked => {
+            root.settings-open = false;
+            root.close-settings();
+        }
+    }
+
+    settings-bar := Rectangle {
+        x: root.left-margin;
+        width: max(0px, parent.width - root.left-margin - root.right-margin);
+        height: settings-options.preferred-height;
+        y: parent.height - self.height - (Theme.large-spacing + root.bottom-margin);
+
+        settings-options := HorizontalLayout {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            spacing: Theme.large-spacing;
+
+            SettingsToolButton {
+                icon: @image-url("icons/edit-image.png");
+                label: @tr("Wallpapers");
+
+                clicked => {
+                    root.settings-open = false;
+                    root.close-settings();
+                    root.wallpaper-selector-triggered();
+                }
+            }
+
+            SettingsToolButton {
+                icon: @image-url("icons/settings-configure.png");
+                label: @tr("Settings");
+
+                clicked => {
+                    root.settings-open = false;
+                    root.close-settings();
+                    root.open-containment-settings();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,426 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+struct BlurOption {
+    name: string,
+    value: int,
+}
+
+export component ConfigGeneral inherits Rectangle {
+    in-out property <string> page-title: "Homescreen Settings";
+    in property <string> section-title: "Homescreen";
+    in property <[BlurOption]> blur-options: [
+        { name: "None", value: 0 },
+        { name: "Simple", value: 1 },
+        { name: "Full", value: 2 },
+    ];
+    in-out property <int> wallpaper-blur-effect: 0;
+    in-out property <bool> double-tap-to-lock: false;
+
+    private property <bool> combo-dialog-open: false;
+
+    callback wallpaper-blur-effect-changed(value: int);
+    callback double-tap-to-lock-changed(checked: bool);
+
+    function blur-label(val: int) -> string {
+        if (root.blur-options.length > 1 && val == root.blur-options[1].value) {
+            return root.blur-options[1].name;
+        }
+        if (root.blur-options.length > 2 && val == root.blur-options[2].value) {
+            return root.blur-options[2].name;
+        }
+        if (root.blur-options.length > 0) {
+            return root.blur-options[0].name;
+        }
+        return "";
+    }
+
+    background: Theme.background;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            width: root.width;
+            padding: 0px;
+            spacing: 0px;
+            alignment: start;
+
+            Rectangle {
+                width: root.width;
+                height: content-col.preferred-height;
+
+                content-col := VerticalLayout {
+                    x: (parent.width - self.width) / 2;
+                    width: min(parent.width, Theme.grid-unit * 30);
+                    padding-left: Theme.large-spacing;
+                    padding-right: Theme.large-spacing;
+                    padding-top: 0px;
+                    padding-bottom: Theme.large-spacing;
+                    spacing: 0px;
+                    alignment: start;
+
+                    // FormCard.FormHeader
+                    Rectangle {
+                        width: parent.width - Theme.large-spacing * 2;
+                        height: header-layout.preferred-height;
+
+                        header-layout := VerticalLayout {
+                            padding-top: Theme.large-spacing;
+                            padding-bottom: Theme.small-spacing;
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+
+                            Text {
+                                text: root.section-title;
+                                color: Theme.text;
+                                font-size: 14px;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // FormCard.FormCard
+                    Rectangle {
+                        width: parent.width - Theme.large-spacing * 2;
+                        height: card-layout.preferred-height;
+                        background: Theme.view-background;
+                        border-radius: Theme.corner-radius;
+                        border-width: 1px;
+                        border-color: Theme.text.transparentize(0.85);
+                        clip: true;
+
+                        card-layout := VerticalLayout {
+                            padding: 0px;
+                            spacing: 0px;
+
+                            // FormCard.FormComboBoxDelegate#wallpaperBlurCombobox
+                            wallpaper-blur-combobox := Rectangle {
+                                width: parent.width;
+                                height: max(Theme.grid-unit * 2.5, combo-row.preferred-height);
+                                background: transparent;
+
+                                animate background {
+                                    duration: Theme.very-short-duration;
+                                    easing: ease-in-out;
+                                }
+
+                                states [
+                                    pressed when combo-ta.pressed : {
+                                        wallpaper-blur-combobox.background: Theme.highlight.transparentize(0.8);
+                                    }
+                                    hovered when combo-ta.has-hover : {
+                                        wallpaper-blur-combobox.background: Theme.highlight.transparentize(0.9);
+                                    }
+                                ]
+
+                                combo-ta := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    clicked => {
+                                        root.combo-dialog-open = true;
+                                    }
+                                }
+
+                                combo-row := HorizontalLayout {
+                                    width: parent.width;
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    padding-top: Theme.small-spacing * 2;
+                                    padding-bottom: Theme.small-spacing * 2;
+                                    spacing: Theme.large-spacing;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: Theme.small-spacing / 2;
+                                        alignment: center;
+
+                                        Text {
+                                            text: "Wallpaper blur effect";
+                                            color: Theme.text;
+                                            font-size: 14px;
+                                            wrap: word-wrap;
+                                        }
+
+                                        Text {
+                                            text: root.blur-label(root.wallpaper-blur-effect);
+                                            color: Theme.disabled-text;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        Image {
+                                            source: @image-url("icons/arrow-down.png");
+                                            width: Theme.icon-small;
+                                            height: Theme.icon-small;
+                                            colorize: Theme.text;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // FormCard.FormDelegateSeparator
+                            Rectangle {
+                                width: parent.width;
+                                height: 1px;
+                                background: Theme.text.transparentize(0.88);
+                            }
+
+                            // FormCard.FormSwitchDelegate#doubleTapToSleepSwitch
+                            double-tap-to-sleep-switch := Rectangle {
+                                width: parent.width;
+                                height: max(Theme.grid-unit * 2.5, switch-row.preferred-height);
+                                background: transparent;
+
+                                animate background {
+                                    duration: Theme.very-short-duration;
+                                    easing: ease-in-out;
+                                }
+
+                                states [
+                                    pressed when switch-ta.pressed : {
+                                        double-tap-to-sleep-switch.background: Theme.highlight.transparentize(0.8);
+                                    }
+                                    hovered when switch-ta.has-hover : {
+                                        double-tap-to-sleep-switch.background: Theme.highlight.transparentize(0.9);
+                                    }
+                                ]
+
+                                switch-ta := TouchArea {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    clicked => {
+                                        root.double-tap-to-lock = !root.double-tap-to-lock;
+                                        root.double-tap-to-lock-changed(root.double-tap-to-lock);
+                                    }
+                                }
+
+                                switch-row := HorizontalLayout {
+                                    width: parent.width;
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    padding-top: Theme.small-spacing * 2;
+                                    padding-bottom: Theme.small-spacing * 2;
+                                    spacing: Theme.large-spacing;
+                                    alignment: space-between;
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Double tap to lock device";
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        // Exact Plasma 6 Breeze SwitchIndicator (36x18, 12px groove, 18x18 handle)
+                                        switch-track := Rectangle {
+                                            width: 36px;
+                                            height: 18px;
+                                            background: transparent;
+
+                                            Rectangle {
+                                                x: 0px;
+                                                y: 3px;
+                                                width: parent.width;
+                                                height: 12px;
+                                                border-radius: 6px;
+                                                background: Theme.dark ? #3c4045 : #d5d9dc;
+                                                border-width: 1px;
+                                                border-color: root.double-tap-to-lock ? Theme.highlight : (Theme.dark ? #565b61 : #8c949c);
+                                                animate border-color { duration: Theme.short-duration; }
+                                            }
+
+                                            Rectangle {
+                                                visible: switch-knob.x > 0.5px;
+                                                x: 0px;
+                                                y: 3px;
+                                                width: switch-knob.x + switch-knob.width / 2;
+                                                height: 12px;
+                                                border-radius: 6px;
+                                                background: #3daee980;
+                                                border-width: 1px;
+                                                border-color: Theme.highlight;
+                                            }
+
+                                            switch-knob := Rectangle {
+                                                width: 18px;
+                                                height: 18px;
+                                                y: 0px;
+                                                x: root.double-tap-to-lock ? parent.width - self.width : 0px;
+                                                border-radius: 9px;
+                                                background: Theme.dark ? #292c30 : #fcfcfc;
+                                                border-width: 1px;
+                                                border-color: (switch-ta.pressed || switch-ta.has-hover)
+                                                    ? Theme.highlight
+                                                    : (Theme.dark ? #565b61 : #8c949c);
+
+                                                animate x {
+                                                    duration: Theme.short-duration;
+                                                    easing: ease-out;
+                                                }
+                                                animate border-color { duration: Theme.short-duration; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ComboBox selection dialog (dialog.parent = root)
+    if root.combo-dialog-open : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: 100;
+        background: #000000.transparentize(0.5);
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.combo-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width - Theme.grid-unit * 2, Theme.grid-unit * 20);
+            height: dialog-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.text.transparentize(0.85);
+            clip: true;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            dialog-layout := VerticalLayout {
+                padding: 0px;
+                spacing: 0px;
+
+                Rectangle {
+                    width: parent.width;
+                    height: dialog-title-layout.preferred-height;
+
+                    dialog-title-layout := VerticalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        padding-top: Theme.large-spacing;
+                        padding-bottom: Theme.small-spacing * 2;
+
+                        Text {
+                            text: "Wallpaper blur effect";
+                            color: Theme.text;
+                            font-size: 15px;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.text.transparentize(0.88);
+                }
+
+                for opt[i] in root.blur-options : option-row := Rectangle {
+                    width: parent.width;
+                    height: max(Theme.grid-unit * 2.4, option-layout.preferred-height);
+                    background: transparent;
+
+                    animate background {
+                        duration: Theme.very-short-duration;
+                        easing: ease-in-out;
+                    }
+
+                    states [
+                        pressed when opt-ta.pressed : {
+                            option-row.background: Theme.highlight.transparentize(0.8);
+                        }
+                        hovered when opt-ta.has-hover : {
+                            option-row.background: Theme.highlight.transparentize(0.9);
+                        }
+                    ]
+
+                    opt-ta := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            if (root.wallpaper-blur-effect != opt.value) {
+                                root.wallpaper-blur-effect = opt.value;
+                                root.wallpaper-blur-effect-changed(opt.value);
+                            }
+                            root.combo-dialog-open = false;
+                        }
+                    }
+
+                    option-layout := HorizontalLayout {
+                        width: parent.width;
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        padding-top: Theme.small-spacing * 2;
+                        padding-bottom: Theme.small-spacing * 2;
+                        spacing: Theme.large-spacing;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Rectangle {
+                                width: Theme.icon-small;
+                                height: Theme.icon-small;
+                                border-radius: self.width / 2;
+                                border-width: 2px;
+                                border-color: opt.value == root.wallpaper-blur-effect ? Theme.highlight : Theme.disabled-text;
+                                background: transparent;
+
+                                if opt.value == root.wallpaper-blur-effect : Rectangle {
+                                    width: parent.width / 2;
+                                    height: parent.height / 2;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: self.width / 2;
+                                    background: Theme.highlight;
+                                }
+                            }
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: opt.name;
+                            color: Theme.text;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

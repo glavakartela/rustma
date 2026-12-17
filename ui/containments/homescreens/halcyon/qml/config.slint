@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ConfigCategory {
+    name: string,
+    icon: image,
+    source: string,
+}
+
+export component Config inherits Rectangle {
+    in property <string> general-name: "General";
+    in-out property <int> current-index: 0;
+    in-out property <[ConfigCategory]> categories: [
+        {
+            name: root.general-name,
+            icon: @image-url("icons/go-home-symbolic.png"),
+            source: "settings/ConfigGeneral.qml",
+        },
+    ];
+
+    callback category-activated(index: int, source: string);
+
+    width: 0px;
+    height: 0px;
+    visible: false;
+    background: Theme.background;
+}
