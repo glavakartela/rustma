@@ -125,118 +125,27 @@ export component Main inherits Window {
         easing: linear;
     }
 
-    // Reverse homescreen settle & iOS/HyperOS reverse app close/minimize morph overlay.
+    // Subtle homescreen settle animation (real app windows are animated natively by KWin 6).
     private property <bool> home-settling: false;
     private property <float> home-settle-p: 1.0;
-
-    private property <bool> close-anim-active: false;
-    private property <bool> close-anim-running: false;
-    private property <bool> close-anim-debug: false;
-    private property <float> close-anim-p: 0.0;
-    private property <image> close-anim-icon;
-    private property <image> close-anim-thumb;
-    private property <bool> close-anim-has-thumb: false;
-    private property <length> close-target-x: (root.width - 56px) / 2;
-    private property <length> close-target-y: root.height - 84px;
-    private property <length> close-target-w: 56px;
-    private property <length> close-target-h: 56px;
 
     animate home-settle-p {
         duration: root.home-settling ? 280ms : 0ms;
         easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
     }
-    animate close-anim-p {
-        duration: root.close-anim-running ? 260ms : 0ms;
-        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
-    }
-    close-anim-kick-timer := Timer {
+    home-settle-timer := Timer {
         interval: 16ms;
         running: false;
         triggered => {
             self.running = false;
-            root.close-anim-running = true;
-            root.close-anim-p = 1.0;
             root.home-settling = true;
             root.home-settle-p = 1.0;
         }
     }
-    close-anim-end-timer := Timer {
-        interval: 300ms;
-        running: false;
-        triggered => {
-            self.running = false;
-            root.cancel-close-anim();
-        }
-    }
-    // Strict watchdog (<= 360ms) so the close-morph card can never get stuck onscreen.
-    close-anim-watchdog := Timer {
-        interval: 350ms;
-        running: root.close-anim-active && !root.close-anim-debug;
-        triggered => {
-            root.cancel-close-anim();
-        }
-    }
-    public function cancel-close-anim() {
-        close-anim-kick-timer.stop();
-        close-anim-end-timer.stop();
-        root.close-anim-active = false;
-        root.close-anim-running = false;
-        root.close-anim-debug = false;
-        root.close-anim-p = 0.0;
-    }
-    public function trigger-app-close-anim(
-        icon: image,
-        thumbnail: image,
-        has-thumb: bool,
-        target-x: length,
-        target-y: length,
-        target-w: length,
-        target-h: length,
-    ) {
-        halcyon-home-screen.cancel-launch-anim();
-        close-anim-kick-timer.stop();
-        close-anim-end-timer.stop();
-        root.close-anim-debug = false;
-        root.close-anim-running = false;
-        root.close-anim-p = 0.0;
-        root.close-anim-icon = icon;
-        root.close-anim-thumb = thumbnail;
-        root.close-anim-has-thumb = has-thumb;
-        root.close-target-w = clamp(target-w, 36px, 84px);
-        root.close-target-h = clamp(target-h, 36px, 84px);
-        root.close-target-x = clamp(target-x, 8px, max(8px, root.width - root.close-target-w - 8px));
-        root.close-target-y = clamp(target-y, 8px, max(8px, root.height - root.close-target-h - 8px));
-        root.close-anim-active = true;
+    public function trigger-home-settle() {
         root.home-settling = false;
         root.home-settle-p = 0.0;
-        close-anim-kick-timer.restart();
-        close-anim-end-timer.restart();
-    }
-    public function debug-preview-close-anim(
-        icon: image,
-        thumbnail: image,
-        has-thumb: bool,
-        target-x: length,
-        target-y: length,
-        target-w: length,
-        target-h: length,
-    ) {
-        halcyon-home-screen.cancel-launch-anim();
-        close-anim-kick-timer.stop();
-        close-anim-end-timer.stop();
-        root.close-anim-debug = true;
-        root.close-anim-running = false;
-        root.close-anim-icon = icon;
-        root.close-anim-thumb = thumbnail;
-        root.close-anim-has-thumb = has-thumb;
-        root.close-target-w = clamp(target-w, 36px, 84px);
-        root.close-target-h = clamp(target-h, 36px, 84px);
-        root.close-target-x = clamp(target-x, 8px, max(8px, root.width - root.close-target-w - 8px));
-        root.close-target-y = clamp(target-y, 8px, max(8px, root.height - root.close-target-h - 8px));
-        root.close-anim-p = 0.48;
-        root.close-anim-active = true;
-        root.home-settling = false;
-        root.home-settle-p = 0.45;
+        home-settle-timer.restart();
     }
 
     private property <float> full-blur-factor: min(
@@ -377,7 +286,6 @@ export component Main inherits Window {
                     root.halcyon-page = page;
                 }
                 launch-app(storage-id) => {
-                    root.cancel-close-anim();
                     root.launch-app(storage-id);
                 }
                 wallpaper-selector-triggered => {
@@ -422,7 +330,6 @@ export component Main inherits Window {
                     root.search-changed(text);
                 }
                 launch-result(storage-id) => {
-                    root.cancel-close-anim();
                     root.launch-app(storage-id);
                 }
                 close-requested => {
@@ -509,55 +416,6 @@ export component Main inherits Window {
                     root.double-tap-to-lock = checked;
                     root.double-tap-to-lock-changed(checked);
                 }
-            }
-        }
-    }
-
-    // iOS / HyperOS reverse app close/minimize morph overlay (no transform-scale + clip).
-    if root.close-anim-active : Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: transparent;
-
-        Rectangle {
-            private property <float> p: root.close-anim-p;
-            x: root.close-target-x * self.p;
-            y: root.close-target-y * self.p;
-            width: parent.width + (root.close-target-w - parent.width) * self.p;
-            height: parent.height + (root.close-target-h - parent.height) * self.p;
-            border-radius: 16px * self.p;
-            background: Theme.card-bg;
-            border-width: self.p > 0.04 ? 1px : 0px;
-            border-color: Theme.border.transparentize(0.25);
-            clip: true;
-            opacity: clamp(1.0 - max(0.0, self.p - 0.82) / 0.18, 0.0, 1.0);
-            drop-shadow-blur: self.p * 20px;
-            drop-shadow-color: #00000088;
-
-            if root.close-anim-has-thumb : Image {
-                x: 0px;
-                y: 0px;
-                width: parent.width;
-                height: parent.height;
-                source: root.close-anim-thumb;
-                image-fit: cover;
-                opacity: clamp(1.0 - max(0.0, root.close-anim-p - 0.48) / 0.36, 0.0, 1.0);
-            }
-
-            Image {
-                private property <length> end-sz: min(root.close-target-w, root.close-target-h) * 0.86;
-                private property <length> sz: 72px + (self.end-sz - 72px) * root.close-anim-p;
-                x: (parent.width - self.sz) / 2;
-                y: (parent.height - self.sz) / 2;
-                width: self.sz;
-                height: self.sz;
-                source: root.close-anim-icon;
-                image-fit: contain;
-                opacity: root.close-anim-has-thumb
-                    ? clamp((root.close-anim-p - 0.44) / 0.34, 0.0, 1.0)
-                    : 1.0;
             }
         }
     }

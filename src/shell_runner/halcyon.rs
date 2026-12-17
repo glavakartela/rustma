@@ -14,9 +14,8 @@ use std::time::Duration;
 
 use super::{
     apply_halcyon_kb_theme, apply_keyboard_panel_theme, apply_shell_theme, attach_overlay_shell,
-    backdrop_image, debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon,
-    load_icon_px, load_wallpaper_pair, make_home_size, thumb_image_for, watch_config_and_themes,
-    ForegroundApp, KeyboardPanel, NavBar,
+    backdrop_image, debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon_px,
+    load_wallpaper_pair, make_home_size, watch_config_and_themes, KeyboardPanel, NavBar,
 };
 use crate::{halcyon_ui, overlay_ui, recents};
 
@@ -40,55 +39,6 @@ fn apply_halcyon_theme(window: &halcyon_ui::Main) {
     th.set_warning(pal.warning);
     th.set_negative(pal.negative);
     apply_halcyon_kb_theme(window, &pal);
-}
-
-
-fn halcyon_icon_rect(state: &HalcyonState, window: &halcyon_ui::Main, storage_id: &str) -> (f32, f32, f32, f32) {
-    let size = window.window().size().to_logical(window.window().scale_factor());
-    let w = if size.width > 1.0 {
-        size.width
-    } else {
-        env::var("PLASMA_MOBILE_WIDTH").ok().and_then(|v| v.parse().ok()).unwrap_or(360.0)
-    };
-    let h = if size.height > 1.0 {
-        size.height
-    } else {
-        env::var("PLASMA_MOBILE_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(720.0)
-    };
-    let icon_sz = 56.0_f32;
-    if !storage_id.is_empty() && window.get_halcyon_page() == 0 {
-        if let Some(idx) = state.pinned.iter().position(|entry| match entry {
-            HalcyonPinnedEntry::App(id) => id.eq_ignore_ascii_case(storage_id),
-            HalcyonPinnedEntry::Folder { apps, .. } => {
-                apps.iter().any(|id| id.eq_ignore_ascii_case(storage_id))
-            }
-        }) {
-            let cols = 2usize;
-            let col = (idx % cols) as f32;
-            let row = (idx / cols) as f32;
-            let tile_w = (w - 40.0) / 2.0;
-            let x = 20.0 + col * tile_w + 16.0;
-            let y = 180.0 + row * 68.0;
-            if y + icon_sz < h - 24.0 {
-                return (x, y, icon_sz, icon_sz);
-            }
-        }
-    }
-    ((w - icon_sz) / 2.0, (h - icon_sz - 28.0).max(24.0), icon_sz, icon_sz)
-}
-
-fn trigger_halcyon_close_morph(window: &halcyon_ui::Main, state: &HalcyonState, fg: &ForegroundApp) {
-    let thumb = thumb_image_for(&fg.window_id).or_else(|| fg.thumbnail.clone());
-    let (tx, ty, tw, th) = halcyon_icon_rect(state, window, &fg.storage_id);
-    window.invoke_trigger_app_close_anim(
-        fg.icon.clone(),
-        thumb.clone().unwrap_or_default(),
-        thumb.is_some(),
-        tx,
-        ty,
-        tw,
-        th,
-    );
 }
 
 
@@ -222,7 +172,9 @@ impl HalcyonState {
             })
             .collect();
         if let Ok(json) = serde_json::to_string(&values) {
-            plasma_mobile::appconfig::write_value(Self::GROUP, Self::PINNED_JSON_KEY, &json);
+            std::thread::spawn(move || {
+                plasma_mobile::appconfig::write_value(Self::GROUP, Self::PINNED_JSON_KEY, &json);
+            });
         }
     }
 
@@ -518,10 +470,14 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     );
     window.set_double_tap_to_lock(plasma_mobile::appconfig::read_bool("Halcyon", "doubleTapToLock", true));
     window.on_wallpaper_blur_effect_changed(|value| {
-        plasma_mobile::appconfig::write_value("Halcyon", "wallpaperBlurEffect", &value.to_string());
+        std::thread::spawn(move || {
+            plasma_mobile::appconfig::write_value("Halcyon", "wallpaperBlurEffect", &value.to_string());
+        });
     });
     window.on_double_tap_to_lock_changed(|checked| {
-        plasma_mobile::appconfig::write_bool("Halcyon", "doubleTapToLock", checked);
+        std::thread::spawn(move || {
+            plasma_mobile::appconfig::write_bool("Halcyon", "doubleTapToLock", checked);
+        });
     });
 
     {
@@ -625,22 +581,29 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     window.on_show_app_info(|storage_id| {
-        if let Some(desktop_file) = find_desktop_file(storage_id.as_str()) {
-            let _ = Command::new("kioclient").arg("exec").arg(desktop_file).spawn();
-        }
+        let storage_id = storage_id.to_string();
+        std::thread::spawn(move || {
+            if let Some(desktop_file) = find_desktop_file(&storage_id) {
+                let _ = Command::new("kioclient").arg("exec").arg(desktop_file).spawn();
+            }
+        });
     });
     window.on_trigger_device_lock(|| {
-        if let Err(error) = Command::new("loginctl").arg("lock-session").spawn() {
-            eprintln!("Could not lock the session: {error}");
-        }
+        std::thread::spawn(|| {
+            if let Err(error) = Command::new("loginctl").arg("lock-session").status() {
+                eprintln!("Could not lock the session: {error}");
+            }
+        });
     });
     window.on_trigger_wallpaper_selector(|| {
-        // Prefer Plasma's wallpaper KCM; fall back to the general settings app.
-        if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
-            if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
-                eprintln!("Could not open the wallpaper settings: {error}");
+        std::thread::spawn(|| {
+            // Prefer Plasma's wallpaper KCM; fall back to the general settings app.
+            if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
+                if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
+                    eprintln!("Could not open the wallpaper settings: {error}");
+                }
             }
-        }
+        });
     });
 
     {
@@ -703,9 +666,9 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
         let kb_weak = kb_panel.window.as_weak();
-        let last_stamp = Arc::new(Mutex::new(plasma_mobile::theme::theme_stamp()));
+        let last_stamp = Arc::new(Mutex::new(plasma_mobile::theme::theme_content_stamp()));
         watch_config_and_themes(move || {
-            let now = plasma_mobile::theme::theme_stamp();
+            let now = plasma_mobile::theme::theme_content_stamp();
             let changed = last_stamp
                 .lock()
                 .map(|mut prev| {
@@ -747,7 +710,6 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             });
         }
     }
-    let halcyon_last_fg: Rc<RefCell<Option<ForegroundApp>>> = Rc::new(RefCell::new(None));
     let _halcyon_recents_guard = if recents::manage_windows() {
         let wake_pending = Arc::new(AtomicBool::new(false));
         let wake_flag = wake_pending.clone();
@@ -767,81 +729,30 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let nav = NavBar::new(home_size.clone(), kb_panel.clone());
         {
             let weak = window.as_weak();
-            let state = state.clone();
-            let last_fg = halcyon_last_fg.clone();
             nav.window.on_go_home(move || {
-                let fg = last_fg.borrow_mut().take();
                 recents::go_home();
-                if let (Some(w), Some(fg)) = (weak.upgrade(), fg) {
-                    trigger_halcyon_close_morph(&w, &state.borrow(), &fg);
+                if let Some(w) = weak.upgrade() {
+                    w.invoke_trigger_home_settle();
                 }
             });
         }
         let nav_size = home_size.clone();
         let weak = window.as_weak();
-        let state = state.clone();
-        let last_fg = halcyon_last_fg.clone();
         let mut last_list: Vec<recents::WindowInfo> = Vec::new();
+        let mut had_visible_window = false;
         let mut handle_recents = move || {
-            let mut changed = false;
             while let Ok(list) = recents_backend.updates.try_recv() {
                 last_list = list;
-                changed = true;
             }
             let any_visible = last_list.iter().any(|w| !w.minimized);
             nav.update(nav_size.as_ref(), any_visible);
 
-            let active_win = last_list
-                .iter()
-                .find(|w| w.active && !w.minimized)
-                .or_else(|| last_list.iter().find(|w| !w.minimized));
-            if let Some(w) = active_win {
-                let st = state.borrow();
-                let candidates = [w.app.clone(), w.resource_class.to_lowercase()];
-                let found = candidates.iter().find_map(|name| {
-                    if name.is_empty() {
-                        return None;
-                    }
-                    let id = format!("{}.desktop", name.trim_end_matches(".desktop"));
-                    st.apps.iter().find(|a| a.storage_id.eq_ignore_ascii_case(&id))
-                });
-                let storage_id = found
-                    .map(|a| a.storage_id.clone())
-                    .unwrap_or_else(|| format!("{}.desktop", w.app.trim_end_matches(".desktop")));
-                let app_name = found
-                    .map(|a| a.name.clone())
-                    .unwrap_or_else(|| w.title.clone());
-                let icon = found
-                    .map(|a| a.image.clone())
-                    .unwrap_or_else(|| {
-                        let name = if w.app.is_empty() { &w.resource_class } else { &w.app };
-                        load_icon(name)
-                    });
-                let prev_thumb = last_fg
-                    .borrow()
-                    .as_ref()
-                    .filter(|fg| fg.window_id == w.id)
-                    .and_then(|fg| fg.thumbnail.clone());
-                let thumb = thumb_image_for(&w.id).or(prev_thumb);
-                *last_fg.borrow_mut() = Some(ForegroundApp {
-                    window_id: w.id.clone(),
-                    storage_id,
-                    app_name,
-                    icon,
-                    thumbnail: thumb,
-                });
-            } else if changed {
-                let should_trigger = last_fg
-                    .borrow()
-                    .as_ref()
-                    .map(|fg| !fg.window_id.is_empty())
-                    .unwrap_or(false);
-                if should_trigger {
-                    if let (Some(win), Some(fg)) = (weak.upgrade(), last_fg.borrow_mut().take()) {
-                        trigger_halcyon_close_morph(&win, &state.borrow(), &fg);
-                    }
+            if had_visible_window && !any_visible {
+                if let Some(win) = weak.upgrade() {
+                    win.invoke_trigger_home_settle();
                 }
             }
+            had_visible_window = any_visible;
         };
         handle_recents();
         HALCYON_RECENTS_HANDLER.with(|slot| {
@@ -869,22 +780,9 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         },
     );
 
-    {
-        let state = state.clone();
-        let last_fg = halcyon_last_fg.clone();
-        window.on_launch_app(move |storage_id| {
-            if let Some(app) = state.borrow().find_app(storage_id.as_str()) {
-                *last_fg.borrow_mut() = Some(ForegroundApp {
-                    window_id: String::new(),
-                    storage_id: app.storage_id.clone(),
-                    app_name: app.name.clone(),
-                    icon: app.image.clone(),
-                    thumbnail: None,
-                });
-            }
-            launch_desktop_entry(storage_id.as_str());
-        });
-    }
+    window.on_launch_app(move |storage_id| {
+        launch_desktop_entry(storage_id.as_str());
+    });
 
     // Optional debug preview hook for headless visual verification:
     // PLASMA_MOBILE_DEBUG_HALCYON=apps|folder|folder-icon|search|search-results|settings|config

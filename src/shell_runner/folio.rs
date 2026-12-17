@@ -10,19 +10,18 @@ use std::env;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
     apply_folio_kb_theme, apply_keyboard_panel_theme, apply_shell_theme, attach_overlay_shell,
     backdrop_image, debug_open_drawer, desktop_meta_for, launch_desktop_entry, load_icon,
-    load_icon_px, load_wallpaper_pair, make_home_size, shrink_rgba, thumb_image_for,
-    wallpaper_path, watch_config_and_themes, DesktopMeta, ForegroundApp, KeyboardPanel, NavBar,
+    load_icon_px, load_wallpaper_pair, make_home_size, shrink_rgba, wallpaper_path,
+    watch_config_and_themes, DesktopMeta, KeyboardPanel, NavBar,
 };
 use crate::{folio_ui, overlay_ui, recents, shellbackend, svgicon};
 
-fn apply_folio_theme(window: &folio_ui::Main) {
-    let active = plasma_mobile::theme::active_theme();
+fn apply_folio_theme_def(window: &folio_ui::Main, active: &plasma_mobile::theme::ThemeDef) {
     let pal = active.to_palette();
     let th = window.global::<folio_ui::Theme>();
     th.set_dark(!pal.is_light);
@@ -58,111 +57,13 @@ fn apply_folio_theme(window: &folio_ui::Main) {
         })
         .collect();
     window.set_themes(ModelRc::new(VecModel::from(options)));
-    window.set_active_theme_id(active.id.into());
+    window.set_active_theme_id(active.id.clone().into());
 }
 
-
-fn folio_icon_rect(state: &FolioState, window: &folio_ui::Main, storage_id: &str) -> (f32, f32, f32, f32) {
-    let size = window.window().size().to_logical(window.window().scale_factor());
-    let w = if size.width > 1.0 {
-        size.width
-    } else {
-        env::var("PLASMA_MOBILE_WIDTH").ok().and_then(|v| v.parse().ok()).unwrap_or(360.0)
-    };
-    let h = if size.height > 1.0 {
-        size.height
-    } else {
-        env::var("PLASMA_MOBILE_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(720.0)
-    };
-    let top_margin = window.get_top_margin();
-    let bottom_margin = window.get_bottom_margin();
-    let left_margin = window.get_left_margin();
-    let right_margin = window.get_right_margin();
-    let cols = window.get_columns().max(1) as f32;
-    let rows = window.get_rows().max(1) as f32;
-    let delegate_icon_size = window.get_icon_size_px().max(24) as f32;
-    let grid_unit = 18.0_f32;
-    let small_spacing = 4.0_f32;
-    let large_spacing = 8.0_f32;
-    let label_height = 15.0_f32;
-
-    let fav_h = (grid_unit * 5.0).max(delegate_icon_size + small_spacing + label_height + grid_unit);
-    let fav_distance = (grid_unit * 2.0 - bottom_margin).max(0.0);
-    let fav_y = h - bottom_margin - fav_distance - fav_h;
-    let pages_w = (w - left_margin - right_margin).max(1.0);
-    let pages_h = (fav_y - large_spacing - top_margin).max(1.0);
-    let content_w = (pages_w * 0.95).round();
-    let content_h = (pages_h * 0.95).round();
-    let cell_w = (content_w / cols).round().max(1.0);
-    let cell_h = (content_h / rows).round().max(1.0);
-    let grid_x = left_margin + (pages_w - content_w) / 2.0;
-    let grid_y = top_margin + (pages_h - content_h) / 2.0;
-    let icon_sz = delegate_icon_size
-        .min((cell_w - 14.0).min(cell_h - label_height - small_spacing - 12.0).max(24.0))
-        .max(36.0);
-
-    let current_page = window.get_current_page();
-
-    // 1. Direct placed icon on current Folio page
-    if !storage_id.is_empty() {
-        if let Some(entry) = state.layout.placed.iter().find(|e| {
-            !e.is_folder
-                && e.page == current_page
-                && e.storage_id.eq_ignore_ascii_case(storage_id)
-        }) {
-            let x = grid_x + entry.column as f32 * cell_w + (cell_w - icon_sz) / 2.0;
-            let y = grid_y + entry.row as f32 * cell_h + (cell_h - icon_sz - label_height).max(0.0) / 2.0;
-            return (x, y, icon_sz, icon_sz);
-        }
-
-        // 2. Folder containing the app on current Folio page
-        if let Some(entry) = state.layout.placed.iter().find(|e| {
-            e.is_folder
-                && e.page == current_page
-                && e.apps.iter().any(|a| a.eq_ignore_ascii_case(storage_id))
-        }) {
-            let span_c = entry.eff_span_cols() as f32;
-            let span_r = entry.eff_span_rows() as f32;
-            let x = grid_x + entry.column as f32 * cell_w + (span_c * cell_w - icon_sz) / 2.0;
-            let y = grid_y + entry.row as f32 * cell_h + (span_r * cell_h - icon_sz) / 2.0;
-            return (x, y, icon_sz, icon_sz);
-        }
-
-        // 3. Favorites dock icon
-        if let Some(idx) = state
-            .layout
-            .favourites
-            .iter()
-            .position(|id| id.eq_ignore_ascii_case(storage_id))
-        {
-            let fav_center = left_margin + pages_w / 2.0;
-            let fav_count = state.layout.favourites.len().max(1) as f32;
-            let x = fav_center + cell_w * (idx as f32 - fav_count / 2.0) + (cell_w - icon_sz) / 2.0;
-            let y = fav_y + (fav_h - icon_sz) / 2.0;
-            return (x, y, icon_sz, icon_sz);
-        }
-    }
-
-    // 4. Fallback: centered bottom-dock position (for App Drawer / external launches)
-    let x = (w - icon_sz) / 2.0;
-    let y = fav_y + (fav_h - icon_sz) / 2.0;
-    (x, y, icon_sz, icon_sz)
+fn apply_folio_theme(window: &folio_ui::Main) {
+    let active = plasma_mobile::theme::active_theme();
+    apply_folio_theme_def(window, &active);
 }
-
-fn trigger_folio_close_morph(window: &folio_ui::Main, state: &FolioState, fg: &ForegroundApp) {
-    let thumb = thumb_image_for(&fg.window_id).or_else(|| fg.thumbnail.clone());
-    let (tx, ty, tw, th) = folio_icon_rect(state, window, &fg.storage_id);
-    window.invoke_trigger_app_close_anim(
-        fg.icon.clone(),
-        thumb.clone().unwrap_or_default(),
-        thumb.is_some(),
-        tx,
-        ty,
-        tw,
-        th,
-    );
-}
-
 
 struct FolioState {
     layout: FolioLayout,
@@ -260,7 +161,8 @@ impl FolioState {
     }
 
     fn commit(&self, window: &folio_ui::Main) {
-        save_layout(&self.layout);
+        let layout = self.layout.clone();
+        std::thread::spawn(move || save_layout(&layout));
         self.push_to(window);
     }
 
@@ -381,7 +283,9 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         window.set_sys_storage_pct(info.storage_percent);
         window.set_sys_cameras(info.cameras_summary().into());
     }
-    window.on_open_about_system(|| shellbackend::open_settings("native:system"));
+    window.on_open_about_system(|| {
+        std::thread::spawn(|| shellbackend::open_settings("native:system"));
+    });
 
     // Embedded virtual keyboard is ALWAYS enabled in Folio so tapping any search
     // field or folder title slides up the Breeze Dark keyboard with both mouse and touch.
@@ -465,9 +369,15 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     window.set_wallpaper_blur_effect(read_i32("wallpaperBlurEffect", 0).clamp(0, 2));
     window.set_double_tap_to_lock(plasma_mobile::appconfig::read_bool("Folio", "doubleTapToLock", false));
 
+    let shared_sync_stamp = Arc::new(Mutex::new((
+        plasma_mobile::theme::theme_content_stamp(),
+        grid_cfg,
+    )));
+
     {
         let weak = window.as_weak();
         let state = state.clone();
+        let sync_stamp = shared_sync_stamp.clone();
         window.on_setting_changed(move || {
             let Some(w) = weak.upgrade() else { return };
             let cols = w.get_columns().clamp(
@@ -478,31 +388,51 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                 plasma_mobile::appconfig::FOLIO_MIN_ROWS,
                 plasma_mobile::appconfig::FOLIO_MAX_ROWS,
             );
-            plasma_mobile::appconfig::write_folio_grid_config(cols, rows);
-            plasma_mobile::appconfig::write_value("Folio", "delegateIconSize", &w.get_icon_size_px().to_string());
-            plasma_mobile::appconfig::write_bool("Folio", "showPagesAppLabels", w.get_show_pages_labels());
-            plasma_mobile::appconfig::write_bool("Folio", "showFavoritesAppLabels", w.get_show_favourites_labels());
-            plasma_mobile::appconfig::write_bool("Folio", "showFavoritesBarBackground", w.get_show_favourites_background());
-            plasma_mobile::appconfig::write_bool("Folio", "lockLayout", w.get_lock_layout());
-            plasma_mobile::appconfig::write_value("Folio", "pageTransitionEffect", &w.get_page_transition_effect().to_string());
-            plasma_mobile::appconfig::write_value("Folio", "wallpaperBlurEffect", &w.get_wallpaper_blur_effect().to_string());
-            plasma_mobile::appconfig::write_bool("Folio", "doubleTapToLock", w.get_double_tap_to_lock());
+            let icon_size = w.get_icon_size_px().to_string();
+            let show_pages = w.get_show_pages_labels();
+            let show_favs = w.get_show_favourites_labels();
+            let show_fav_bg = w.get_show_favourites_background();
+            let lock_layout = w.get_lock_layout();
+            let page_fx = w.get_page_transition_effect().to_string();
+            let blur_fx = w.get_wallpaper_blur_effect().to_string();
+            let dt_lock = w.get_double_tap_to_lock();
+            if let Ok(mut stamp) = sync_stamp.lock() {
+                stamp.1 = plasma_mobile::appconfig::FolioGridConfig {
+                    columns: cols,
+                    rows,
+                };
+            }
+            std::thread::spawn(move || {
+                plasma_mobile::appconfig::write_folio_grid_config(cols, rows);
+                plasma_mobile::appconfig::write_value("Folio", "delegateIconSize", &icon_size);
+                plasma_mobile::appconfig::write_bool("Folio", "showPagesAppLabels", show_pages);
+                plasma_mobile::appconfig::write_bool("Folio", "showFavoritesAppLabels", show_favs);
+                plasma_mobile::appconfig::write_bool("Folio", "showFavoritesBarBackground", show_fav_bg);
+                plasma_mobile::appconfig::write_bool("Folio", "lockLayout", lock_layout);
+                plasma_mobile::appconfig::write_value("Folio", "pageTransitionEffect", &page_fx);
+                plasma_mobile::appconfig::write_value("Folio", "wallpaperBlurEffect", &blur_fx);
+                plasma_mobile::appconfig::write_bool("Folio", "doubleTapToLock", dt_lock);
+            });
             let mut st = state.borrow_mut();
             st.layout.reflow_for_grid(cols, rows);
             st.commit(&w);
         });
     }
     window.on_trigger_device_lock(|| {
-        if let Err(error) = Command::new("loginctl").arg("lock-session").spawn() {
-            eprintln!("Could not lock the session: {error}");
-        }
+        std::thread::spawn(|| {
+            if let Err(error) = Command::new("loginctl").arg("lock-session").status() {
+                eprintln!("Could not lock the session: {error}");
+            }
+        });
     });
     window.on_open_wallpaper_selector(|| {
-        if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
-            if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
-                eprintln!("Could not open wallpaper settings: {error}");
+        std::thread::spawn(|| {
+            if Command::new("kcmshell6").arg("kcm_wallpaper").spawn().is_err() {
+                if let Err(error) = Command::new("systemsettings").arg("kcm_wallpaper").spawn() {
+                    eprintln!("Could not open wallpaper settings: {error}");
+                }
             }
-        }
+        });
     });
 
     let categories_vec = build_categories(&apps_with_meta);
@@ -522,11 +452,19 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
         let kb_weak = kb_panel.window.as_weak();
+        let sync_stamp = shared_sync_stamp.clone();
         window.on_theme_selected(move |id| {
-            plasma_mobile::theme::set_active_theme(id.as_str());
-            let pal = plasma_mobile::theme::active_theme().to_palette();
+            let id_str = id.to_string();
+            let resolved = plasma_mobile::theme::resolve_theme_with_dir(
+                &id_str,
+                &plasma_mobile::theme::custom_themes_dir(),
+            );
+            let pal = resolved.to_palette();
+            if let Ok(mut stamp) = sync_stamp.lock() {
+                stamp.0 .0 = resolved.id.clone();
+            }
             if let Some(w) = weak.upgrade() {
-                apply_folio_theme(&w);
+                apply_folio_theme_def(&w, &resolved);
                 if wallpaper_path().is_none() {
                     let (sharp, blurred) = load_wallpaper_pair();
                     w.set_wallpaper_image(sharp);
@@ -539,6 +477,9 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(kb) = kb_weak.upgrade() {
                 apply_keyboard_panel_theme(&kb, &pal);
             }
+            std::thread::spawn(move || {
+                plasma_mobile::theme::set_active_theme(&id_str);
+            });
         });
     }
 
@@ -565,13 +506,13 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let overlay_weak = overlay.as_weak();
         let kb_weak = kb_panel.window.as_weak();
         let state = state.clone();
-        let last_theme_stamp = RefCell::new(plasma_mobile::theme::theme_stamp());
-        let last_grid = RefCell::new(grid_cfg);
+        let last_ui_theme = RefCell::new(plasma_mobile::theme::theme_content_stamp());
+        let last_ui_grid = RefCell::new(grid_cfg);
         FOLIO_LIVE_SYNC_HANDLER.with(|slot| {
             *slot.borrow_mut() = Some(Box::new(move || {
-                let now_stamp = plasma_mobile::theme::theme_stamp();
-                if *last_theme_stamp.borrow() != now_stamp {
-                    *last_theme_stamp.borrow_mut() = now_stamp;
+                let now_stamp = plasma_mobile::theme::theme_content_stamp();
+                if *last_ui_theme.borrow() != now_stamp {
+                    *last_ui_theme.borrow_mut() = now_stamp;
                     let pal = plasma_mobile::theme::active_theme().to_palette();
                     if let Some(w) = weak.upgrade() {
                         apply_folio_theme(&w);
@@ -584,8 +525,8 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 let now_grid = plasma_mobile::appconfig::folio_grid_config();
-                if *last_grid.borrow() != now_grid {
-                    *last_grid.borrow_mut() = now_grid;
+                if *last_ui_grid.borrow() != now_grid {
+                    *last_ui_grid.borrow_mut() = now_grid;
                     if let Some(w) = weak.upgrade() {
                         w.set_columns(now_grid.columns);
                         w.set_rows(now_grid.rows);
@@ -598,7 +539,26 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
         let sync_pending = Arc::new(AtomicBool::new(false));
         let sync_flag = sync_pending.clone();
+        let sync_stamp = shared_sync_stamp.clone();
         watch_config_and_themes(move || {
+            let now = (
+                plasma_mobile::theme::theme_content_stamp(),
+                plasma_mobile::appconfig::folio_grid_config(),
+            );
+            let changed = sync_stamp
+                .lock()
+                .map(|mut prev| {
+                    if *prev != now {
+                        *prev = now;
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .unwrap_or(true);
+            if !changed {
+                return;
+            }
             if !sync_flag.swap(true, Ordering::AcqRel) {
                 let flag = sync_flag.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -646,46 +606,28 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     let recents_model = Rc::new(VecModel::<folio_ui::RecentWindow>::default());
     window.set_recent_windows(ModelRc::from(recents_model.clone()));
     let recents_model = recents_model.clone();
-    let last_foreground_app: Rc<RefCell<Option<ForegroundApp>>> = Rc::new(RefCell::new(None));
     let nav_size = folio_home_size.clone();
     let nav = NavBar::new(nav_size.clone(), kb_panel.clone());
     {
         let weak = window.as_weak();
-        let state = state.clone();
-        let last_fg = last_foreground_app.clone();
         nav.window.on_go_home(move || {
-            let fg = last_fg.borrow_mut().take();
             recents::go_home();
             if let Some(w) = weak.upgrade() {
-                if let Some(fg) = fg {
-                    trigger_folio_close_morph(&w, &state.borrow(), &fg);
-                } else {
-                    w.invoke_trigger_home_settle();
-                }
+                w.invoke_trigger_home_settle();
             }
         });
     }
     {
         let weak = window.as_weak();
-        let state = state.clone();
-        let last_fg = last_foreground_app.clone();
         window.on_home_gesture_triggered(move || {
-            let fg = last_fg.borrow_mut().take();
             if let Some(w) = weak.upgrade() {
-                if let Some(fg) = fg {
-                    trigger_folio_close_morph(&w, &state.borrow(), &fg);
-                } else {
-                    w.invoke_trigger_home_settle();
-                }
+                w.invoke_trigger_home_settle();
             }
         });
     }
     {
         let weak = window.as_weak();
-        let last_fg = last_foreground_app.clone();
         nav.window.on_open_recents(move || {
-            // Opening recents shouldn't also fire the close-to-icon morph
-            let _ = last_fg.borrow_mut().take();
             recents::go_home();
             let weak = weak.clone();
             slint::Timer::single_shot(Duration::from_millis(280), move || {
@@ -697,8 +639,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut last_list: Vec<recents::WindowInfo> = Vec::new();
     let mut last_version = 0u64;
-    let recents_state = state.clone();
-    let recents_fg = last_foreground_app.clone();
+    let mut had_visible_window = false;
     let mut handle_recents = move || {
         let mut changed = false;
         while let Ok(list) = recents_backend.updates.try_recv() {
@@ -713,62 +654,14 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let any_visible = last_list.iter().any(|w| !w.minimized);
         nav.update(nav_size.as_ref(), any_visible);
 
-        // Keep `last_foreground_app` up to date; if the previously foreground
-        // Wayland window disappeared (closed on its own) or all windows were
-        // minimized via KWin bottom-edge swipe, trigger the reverse close morph!
-        let active_win = last_list
-            .iter()
-            .find(|w| w.active && !w.minimized)
-            .or_else(|| last_list.iter().find(|w| !w.minimized));
-        if let Some(w) = active_win {
-            let candidates = [w.app.clone(), w.resource_class.to_lowercase()];
-            let found = candidates.iter().find_map(|name| {
-                if name.is_empty() {
-                    return None;
-                }
-                let id = format!("{}.desktop", name.trim_end_matches(".desktop"));
-                recents_apps
-                    .iter()
-                    .find(|app| app.storage_id.as_str().eq_ignore_ascii_case(&id))
-            });
-            let storage_id = found
-                .map(|app| app.storage_id.to_string())
-                .unwrap_or_else(|| format!("{}.desktop", w.app.trim_end_matches(".desktop")));
-            let app_name = found
-                .map(|app| app.name.to_string())
-                .unwrap_or_else(|| w.title.clone());
-            let icon = match found {
-                Some(app) => app.icon.clone(),
-                None => {
-                    let name = if w.app.is_empty() { &w.resource_class } else { &w.app };
-                    load_icon(name)
-                }
-            };
-            let prev_thumb = recents_fg
-                .borrow()
-                .as_ref()
-                .filter(|fg| fg.window_id == w.id)
-                .and_then(|fg| fg.thumbnail.clone());
-            let thumb = thumb_image_for(&w.id).or(prev_thumb);
-            *recents_fg.borrow_mut() = Some(ForegroundApp {
-                window_id: w.id.clone(),
-                storage_id,
-                app_name,
-                icon,
-                thumbnail: thumb,
-            });
-        } else if changed {
-            let prev_had_window = recents_fg
-                .borrow()
-                .as_ref()
-                .map(|fg| !fg.window_id.is_empty())
-                .unwrap_or(false);
-            if prev_had_window {
-                if let (Some(win), Some(fg)) = (recents_weak.upgrade(), recents_fg.borrow_mut().take()) {
-                    trigger_folio_close_morph(&win, &recents_state.borrow(), &fg);
-                }
+        // When all external apps close or minimize (animated natively by KWin 6),
+        // run only the subtle homescreen settle on Folio itself.
+        if had_visible_window && !any_visible {
+            if let Some(win) = recents_weak.upgrade() {
+                win.invoke_trigger_home_settle();
             }
         }
+        had_visible_window = any_visible;
 
         let (true, Some(_window)) = (changed, recents_weak.upgrade()) else {
             return;
@@ -1195,70 +1088,9 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Debug env trigger: PLASMA_MOBILE_DEBUG_CLOSE_ANIM=1 freezes mid-flight reverse app close morph.
-    if env::var("PLASMA_MOBILE_DEBUG_CLOSE_ANIM").ok().as_deref() == Some("1") {
-        let weak = window.as_weak();
-        let state_dbg = state.clone();
-        slint::Timer::single_shot(Duration::from_millis(260), move || {
-            let Some(w) = weak.upgrade() else { return };
-            let mut st = state_dbg.borrow_mut();
-            if st.layout.placed.is_empty() {
-                let ids: Vec<String> = st
-                    .apps
-                    .iter()
-                    .take(12)
-                    .map(|a| a.storage_id.to_string())
-                    .collect();
-                st.layout.favourites = ids.iter().take(4).cloned().collect();
-                for (i, id) in ids.iter().take(8).enumerate() {
-                    st.layout.placed.push(PlacedEntry {
-                        storage_id: id.clone(),
-                        page: 0,
-                        row: (i / 4) as i32,
-                        column: (i % 4) as i32,
-                        ..Default::default()
-                    });
-                }
-                st.push_to(&w);
-            }
-            let sample = st
-                .layout
-                .placed
-                .iter()
-                .find(|e| !e.is_folder)
-                .and_then(|e| st.app(&e.storage_id))
-                .or_else(|| st.apps.first())
-                .cloned();
-            if let Some(app) = sample {
-                let (tx, ty, tw, th) = folio_icon_rect(&st, &w, app.storage_id.as_str());
-                drop(st);
-                w.invoke_debug_preview_close_anim(
-                    app.icon,
-                    slint::Image::default(),
-                    false,
-                    tx,
-                    ty,
-                    tw,
-                    th,
-                );
-            }
-        });
-    }
-
     {
         let weak = window.as_weak();
-        let state = state.clone();
-        let last_fg = last_foreground_app.clone();
         window.on_launch_app(move |storage_id| {
-            if let Some(app) = state.borrow().app(storage_id.as_str()) {
-                *last_fg.borrow_mut() = Some(ForegroundApp {
-                    window_id: String::new(),
-                    storage_id: app.storage_id.to_string(),
-                    app_name: app.name.to_string(),
-                    icon: app.icon.clone(),
-                    thumbnail: None,
-                });
-            }
             launch_desktop_entry(storage_id.as_str());
             // Once the app is up the drawer should not still be open behind it.
             let weak = weak.clone();
@@ -1384,7 +1216,8 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                     entry.name = name.to_string();
                 }
             }
-            save_layout(&state.layout);
+            let layout = state.layout.clone();
+            std::thread::spawn(move || save_layout(&layout));
         });
     }
 
