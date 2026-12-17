@@ -1,0 +1,298 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct AppletListItem {
+    name: string,
+    plugin-name: string,
+    description: string,
+    icon: image,
+}
+
+export struct WidgetMenuAction {
+    text: string,
+    icon: image,
+    enabled: bool,
+}
+
+export component AppletListViewer inherits Rectangle {
+    in-out property <bool> active: false;
+
+    // Mirrors root.homeScreen.{top,left,right,bottom}Margin
+    in property <length> top-margin: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+    in property <length> bottom-margin: 0px;
+
+    // Mirrors Kirigami.Theme.defaultFont.pointSize
+    in property <length> default-font-size: 10pt;
+
+    // Mirrors widgetExplorer.widgetsModel & widgetsMenuActions
+    in property <[AppletListItem]> widgets-model: [];
+    in property <[WidgetMenuAction]> widgets-menu-actions: [];
+    in property <image> fallback-widget-icon;
+
+    callback request-close();
+    callback open-widgets-menu();
+    callback menu-action-triggered(int);
+    callback widget-clicked(int);
+
+    private property <bool> menu-open: false;
+
+    background: transparent;
+
+    if root.active : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000b3;
+
+        header := HorizontalLayout {
+            x: Theme.grid-unit;
+            y: Theme.grid-unit * 3 + root.top-margin;
+            width: max(0px, parent.width - Theme.grid-unit * 2);
+            spacing: Theme.large-spacing;
+            alignment: stretch;
+
+            back-button := Rectangle {
+                width: Theme.grid-unit * 2;
+                height: Theme.grid-unit * 2;
+                accessible-role: button;
+                accessible-label: "Back";
+
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.corner-radius;
+                    background: back-ta.pressed ? Theme.highlight : Theme.text;
+                    opacity: back-ta.pressed ? 0.35 : (back-ta.has-hover ? 0.12 : 0.0);
+                    animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                }
+
+                Image {
+                    x: Theme.small-spacing;
+                    y: Theme.small-spacing;
+                    width: max(0px, parent.width - Theme.small-spacing * 2);
+                    height: max(0px, parent.height - Theme.small-spacing * 2);
+                    source: @image-url("icons/go-previous.png");
+                    colorize: Theme.text;
+                    image-fit: contain;
+                }
+
+                back-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.menu-open = false;
+                        root.active = false;
+                        root.request-close();
+                    }
+                }
+            }
+
+            Text {
+                text: "Widgets";
+                color: Theme.text;
+                wrap: word-wrap;
+                font-weight: 700;
+                font-size: root.default-font-size * 1.5;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            get-widgets-button := Rectangle {
+                accessible-role: button;
+                accessible-label: "Get New Widgets…";
+
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: Theme.corner-radius;
+                    background: get-widgets-ta.pressed ? Theme.highlight : Theme.text;
+                    opacity: get-widgets-ta.pressed ? 0.35 : (get-widgets-ta.has-hover ? 0.12 : 0.0);
+                    animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                }
+
+                HorizontalLayout {
+                    padding: Theme.small-spacing;
+                    spacing: Theme.small-spacing;
+                    alignment: center;
+
+                    Image {
+                        width: Theme.icon-small-medium;
+                        height: Theme.icon-small-medium;
+                        source: @image-url("icons/get-hot-new-stuff.png");
+                        colorize: Theme.text;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        text: "Get New Widgets…";
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                get-widgets-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.open-widgets-menu();
+                        root.menu-open = !root.menu-open;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            x: root.left-margin;
+            y: header.y + header.height + Theme.grid-unit;
+            width: max(0px, parent.width - root.left-margin - root.right-margin);
+            height: max(0px, parent.height - self.y - root.bottom-margin);
+            clip: true;
+
+            grid-view := Flickable {
+                width: parent.width;
+                height: parent.height;
+
+                private property <length> intended-cell-width: Theme.grid-unit * 8;
+                private property <length> horizontal-margin: round(self.width / 1px * 0.05) * 1px;
+                private property <length> inner-width: max(1px, self.width - self.horizontal-margin * 2);
+                private property <int> columns: max(1, min(5, floor(self.inner-width / self.intended-cell-width)));
+                private property <length> cell-width: self.inner-width / self.columns;
+                private property <length> cell-height: self.cell-width + Theme.grid-unit * 3;
+                private property <int> row-count: ceil(root.widgets-model.length / self.columns);
+
+                viewport-width: self.width;
+                viewport-height: self.row-count * self.cell-height;
+
+                for item[idx] in root.widgets-model : Rectangle {
+                    x: grid-view.horizontal-margin + mod(idx, grid-view.columns) * grid-view.cell-width;
+                    y: floor(idx / grid-view.columns) * grid-view.cell-height;
+                    width: grid-view.cell-width;
+                    height: grid-view.cell-height;
+
+                    Rectangle {
+                        x: Theme.small-spacing;
+                        y: Theme.small-spacing;
+                        width: max(0px, parent.width - Theme.small-spacing * 2);
+                        height: max(0px, parent.height - Theme.small-spacing * 2);
+                        border-radius: Theme.corner-radius;
+                        background: cell-ta.pressed ? Theme.highlight : Theme.text;
+                        opacity: cell-ta.pressed ? 0.25 : (cell-ta.has-hover ? 0.1 : 0.0);
+                        animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                    }
+
+                    VerticalLayout {
+                        padding: Theme.large-spacing;
+                        spacing: Theme.small-spacing;
+                        alignment: center;
+
+                        Image {
+                            width: Theme.icon-large;
+                            height: Theme.icon-large;
+                            source: item.icon.width > 0 ? item.icon : root.fallback-widget-icon;
+                            image-fit: contain;
+                        }
+
+                        Text {
+                            text: item.name;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    cell-ta := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.widget-clicked(idx);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mirrors PlasmaExtras.ModelContextMenu (getWidgetsDialog)
+        if root.menu-open : TouchArea {
+            width: parent.width;
+            height: parent.height;
+            z: 10;
+            clicked => {
+                root.menu-open = false;
+            }
+
+            menu-popup := Rectangle {
+                width: min(Theme.grid-unit * 14, max(Theme.grid-unit * 8, parent.width - Theme.grid-unit * 2));
+                x: min(
+                    parent.width - self.width - Theme.grid-unit,
+                    max(Theme.grid-unit, header.x + get-widgets-button.x + get-widgets-button.width - self.width)
+                );
+                y: max(Theme.grid-unit, header.y + get-widgets-button.y + get-widgets-button.height + Theme.small-spacing);
+                height: menu-list.preferred-height;
+                border-radius: Theme.corner-radius;
+                background: Theme.background;
+                border-width: 1px;
+                border-color: Theme.text.with-alpha(0.2);
+                drop-shadow-blur: Theme.grid-unit;
+                drop-shadow-color: #00000080;
+                drop-shadow-offset-y: 2px;
+
+                menu-list := VerticalLayout {
+                    padding: Theme.small-spacing;
+                    spacing: Theme.small-spacing;
+
+                    for action[idx] in root.widgets-menu-actions : Rectangle {
+                        height: Theme.grid-unit * 2;
+                        border-radius: Theme.corner-radius;
+                        opacity: action.enabled ? 1.0 : 0.5;
+
+                        Rectangle {
+                            width: parent.width;
+                            height: parent.height;
+                            border-radius: Theme.corner-radius;
+                            background: action-ta.pressed ? Theme.highlight : Theme.text;
+                            opacity: action.enabled ? (action-ta.pressed ? 0.35 : (action-ta.has-hover ? 0.12 : 0.0)) : 0.0;
+                            animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.small-spacing;
+                            padding-right: Theme.small-spacing;
+                            spacing: Theme.small-spacing;
+                            alignment: start;
+
+                            if action.icon.width > 0 : Image {
+                                width: Theme.icon-small;
+                                height: Theme.icon-small;
+                                source: action.icon;
+                                image-fit: contain;
+                            }
+
+                            Text {
+                                text: action.text;
+                                color: action.enabled ? Theme.text : Theme.disabled-text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                        }
+
+                        action-ta := TouchArea {
+                            width: parent.width;
+                            height: parent.height;
+                            enabled: action.enabled;
+                            clicked => {
+                                root.menu-open = false;
+                                root.menu-action-triggered(idx);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

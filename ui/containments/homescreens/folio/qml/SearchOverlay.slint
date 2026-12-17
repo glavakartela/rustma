@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2021-2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { SearchResult } from "AppData.slint";
+
+/// Pull-down KRunner-style search overlay, matching Plasma Mobile's KRunnerScreen.qml
+/// and reference photo_2026-12-04_16-08-56.jpg:
+///  * left-aligned search field at top with magnifying glass icon and "Search..." placeholder
+///  * grouped search results list below (applications + inline calculator)
+///  * tapping empty area or pressing Escape closes it.
+export component SearchOverlay inherits Rectangle {
+    in property <float> progress: 0;
+    in property <length> top-padding: 0px;
+    in property <length> bottom-padding: 0px;
+    in property <length> left-padding: 0px;
+    in property <length> right-padding: 0px;
+    in property <[SearchResult]> results: [];
+    in property <image> icon-search;
+    in property <image> icon-clear;
+    in-out property <string> query: "";
+
+    callback query-edited(text: string);
+    callback result-activated(storage-id: string);
+    callback close-requested();
+    callback input-tapped();
+
+    public function request-focus() {
+        search-input.focus();
+        root.input-tapped();
+    }
+
+    public function clear-query() {
+        if (root.query != "") {
+            root.query = "";
+            root.query-edited("");
+        }
+        search-input.clear-focus();
+    }
+
+    background: transparent;
+    visible: root.progress > 0.001;
+    opacity: root.progress;
+
+    private property <length> inner-w: max(0px, root.width - root.left-padding - root.right-padding);
+    private property <length> field-w: min(Theme.grid-unit * 30, root.inner-w - Theme.grid-unit * 2);
+    private property <length> field-x: root.left-padding + (root.inner-w - root.field-w) / 2;
+    private property <length> field-h: 38px;
+    private property <length> field-y: root.top-padding + Theme.grid-unit;
+    private property <length> list-y: root.field-y + root.field-h + Theme.large-spacing;
+    private property <length> list-max-h: max(0px, root.height - root.list-y - root.bottom-padding - Theme.grid-unit * 2);
+
+    container := Rectangle {
+        x: 0px;
+        y: (1.0 - root.progress) * (-Theme.grid-unit * 2);
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        // Tapping empty space closes the search overlay.
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.close-requested();
+            }
+        }
+
+        // Top KRunner search field (matches KRunnerScreen.qml & photo_2026-12-04_16-08-56.jpg).
+        search-box := Rectangle {
+            x: root.field-x;
+            y: root.field-y;
+            width: root.field-w;
+            height: root.field-h;
+            border-radius: Theme.corner-radius;
+            background: (search-input.has-focus || box-touch.has-hover)
+                ? Theme.card-bg.transparentize(0.10)
+                : Theme.card-bg.transparentize(0.24);
+            border-width: 1px;
+            border-color: search-input.has-focus ? Theme.accent : Theme.border.transparentize(0.35);
+            animate background, border-color { duration: 180ms; }
+
+            box-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    search-input.focus();
+                    root.input-tapped();
+                }
+            }
+
+            // Magnifying glass icon on the left.
+            Image {
+                x: 10px;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                source: root.icon-search;
+                colorize: Theme.secondary-text;
+                image-fit: contain;
+            }
+
+            // Left-aligned bold placeholder "Search..." right next to the icon.
+            if root.query == "" : Text {
+                x: 34px;
+                y: 0px;
+                width: parent.width - 46px;
+                height: parent.height;
+                text: "Search…";
+                color: Theme.secondary-text;
+                font-size: 13.5px;
+                font-weight: 700;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            search-input := TextInput {
+                x: 34px;
+                y: 0px;
+                width: parent.width - (root.query != "" ? 68px : 44px);
+                height: parent.height;
+                text <=> root.query;
+                color: Theme.text;
+                font-size: 13.5px;
+                font-weight: 700;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+                single-line: true;
+                changed has-focus => {
+                    if (self.has-focus) {
+                        root.input-tapped();
+                    }
+                }
+                edited => {
+                    root.query-edited(self.text);
+                }
+                accepted => {
+                    if (root.results.length > 0 && root.results[0].storage-id != "") {
+                        root.result-activated(root.results[0].storage-id);
+                    }
+                }
+            }
+
+            if root.query != "" : Rectangle {
+                x: parent.width - 32px;
+                y: (parent.height - 28px) / 2;
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: clear-touch.pressed ? #ffffff33 : transparent;
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    source: root.icon-clear;
+                    colorize: #ffffffcc;
+                    image-fit: contain;
+                }
+
+                clear-touch := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.query = "";
+                        root.query-edited("");
+                    }
+                }
+            }
+        }
+
+        // Search results list (matches Milou.ResultsView in KRunnerScreen.qml).
+        if root.query != "" && root.results.length > 0 : Rectangle {
+            x: root.field-x;
+            y: root.list-y;
+            width: root.field-w;
+            height: min(root.list-max-h, max(64px, list-inner.preferred-height));
+            background: transparent;
+            clip: true;
+
+            results-col := Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: parent.width;
+                content-height: list-inner.preferred-height;
+
+                list-inner := VerticalLayout {
+                    width: parent.width;
+                    spacing: 2px;
+                    padding-top: 4px;
+                    padding-bottom: 8px;
+
+                    for item[idx] in root.results : VerticalLayout {
+                        spacing: 2px;
+
+                        // Section header when first item or section changes.
+                        if idx == 0 || item.section != root.results[idx - 1].section : Rectangle {
+                            height: 24px;
+                            background: transparent;
+
+                            Text {
+                                x: 4px;
+                                y: 1px;
+                                width: parent.width - 8px;
+                                height: parent.height;
+                                text: item.section;
+                                color: #00000066;
+                                font-size: 11.5px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                x: 4px;
+                                width: parent.width - 8px;
+                                height: parent.height;
+                                text: item.section;
+                                color: #ffffff;
+                                opacity: 0.78;
+                                font-size: 11.5px;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        row-bg := Rectangle {
+                            height: Theme.grid-unit * 3;
+                            border-radius: Theme.corner-radius;
+                            background: row-touch.pressed
+                                ? Theme.accent.transparentize(0.65)
+                                : (row-touch.has-hover ? Theme.card-bg.transparentize(0.15) : Theme.card-bg.transparentize(0.28));
+                            border-width: 1px;
+                            border-color: Theme.border.transparentize(0.5);
+
+                            row-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                clicked => {
+                                    if (item.storage-id != "") {
+                                        root.result-activated(item.storage-id);
+                                    }
+                                }
+                            }
+
+                            Image {
+                                x: Theme.large-spacing;
+                                y: (parent.height - Theme.icon-medium) / 2;
+                                width: Theme.icon-medium;
+                                height: Theme.icon-medium;
+                                source: item.icon;
+                                image-fit: contain;
+                            }
+
+                            Text {
+                                x: Theme.large-spacing + Theme.icon-medium + Theme.small-spacing * 2;
+                                y: item.subtitle != "" ? 8px : (parent.height - self.height) / 2;
+                                width: parent.width - self.x - Theme.grid-unit;
+                                height: 18px;
+                                text: item.title;
+                                color: Theme.text;
+                                font-size: 13.3px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+
+                            if item.subtitle != "" : Text {
+                                x: Theme.large-spacing + Theme.icon-medium + Theme.small-spacing * 2;
+                                y: 28px;
+                                width: parent.width - self.x - Theme.grid-unit;
+                                height: 15px;
+                                text: item.subtitle;
+                                color: Theme.secondary-text;
+                                font-size: 10.6px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

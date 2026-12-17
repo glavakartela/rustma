@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component WidgetDragItem inherits Rectangle {
+    in property <bool> widget-present: false;
+    in property <length> widget-width: 0px;
+    in property <length> widget-height: 0px;
+
+    in property <bool> is-widget-delegate: false;
+    in property <length> delegate-drag-x: 0px;
+    in property <length> delegate-drag-y: 0px;
+    in property <length> drop-target-x: 0px;
+    in property <length> drop-target-y: 0px;
+
+    in-out property <bool> drag-visible: false;
+    in-out property <bool> drop-animation-running: false;
+
+    width: widget-present ? widget-width : 0px;
+    height: widget-present ? widget-height : 0px;
+    background: transparent;
+    visible: drag-visible;
+
+    x: round(delegate-drag-x);
+    y: round(delegate-drag-y);
+
+    states [
+        dropping when drop-animation-running : {
+            x: drop-target-x;
+            y: drop-target-y;
+
+            in {
+                animate x {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.333333, 0.333333, 0.666667, 1);
+                }
+                animate y {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.333333, 0.333333, 0.666667, 1);
+                }
+            }
+        }
+    ]
+
+    Timer {
+        interval: Theme.long-duration;
+        running: root.drop-animation-running;
+
+        triggered => {
+            root.drag-visible = false;
+            root.widget-present = false;
+            root.drop-animation-running = false;
+        }
+    }
+}

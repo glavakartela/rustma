@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AppDrawerCategoryGrid inherits Rectangle {
+    background: transparent;
+
+    in property <int> categoryAppGrid: 0;
+    in property <int> categoryGridHandle: 0;
+
+    in property <int> baseColumns: 1;
+    out property <int> columns: max(baseColumns - 2, 1);
+
+    in property <length> effectiveContentWidth: root.width;
+    out property <length> rawCellWidth: root.width / columns;
+
+    in property <length> delegateIconSize: 0px;
+    in property <length> pageDelegateLabelHeight: 0px;
+    in property <length> containerTopMargin: 0px;
+    in property <length> containerBottomMargin: 0px;
+
+    out property <length> categoryFolderRadius: (delegateIconSize * 2) * 0.125;
+    out property <length> categoryFolderSize: min(
+        delegateIconSize * 2 + categoryFolderRadius * 2.75,
+        rawCellWidth - Theme.grid-unit - Theme.large-spacing
+    );
+
+    out property <length> cellWidth: effectiveContentWidth / columns;
+    out property <length> cellHeight: cellWidth + pageDelegateLabelHeight
+        + max(
+            Theme.grid-unit * 0.2 + (cellWidth - categoryFolderSize) * 0.4,
+            Theme.grid-unit * 0.2
+        );
+
+    out property <length> topMargin: containerTopMargin + Theme.large-spacing;
+    out property <length> bottomMargin: containerBottomMargin;
+    out property <length> leftMargin: floor(max(
+        ((root.width - max(
+            categoryFolderSize * columns,
+            Theme.grid-unit * (columns > 1 ? 26 : 0)
+        )) * 0.5) - Theme.grid-unit,
+        Theme.grid-unit
+    ) / 1px) * 1px;
+    out property <length> rightMargin: leftMargin;
+
+    callback pageLeftRequested();
+    callback expandCategory(categoryGrid: int, expandCategoryLayout: int, categoryTitle: string);
+    callback leftKeyPressed(currentIndex: int, count: int) -> bool;
+}

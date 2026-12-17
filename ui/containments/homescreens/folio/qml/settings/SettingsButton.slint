@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Florian Richer <florian.richer@protonmail.com>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component SettingsButton inherits Rectangle {
+    in property <image> icon-name;
+    in property <string> text-label;
+
+    callback clicked();
+
+    preferred-width: Theme.grid-unit * 5;
+    preferred-height: Theme.grid-unit * 4;
+    opacity: 0.9;
+    border-radius: Theme.corner-radius;
+    background: ta.pressed ? Theme.highlight.with-alpha(0.3)
+              : ta.has-hover ? Theme.highlight.with-alpha(0.15)
+              : transparent;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+
+    content := Rectangle {
+        x: Theme.small-spacing;
+        y: Theme.small-spacing;
+        width: Math.max(0px, parent.width - Theme.small-spacing * 2);
+        height: Math.max(0px, parent.height - Theme.small-spacing * 2);
+
+        private property <length> cell-height: Math.max(0px, (self.height - Theme.large-spacing) / 2);
+
+        icon-cell := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.cell-height;
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: root.icon-name;
+                colorize: Theme.text;
+                image-fit: contain;
+            }
+        }
+
+        label-cell := Rectangle {
+            x: 0px;
+            y: parent.cell-height + Theme.large-spacing;
+            width: parent.width;
+            height: parent.cell-height;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.text-label;
+                color: Theme.text;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

@@ -1,0 +1,158 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AbstractDelegate inherits Rectangle {
+    in property <bool> animations-enabled: true;
+    in property <length> delegate-icon-size: Theme.icon-large;
+    in property <length> page-delegate-label-height: 0px;
+    in property <length> page-delegate-label-spacing: 0px;
+
+    in property <string> name: "";
+    in property <string> accessible-name: root.name;
+    in property <bool> shadow: false;
+
+    in-out property <float> label-opacity: 1.0;
+    in-out property <float> scale-amount: root.shrinking ? (root.animations-enabled ? 0.8 : 1.0) : 1.0;
+    in-out property <bool> click-requested: false;
+
+    out property <length> hit-padding: max(0px, min(Theme.small-spacing, (root.width - root.delegate-icon-size) * 0.5));
+    out property <bool> pressed: touch-area.pressed;
+    out property <bool> has-focus: delegate-wrapper.has-focus;
+
+    private property <bool> shrinking: false;
+    private property <duration> anim-duration: root.animations-enabled ? 80ms : 1ms;
+
+    callback after-click-animation();
+
+    public function keyboard-focus() {
+        delegate-wrapper.focus();
+    }
+
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+    accessible-action-default => {
+        root.after-click-animation();
+    }
+
+    animate scale-amount {
+        duration: root.anim-duration;
+        easing: linear;
+    }
+
+    shrink-timer := Timer {
+        interval: root.anim-duration;
+        running: false;
+        triggered => {
+            self.stop();
+            if (!touch-area.pressed) {
+                root.shrinking = false;
+                grow-timer.restart();
+            }
+        }
+    }
+
+    grow-timer := Timer {
+        interval: root.anim-duration;
+        running: false;
+        triggered => {
+            self.stop();
+            if (root.click-requested) {
+                root.after-click-animation();
+                root.click-requested = false;
+            }
+        }
+    }
+
+    touch-area := TouchArea {
+        x: (root.width - self.width) / 2;
+        y: visual-layout-container.y - root.hit-padding;
+        width: root.delegate-icon-size + 2 * root.hit-padding;
+        height: root.delegate-icon-size + 2 * root.hit-padding;
+        mouse-cursor: pointer;
+
+        changed pressed => {
+            if (self.pressed) {
+                grow-timer.stop();
+                root.shrinking = true;
+                shrink-timer.restart();
+            } else if (!shrink-timer.running) {
+                root.shrinking = false;
+                grow-timer.restart();
+            }
+        }
+
+        clicked => {
+            root.click-requested = true;
+        }
+    }
+
+    delegate-wrapper := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.after-click-animation();
+                return accept;
+            }
+            return reject;
+        }
+
+        if (delegate-wrapper.has-focus) : keyboard-highlight := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            border-width: 2px;
+            border-color: Theme.highlight;
+            border-radius: Theme.corner-radius;
+        }
+
+        visual-layout-container := Rectangle {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width;
+            height: visual-layout.preferred-height;
+            transform-scale: root.scale-amount;
+
+            visual-layout := VerticalLayout {
+                width: parent.width;
+                spacing: 0px;
+
+                HorizontalLayout {
+                    alignment: center;
+
+                    visual-item := Rectangle {
+                        width: root.delegate-icon-size;
+                        height: root.delegate-icon-size;
+
+                        @children
+                    }
+                }
+
+                if (root.name != "") : Rectangle {
+                    width: parent.width;
+                    height: root.page-delegate-label-spacing + root.page-delegate-label-height;
+
+                    label := Text {
+                        x: Theme.small-spacing;
+                        y: root.page-delegate-label-spacing;
+                        width: parent.width - 2 * Theme.small-spacing;
+                        height: root.page-delegate-label-height;
+                        text: root.name;
+                        color: #ffffff;
+                        opacity: root.label-opacity;
+                        horizontal-alignment: center;
+                        vertical-alignment: top;
+                        overflow: elide;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

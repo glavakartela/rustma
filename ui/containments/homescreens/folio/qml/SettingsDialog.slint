@@ -1,0 +1,1062 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ThemeOption } from "AppData.slint";
+
+component SwitchRow inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> checked: false;
+    callback toggled(checked: bool);
+
+    height: 46px;
+    background: transparent;
+
+    row-ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    Text {
+        x: 14px;
+        y: 0px;
+        width: parent.width - 74px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    // Exact Plasma 6 Breeze Dark / Light SwitchIndicator (#292c30 dark knob vs #fcfcfc light knob)
+    Rectangle {
+        x: parent.width - 50px;
+        y: (parent.height - 18px) / 2;
+        width: 36px;
+        height: 18px;
+        background: transparent;
+
+        // Inactive groove
+        Rectangle {
+            x: 0px;
+            y: 3px;
+            width: parent.width;
+            height: 12px;
+            border-radius: 6px;
+            background: Theme.dark ? #3c4045 : #d5d8dc;
+            border-width: 1px;
+            border-color: root.checked ? Theme.accent : (Theme.dark ? #565b61 : #9fa6ad);
+            animate border-color { duration: Theme.short-duration; }
+        }
+
+        // Active fill from left to handle
+        Rectangle {
+            visible: knob.x > 0.5px;
+            x: 0px;
+            y: 3px;
+            width: knob.x + knob.width / 2;
+            height: 12px;
+            border-radius: 6px;
+            background: Theme.accent.transparentize(0.45);
+            border-width: 1px;
+            border-color: Theme.accent;
+        }
+
+        // 18x18 circular Breeze handle (#292c30 on dark, #fcfcfc on light)
+        knob := Rectangle {
+            x: root.checked ? parent.width - self.width : 0px;
+            y: 0px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: Theme.dark ? #292c30 : #fcfcfc;
+            border-width: 1px;
+            border-color: (row-ta.has-hover || row-ta.pressed)
+                ? Theme.accent
+                : (Theme.dark ? #565b61 : #8d969e);
+            animate x { duration: Theme.short-duration; easing: ease-out; }
+            animate border-color { duration: Theme.short-duration; }
+        }
+    }
+}
+
+component SpinRow inherits Rectangle {
+    in property <string> label;
+    in-out property <int> value: 4;
+    in property <int> min-value: 3;
+    in property <int> max-value: 8;
+    in property <int> step: 1;
+    callback value-changed(value: int);
+
+    height: 38px;
+    background: transparent;
+
+    Text {
+        x: 14px;
+        y: 0px;
+        width: parent.width - 122px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - 108px;
+        y: (parent.height - 30px) / 2;
+        width: 96px;
+        height: 30px;
+        border-radius: Theme.corner-radius;
+        background: Theme.field-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        Rectangle {
+            x: 0px;
+            width: 30px;
+            height: parent.height;
+            border-radius: Theme.corner-radius;
+            background: minus-ta.pressed ? Theme.accent.transparentize(0.75) : transparent;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "−";
+                color: root.value > root.min-value ? Theme.text : Theme.secondary-text;
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            minus-ta := TouchArea {
+                clicked => {
+                    if (root.value - root.step >= root.min-value) {
+                        root.value = root.value - root.step;
+                        root.value-changed(root.value);
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: 30px;
+            width: 36px;
+            height: parent.height;
+            text: root.value;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            x: 66px;
+            width: 30px;
+            height: parent.height;
+            border-radius: Theme.corner-radius;
+            background: plus-ta.pressed ? Theme.accent.transparentize(0.75) : transparent;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "+";
+                color: root.value < root.max-value ? Theme.text : Theme.secondary-text;
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            plus-ta := TouchArea {
+                clicked => {
+                    if (root.value + root.step <= root.max-value) {
+                        root.value = root.value + root.step;
+                        root.value-changed(root.value);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component CycleRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value-label;
+    callback cycle();
+
+    height: 46px;
+    background: row-ta.pressed ? Theme.text.transparentize(0.92) : transparent;
+
+    row-ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.cycle(); }
+    }
+
+    Text {
+        x: 14px;
+        y: 0px;
+        width: parent.width - 110px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - 96px;
+        y: (parent.height - 28px) / 2;
+        width: 84px;
+        height: 28px;
+        border-radius: Theme.corner-radius;
+        background: Theme.field-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.value-label;
+            color: Theme.accent;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.divider;
+}
+
+component GridPresetPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 30px;
+    border-radius: 15px;
+    background: root.active
+        ? Theme.accent
+        : (ta.pressed ? Theme.accent.transparentize(0.78) : Theme.field-bg);
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    animate background, border-color { duration: 120ms; }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.active ? Theme.on-accent : Theme.text;
+        font-size: 12px;
+        font-weight: root.active ? 700 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component SpecRow inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> subtitle: "";
+    spacing: 0px;
+
+    Text {
+        text: root.label;
+        color: Theme.secondary-text;
+        font-size: 9.5px;
+        font-weight: 600;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-size: 11px;
+        font-weight: 500;
+        wrap: word-wrap;
+    }
+    if root.subtitle != "" : Text {
+        text: root.subtitle;
+        color: Theme.secondary-text;
+        font-size: 9.5px;
+        wrap: word-wrap;
+    }
+}
+
+component CompactKVRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: 8px;
+
+    Text {
+        text: root.label;
+        color: Theme.secondary-text;
+        font-size: 10.5px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Theme.text;
+        font-size: 11px;
+        font-weight: 500;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+/// Folio Settings sheet with a 2-tab Breeze segmented bar:
+/// Tab 0: Homescreen (Theme Switcher, 4×6 Grid & Behaviour)
+/// Tab 1: About System (always-visible, crisp, unclipped OS & Hardware summary)
+export component FolioSettingsDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <length> top-padding: 28px;
+    in property <length> bottom-padding: 16px;
+    in property <image> icon-close;
+
+    // 0 = Homescreen, 1 = About System
+    in-out property <int> active-tab: 0;
+
+    in-out property <int> icon-size-px: 48;
+    in-out property <int> rows: 6;
+    in-out property <int> columns: 4;
+    in-out property <bool> show-pages-labels: true;
+    in-out property <bool> show-favourites-labels: false;
+    in-out property <bool> lock-layout: false;
+    in-out property <int> page-transition-effect: 0;
+    in-out property <bool> double-tap-to-lock: false;
+    in-out property <bool> show-favourites-background: true;
+    in-out property <int> wallpaper-blur-effect: 0;
+
+    // Multi-Theme Switcher
+    in property <[ThemeOption]> themes: [];
+    in-out property <string> active-theme-id: "breeze-dark";
+
+    // About this System info
+    in property <image> sys-distro-logo;
+    in property <bool> sys-has-distro-logo: false;
+    in property <string> sys-os-name: "";
+    in property <string> sys-os-version: "";
+    in property <string> sys-window-system: "Wayland · Slint";
+    in property <string> sys-kernel: "";
+    in property <string> sys-hostname: "";
+    in property <string> sys-uptime: "";
+    in property <string> sys-cpu-model: "";
+    in property <string> sys-cpu-cores: "";
+    in property <string> sys-memory: "";
+    in property <string> sys-memory-detail: "";
+    in property <string> sys-gpu: "";
+    in property <string> sys-storage: "";
+    in property <float> sys-storage-pct: 0.0;
+    in property <string> sys-cameras: "";
+
+    // Optional debug scroll offset for headless screenshot verification
+    in-out property <length> scroll-y: 0px;
+
+    callback close-requested();
+    callback setting-changed();
+    callback theme-selected(id: string);
+    callback open-about-system();
+
+    background: Theme.window-bg;
+    visible: root.open;
+
+    // Eat background clicks.
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    // Header bar.
+    header := Rectangle {
+        x: 0px;
+        y: root.top-padding;
+        width: parent.width;
+        height: 40px;
+        background: Theme.header-bg;
+
+        Text {
+            x: 14px;
+            width: parent.width - 122px;
+            height: parent.height;
+            text: root.active-tab == 1 ? "About this System" : "Homescreen Settings";
+            color: Theme.text;
+            font-size: 15.5px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        // Quick "About" / "Grid" pill shortcut in header
+        Rectangle {
+            x: parent.width - 102px;
+            y: (parent.height - 26px) / 2;
+            width: 56px;
+            height: 26px;
+            border-radius: 13px;
+            background: root.active-tab == 1
+                ? Theme.accent.transparentize(0.82)
+                : (hdr-about-ta.pressed ? Theme.accent.transparentize(0.76) : Theme.field-bg);
+            border-width: 1px;
+            border-color: root.active-tab == 1 ? Theme.accent : Theme.border;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.active-tab == 1 ? "Home" : "About";
+                color: root.active-tab == 1 ? Theme.accent : Theme.text;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            hdr-about-ta := TouchArea {
+                clicked => {
+                    root.active-tab = root.active-tab == 1 ? 0 : 1;
+                    root.scroll-y = 0px;
+                }
+            }
+        }
+
+        Rectangle {
+            x: parent.width - 40px;
+            y: (parent.height - 30px) / 2;
+            width: 30px;
+            height: 30px;
+            border-radius: 15px;
+            background: close-ta.pressed ? Theme.text.transparentize(0.86) : transparent;
+
+            Image {
+                x: (parent.width - 16px) / 2;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                source: root.icon-close;
+                colorize: Theme.text;
+                image-fit: contain;
+            }
+
+            close-ta := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => { root.close-requested(); }
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.divider;
+        }
+    }
+
+    // 2-tab Breeze Segmented Bar: Homescreen | About System
+    tab-bar := Rectangle {
+        x: 0px;
+        y: root.top-padding + 40px;
+        width: parent.width;
+        height: 40px;
+        background: Theme.header-bg;
+
+        Rectangle {
+            x: 12px;
+            y: 5px;
+            width: parent.width - 24px;
+            height: 30px;
+            border-radius: 8px;
+            background: Theme.field-bg;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            // Active Breeze pill indicator
+            Rectangle {
+                x: root.active-tab == 0 ? 2px : parent.width / 2;
+                y: 2px;
+                width: parent.width / 2 - 2px;
+                height: parent.height - 4px;
+                border-radius: 6px;
+                background: Theme.accent;
+                animate x { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+            }
+
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "Homescreen";
+                        color: root.active-tab == 0 ? Theme.on-accent : Theme.text;
+                        font-size: 12.5px;
+                        font-weight: root.active-tab == 0 ? 700 : 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.active-tab = 0;
+                            root.scroll-y = 0px;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "About System";
+                        color: root.active-tab == 1 ? Theme.on-accent : Theme.text;
+                        font-size: 12.5px;
+                        font-weight: root.active-tab == 1 ? 700 : 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.active-tab = 1;
+                            root.scroll-y = 0px;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.divider;
+        }
+    }
+
+    // ---- TAB 0: Homescreen Settings ----
+    if root.active-tab == 0 : Flickable {
+        x: 0px;
+        y: root.top-padding + 80px;
+        width: parent.width;
+        height: max(0px, parent.height - self.y - root.bottom-padding);
+        content-width: parent.width;
+        content-height: form-col.preferred-height;
+        content-y <=> root.scroll-y;
+
+        form-col := VerticalLayout {
+            width: parent.width;
+            padding: 10px;
+            spacing: 6px;
+
+            // ---- Section 1: Theme Switcher ----
+            Text {
+                text: "Appearance & Theme";
+                color: Theme.secondary-text;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: theme-grid.preferred-height + 16px;
+
+                theme-grid := Rectangle {
+                    private property <int> cols: 2;
+                    private property <length> gap: 5px;
+                    private property <length> tile-w: max(80px, (parent.width - 14px - self.gap) / 2);
+                    private property <length> tile-h: 31px;
+                    private property <int> rows: max(1, ceil(root.themes.length / 2));
+
+                    x: 7px;
+                    y: 7px;
+                    width: parent.width - 14px;
+                    preferred-height: self.rows * self.tile-h + max(0, self.rows - 1) * self.gap;
+                    height: self.preferred-height;
+                    background: transparent;
+
+                    for th[i] in root.themes : Rectangle {
+                        private property <bool> selected: th.id == root.active-theme-id;
+                        x: mod(i, 2) * (theme-grid.tile-w + theme-grid.gap);
+                        y: floor(i / 2) * (theme-grid.tile-h + theme-grid.gap);
+                        width: theme-grid.tile-w;
+                        height: theme-grid.tile-h;
+                        border-radius: 7px;
+                        background: th.card-bg;
+                        border-width: self.selected ? 2px : 1px;
+                        border-color: self.selected ? th.accent : Theme.border;
+
+                        // Theme color swatch trio (window + card + accent)
+                        Rectangle {
+                            x: 7px;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 7px;
+                            background: th.window-bg;
+                            border-width: 1px;
+                            border-color: th.text.transparentize(0.65);
+                        }
+                        Rectangle {
+                            x: 15px;
+                            y: (parent.height - 14px) / 2;
+                            width: 14px;
+                            height: 14px;
+                            border-radius: 7px;
+                            background: th.accent;
+                            border-width: 1px;
+                            border-color: th.card-bg;
+                        }
+
+                        Text {
+                            x: 34px;
+                            y: 0px;
+                            width: parent.width - 40px;
+                            height: parent.height;
+                            text: th.name;
+                            color: th.text;
+                            font-size: 11px;
+                            font-weight: parent.selected ? 700 : 500;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        TouchArea {
+                            clicked => {
+                                root.active-theme-id = th.id;
+                                root.theme-selected(th.id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- Section 2: Homescreen Grid (4x6 default + presets + custom) ----
+            Text {
+                text: "Homescreen Grid";
+                color: Theme.secondary-text;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: icons-card.preferred-height;
+
+                icons-card := VerticalLayout {
+                    width: parent.width;
+
+                    // Quick Grid Preset Pills (4x5, 4x6, 5x6, 5x7)
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 6px;
+
+                        GridPresetPill {
+                            horizontal-stretch: 1;
+                            label: "4×5";
+                            active: root.columns == 4 && root.rows == 5;
+                            clicked => {
+                                root.columns = 4;
+                                root.rows = 5;
+                                root.setting-changed();
+                            }
+                        }
+                        GridPresetPill {
+                            horizontal-stretch: 1;
+                            label: "4×6";
+                            active: root.columns == 4 && root.rows == 6;
+                            clicked => {
+                                root.columns = 4;
+                                root.rows = 6;
+                                root.setting-changed();
+                            }
+                        }
+                        GridPresetPill {
+                            horizontal-stretch: 1;
+                            label: "5×6";
+                            active: root.columns == 5 && root.rows == 6;
+                            clicked => {
+                                root.columns = 5;
+                                root.rows = 6;
+                                root.setting-changed();
+                            }
+                        }
+                        GridPresetPill {
+                            horizontal-stretch: 1;
+                            label: "5×7";
+                            active: root.columns == 5 && root.rows == 7;
+                            clicked => {
+                                root.columns = 5;
+                                root.rows = 7;
+                                root.setting-changed();
+                            }
+                        }
+                    }
+                    Divider {}
+                    SpinRow {
+                        label: "Columns";
+                        value <=> root.columns;
+                        min-value: 3;
+                        max-value: 6;
+                        value-changed => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    SpinRow {
+                        label: "Rows";
+                        value <=> root.rows;
+                        min-value: 4;
+                        max-value: 8;
+                        value-changed => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    SpinRow {
+                        label: "Icon size (px)";
+                        value <=> root.icon-size-px;
+                        min-value: 32;
+                        max-value: 72;
+                        step: 4;
+                        value-changed => { root.setting-changed(); }
+                    }
+                }
+            }
+
+            // ---- Section 3: Homescreen Behaviour ----
+            Text {
+                text: "Homescreen";
+                color: Theme.secondary-text;
+                font-size: 11.5px;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: home-card.preferred-height;
+
+                home-card := VerticalLayout {
+                    width: parent.width;
+                    SwitchRow {
+                        label: "Show labels on homescreen";
+                        checked <=> root.show-pages-labels;
+                        toggled => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    SwitchRow {
+                        label: "Show labels in favorites bar";
+                        checked <=> root.show-favourites-labels;
+                        toggled => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    SwitchRow {
+                        label: "Show favorites bar background";
+                        checked <=> root.show-favourites-background;
+                        toggled => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    SwitchRow {
+                        label: "Lock layout";
+                        checked <=> root.lock-layout;
+                        toggled => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    CycleRow {
+                        label: "Page transition effect";
+                        value-label: root.page-transition-effect == 0 ? "Slide"
+                            : (root.page-transition-effect == 2 ? "Fade"
+                            : (root.page-transition-effect == 3 ? "Stack" : "Slide"));
+                        cycle => {
+                            if (root.page-transition-effect == 0) {
+                                root.page-transition-effect = 2;
+                            } else if (root.page-transition-effect == 2) {
+                                root.page-transition-effect = 3;
+                            } else {
+                                root.page-transition-effect = 0;
+                            }
+                            root.setting-changed();
+                        }
+                    }
+                    Divider {}
+                    SwitchRow {
+                        label: "Double tap to lock device";
+                        checked <=> root.double-tap-to-lock;
+                        toggled => { root.setting-changed(); }
+                    }
+                    Divider {}
+                    CycleRow {
+                        label: "Wallpaper blur effect";
+                        value-label: root.wallpaper-blur-effect == 0 ? "None"
+                            : (root.wallpaper-blur-effect == 1 ? "Simple" : "Full");
+                        cycle => {
+                            root.wallpaper-blur-effect = mod(root.wallpaper-blur-effect + 1, 3);
+                            root.setting-changed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- TAB 1: Always-Visible, Crisp "About System" Screen ----
+    if root.active-tab == 1 : Flickable {
+        x: 0px;
+        y: root.top-padding + 80px;
+        width: parent.width;
+        height: max(0px, parent.height - self.y - min(root.bottom-padding, 14px));
+        content-width: parent.width;
+        content-height: about-col.preferred-height;
+        content-y <=> root.scroll-y;
+
+        about-col := VerticalLayout {
+            width: parent.width;
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 6px;
+
+            // Hero Branding Card: Distro SVG badge (52x52) + KDE Plasma logo + OS & copyright
+            Rectangle {
+                border-radius: 10px;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: hero-row.preferred-height;
+
+                hero-row := HorizontalLayout {
+                    width: parent.width;
+                    padding: 10px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    // Dual crisp 52x52 icon badges (Distro SVG + KDE Plasma)
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: center;
+
+                        if root.sys-has-distro-logo : Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            border-radius: 12px;
+                            background: Theme.field-bg;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Image {
+                                x: (parent.width - 38px) / 2;
+                                y: (parent.height - 38px) / 2;
+                                width: 38px;
+                                height: 38px;
+                                source: root.sys-distro-logo;
+                                image-fit: contain;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            border-radius: 12px;
+                            background: Theme.field-bg;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            Image {
+                                x: (parent.width - 38px) / 2;
+                                y: (parent.height - 38px) / 2;
+                                width: 38px;
+                                height: 38px;
+                                source: @image-url("icons/kde-logo.svg");
+                                image-fit: contain;
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 1px;
+
+                        Text {
+                            text: root.sys-os-name != ""
+                                ? (root.sys-os-version != "" ? (root.sys-os-name + " " + root.sys-os-version) : root.sys-os-name)
+                                : "Linux";
+                            color: Theme.text;
+                            font-size: 13.5px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "Rustma Plasma Mobile 6";
+                            color: Theme.accent;
+                            font-size: 11px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "© 2026 Kulesha Evgeniy";
+                            color: Theme.secondary-text;
+                            font-size: 10px;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+
+            // Software Card
+            Text {
+                text: "Software";
+                color: Theme.secondary-text;
+                font-size: 10.5px;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: sw-card.preferred-height;
+
+                sw-card := VerticalLayout {
+                    width: parent.width;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 4px;
+
+                    CompactKVRow { label: "Linux Kernel"; value: root.sys-kernel; }
+                    Divider {}
+                    CompactKVRow { label: "Graphics"; value: root.sys-window-system; }
+                    Divider {}
+                    CompactKVRow { label: "Hostname"; value: root.sys-hostname != "" ? root.sys-hostname : "localhost"; }
+                    if root.sys-uptime != "" : Divider {}
+                    if root.sys-uptime != "" : CompactKVRow { label: "Uptime"; value: root.sys-uptime; }
+                }
+            }
+
+            // Hardware Card
+            Text {
+                text: "Hardware";
+                color: Theme.secondary-text;
+                font-size: 10.5px;
+                font-weight: 700;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                height: hw-card.preferred-height;
+
+                hw-card := VerticalLayout {
+                    width: parent.width;
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 7px;
+                    padding-bottom: 7px;
+                    spacing: 5px;
+
+                    SpecRow {
+                        label: "Processor";
+                        value: root.sys-cpu-model;
+                        subtitle: root.sys-cpu-cores;
+                    }
+                    Divider {}
+                    SpecRow {
+                        label: "Graphics Processor";
+                        value: root.sys-gpu;
+                    }
+                    Divider {}
+                    SpecRow {
+                        label: "Memory";
+                        value: root.sys-memory;
+                        subtitle: root.sys-memory-detail;
+                    }
+                    Divider {}
+                    VerticalLayout {
+                        spacing: 4px;
+                        SpecRow {
+                            label: "Internal Storage";
+                            value: root.sys-storage != "" ? root.sys-storage : "Unavailable";
+                        }
+                        // Breeze progress bar for Internal Storage usage
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.field-bg;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            clip: true;
+
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width * clamp(root.sys-storage-pct, 0.0, 1.0);
+                                height: parent.height;
+                                border-radius: 3px;
+                                background: root.sys-storage-pct > 0.90
+                                    ? Theme.negative
+                                    : (root.sys-storage-pct > 0.78 ? Theme.warning : Theme.accent);
+                            }
+                        }
+                    }
+                    Divider {}
+                    SpecRow {
+                        label: "Cameras";
+                        value: root.sys-cameras != "" ? root.sys-cameras : "None detected";
+                    }
+                }
+            }
+
+            // Launch full System Settings button
+            Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: open-sys-ta.pressed ? Theme.accent-pressed : Theme.accent;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "Open System Settings";
+                    color: Theme.on-accent;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                open-sys-ta := TouchArea {
+                    clicked => { root.open-about-system(); }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2026 KDE Community
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+/// One launchable application, as supplied by the Rust host.
+export struct FolioApp {
+    name: string,
+    icon: image,
+    mini-icon: image,
+    storage-id: string,
+    running: bool,
+    category: string,
+    generic-name: string,
+    comment: string,
+}
+
+/// One search result shown in Folio's pull-down KRunner search overlay.
+export struct SearchResult {
+    title: string,
+    subtitle: string,
+    icon: image,
+    storage-id: string,
+    section: string,
+}
+
+/// An application or resizable folder placed on a home screen page cell.
+export struct PlacedItem {
+    app: FolioApp,
+    is-folder: bool,
+    folder-name: string,
+    folder-apps: [FolioApp],
+    page: int,
+    row: int,
+    column: int,
+    span-cols: int,
+    span-rows: int,
+}
+
+/// A drawer category with the applications that belong to it.
+export struct FolioCategory {
+    name: string,
+    apps: [FolioApp],
+}
+
+/// An open application window, shown as a card in the recent apps view.
+export struct RecentWindow {
+    id: string,
+    title: string,
+    name: string,
+    icon: image,
+    thumbnail: image,
+    has-thumbnail: bool,
+}
+
+/// One selectable theme shown in Folio's SettingsDialog Theme Switcher.
+export struct ThemeOption {
+    id: string,
+    name: string,
+    is-light: bool,
+    window-bg: color,
+    card-bg: color,
+    accent: color,
+    text: color,
+}

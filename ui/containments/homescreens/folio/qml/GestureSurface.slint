@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2026 KDE Community
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+/// Touch surface that forwards raw pointer events in window coordinates.
+/// All gesture decisions (tap, long press, swipes, drag and drop) are made in
+/// one place, FolioHomeScreen, like Plasma's HomeScreenState does.
+export component GestureSurface inherits Rectangle {
+    in property <bool> enabled: true;
+    out property <bool> pressed: touch.pressed;
+
+    callback down(x: length, y: length, right-button: bool);
+    callback moved(x: length, y: length);
+    callback up(x: length, y: length);
+
+    background: transparent;
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.down(self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y,
+                    event.button == PointerEventButton.right);
+            } else if (event.kind == PointerEventKind.up
+                || event.kind == PointerEventKind.cancel) {
+                root.up(self.absolute-position.x + self.mouse-x,
+                    self.absolute-position.y + self.mouse-y);
+            }
+        }
+
+        moved => {
+            root.moved(self.absolute-position.x + self.mouse-x,
+                self.absolute-position.y + self.mouse-y);
+        }
+    }
+}

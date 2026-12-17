@@ -1,0 +1,2415 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp, PlacedItem, FolioCategory, SearchResult, ThemeOption } from "AppData.slint";
+import { AppIconItem } from "AppIconItem.slint";
+import { FolderIcon } from "FolderIcon.slint";
+import { GestureSurface } from "GestureSurface.slint";
+import { AppDrawer } from "AppDrawer.slint";
+import { SearchOverlay } from "SearchOverlay.slint";
+import { FolioSettingsDialog } from "SettingsDialog.slint";
+
+// Folio home screen.
+//
+// Layout and behaviour follow plasma-mobile's FolioHomeScreen.qml:
+//  * pages of configurable columns x rows (content area is 95% of the page, centred),
+//  * a favourites bar at the bottom over a translucent scrim,
+//  * a page indicator (or an "arrow-up" when there is a single page),
+//  * an app drawer that follows the finger while swiping up from the pages,
+//  * a KRunner-style search overlay when swiping down from the pages,
+//  * 3x3 open folders with bold editable title above the translucent card,
+//  * settings mode on long-press of empty homescreen space (Wallpapers, Settings, Widgets),
+//  * long-press + drag and drop of icons between drawer, pages, folders and favourites,
+//    plus a top Remove drop bar and Breeze context menus.
+export component FolioHomeScreen inherits Rectangle {
+    background: transparent;
+
+    in property <length> top-margin: 0px;
+    in property <length> bottom-margin: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+    in property <bool> interactive: true;
+
+    in property <[PlacedItem]> placed: [];
+    in property <[FolioApp]> favorites: [];
+    in property <[FolioApp]> drawer-apps: [];
+    in property <[FolioCategory]> categories: [];
+    in property <[SearchResult]> search-results: [];
+    in property <int> page-count: 1;
+    in-out property <int> columns: 4;
+    in-out property <int> rows: 6;
+    in-out property <int> icon-size-px: 48;
+    in-out property <bool> show-pages-labels: true;
+    in-out property <bool> show-favourites-labels: false;
+    in-out property <bool> show-favourites-background: true;
+    in-out property <bool> lock-layout: false;
+    in-out property <int> page-transition-effect: 0;
+    in-out property <int> wallpaper-blur-effect: 0;
+    in-out property <bool> double-tap-to-lock: false;
+
+    // Breeze UI icons supplied by the Rust host.
+    in property <image> icon-search;
+    in property <image> icon-clear;
+    in property <image> icon-arrow-up;
+    in property <image> icon-remove;
+    in property <image> icon-info;
+    in property <image> icon-wallpaper;
+    in property <image> icon-settings;
+    in property <image> icon-widgets;
+    in property <image> icon-close;
+    in property <image> icon-back;
+
+    // Multi-Theme Switcher (passed through to SettingsDialog)
+    in property <[ThemeOption]> themes: [];
+    in-out property <string> active-theme-id: "breeze-dark";
+
+    // About this System info (shown in SettingsDialog)
+    in property <image> sys-distro-logo;
+    in property <bool> sys-has-distro-logo: false;
+    in property <string> sys-os-name: "";
+    in property <string> sys-os-version: "";
+    in property <string> sys-window-system: "Wayland · Slint";
+    in property <string> sys-kernel: "";
+    in property <string> sys-hostname: "";
+    in property <string> sys-uptime: "";
+    in property <string> sys-cpu-model: "";
+    in property <string> sys-cpu-cores: "";
+    in property <string> sys-memory: "";
+    in property <string> sys-memory-detail: "";
+    in property <string> sys-gpu: "";
+    in property <string> sys-storage: "";
+    in property <float> sys-storage-pct: 0.0;
+    in property <string> sys-cameras: "";
+
+    in-out property <string> search-text: "";
+    in-out property <string> krunner-query: "";
+    in-out property <string> active-folder-name: "";
+    out property <int> active-folder-index: root.open-folder;
+    in-out property <float> drawer-progress: 0;
+    in-out property <float> search-progress: 0;
+    in-out property <float> folder-progress: 0;
+    in-out property <float> settings-progress: 0;
+    in-out property <float> page-pos: 0;
+    out property <int> current-page: max(0, round(root.page-pos));
+
+    callback launch(storage-id: string);
+    callback search-changed(text: string);
+    callback krunner-query-changed(text: string);
+    callback place-app(storage-id: string, page: int, row: int, column: int, src-kind: int, src-index: int);
+    callback fav-app(storage-id: string, index: int, src-kind: int, src-index: int);
+    callback remove-delegate(kind: int, index: int);
+    callback merge-app(storage-id: string, page: int, row: int, column: int, src-kind: int, src-index: int);
+    callback rename-folder(index: int, name: string);
+    callback resize-folder(index: int, span-cols: int, span-rows: int);
+    callback folder-closed();
+    callback setting-changed();
+    callback theme-selected(id: string);
+    callback trigger-device-lock();
+    callback open-wallpaper-selector();
+    callback open-about-system();
+    callback request-keyboard(target: int);
+    pure callback cell-occupied(page: int, row: int, column: int) -> int;
+
+    private property <length> delegate-icon-size: root.icon-size-px * 1px;
+
+    // Animation targets.
+    private property <float> drawer-target: 0;
+    private property <float> search-target: 0;
+    private property <float> settings-target: 0;
+    private property <float> page-target: 0;
+    private property <float> tab-pos: 0;
+    private property <float> tab-target: 0;
+    private property <length> drawer-scroll: 0px;
+    private property <float> scroll-vel: 0;
+    private property <int> expanded-category: -1;
+    private property <float> expand-target: 0;
+    private property <float> expand-progress: 0;
+
+    // Open folder overlay.
+    private property <int> open-folder: -1;
+    private property <float> folder-target: 0;
+    private property <length> folder-ox: 0px;
+    private property <length> folder-oy: 0px;
+    private property <float> folder-page-pos: 0;
+    private property <float> folder-page-target: 0;
+
+    // Modal dialogs (Settings, Widgets, Confirm Folder Delete, App Info).
+    private property <bool> settings-dialog-open: false;
+    private property <int> settings-dialog-tab: 0;
+    private property <bool> widgets-sheet-open: false;
+    private property <bool> confirm-delete-open: false;
+    private property <int> confirm-delete-kind: 0;
+    private property <int> confirm-delete-index: -1;
+    private property <bool> app-info-open: false;
+    private property <FolioApp> app-info-item;
+
+    // iOS / HyperOS-style fluid app launch morph animation (x/y/w/h/radius/opacity only;
+    // avoids transform-scale + clip:true quirk on Slint software renderer).
+    private property <bool> launch-visible: false;
+    private property <float> launch-p: 0.0;
+    private property <float> launch-opacity: 1.0;
+    private property <image> launch-icon;
+    private property <string> launch-name: "";
+    private property <length> launch-origin-x: (root.width - 56px) / 2;
+    private property <length> launch-origin-y: (root.height - 56px) / 2;
+    private property <length> launch-origin-w: 56px;
+    private property <length> launch-origin-h: 56px;
+
+    // Double-tap tracking for double-tap-to-lock.
+    private property <bool> tap-armed: false;
+
+    // Gesture state.
+    // mode: 0 idle, 1 pressed (undecided), 2 page swipe, 3 drawer open drag,
+    //       4 drawer scroll, 5 drawer close drag, 6 icon drag, 7 tab swipe,
+    //       8 ignored, 9 search pull-down drag, 10 folder page swipe
+    private property <int> mode: 0;
+    // press-kind: 1 page icon, 2 favourite, 3 grid app, 4 pages bg, 5 category tile/expand,
+    //             6 drawer bg, 7 folder app, 8 folder backdrop, 9 folder card bg,
+    //             10 expanded category app, 11 direct app inside category card
+    private property <int> press-kind: 0;
+    private property <int> press-index: -1;
+    private property <bool> long-fired: false;
+    private property <length> start-x: 0px;
+    private property <length> start-y: 0px;
+    private property <length> last-x: 0px;
+    private property <length> last-y: 0px;
+    private property <length> cur-x: 0px;
+    private property <length> cur-y: 0px;
+    private property <float> vel-x: 0;
+    private property <float> vel-y: 0;
+    private property <float> start-page-pos: 0;
+    private property <float> start-folder-page-pos: 0;
+    private property <float> start-tab-pos: 0;
+    private property <length> start-scroll: 0px;
+    private property <length> slop: 10px;
+    private property <length> dx: root.cur-x - root.start-x;
+    private property <length> dy: root.cur-y - root.start-y;
+
+    // Drag and drop state.
+    private property <bool> dragging: false;
+    // drag-kind: 1 page, 2 favourite, 3 drawer, 4 folder app, 5 expanded app, 6 category card app
+    private property <int> drag-kind: 0;
+    private property <int> drag-index: -1;
+    private property <FolioApp> drag-app;
+    private property <bool> drag-is-folder: false;
+    private property <[FolioApp]> drag-folder-apps: [];
+    private property <length> drag-x: 0px;
+    private property <length> drag-y: 0px;
+    // drop-kind: 0 none, 1 page cell, 2 favourites, 3 merge into folder, 4 remove zone
+    private property <int> drop-kind: 0;
+    private property <int> drop-page: 0;
+    private property <int> drop-row: 0;
+    private property <int> drop-col: 0;
+    private property <int> drop-fav-index: 0;
+    private property <int> edge-dir: 0;
+
+    // Context menu state.
+    private property <bool> menu-open: false;
+    private property <int> menu-kind: 0;
+    private property <int> menu-index: -1;
+    private property <bool> menu-is-folder: false;
+    private property <length> menu-x: 0px;
+    private property <length> menu-y: 0px;
+
+    // Geometry (HomeScreenState equivalents).
+    private property <bool> in-drawer: root.drawer-progress > 0.5;
+    private property <bool> in-search: root.search-progress > 0.5;
+    private property <bool> in-settings: root.settings-progress > 0.5;
+    private property <int> max-page: root.dragging ? root.page-count : root.page-count - 1;
+    private property <length> label-height: 15px;
+    private property <length> fav-h:
+        max(Theme.grid-unit * 5, root.delegate-icon-size + Theme.small-spacing + root.label-height + Theme.grid-unit);
+    private property <length> fav-distance: max(Theme.grid-unit * 2 - root.bottom-margin, 0px);
+    private property <length> fav-y: root.height - root.bottom-margin - root.fav-distance - root.fav-h;
+    private property <length> pages-x: root.left-margin;
+    private property <length> pages-y: root.top-margin;
+    private property <length> pages-w: max(0px, root.width - root.left-margin - root.right-margin);
+    private property <length> pages-h: max(0px, root.fav-y - Theme.large-spacing - root.pages-y);
+    private property <length> content-w: round(root.pages-w / 1px * 0.95) * 1px;
+    private property <length> content-h: round(root.pages-h / 1px * 0.95) * 1px;
+    private property <length> cell-w: round(root.content-w / 1px / root.columns) * 1px;
+    private property <length> cell-h: round(root.content-h / 1px / root.rows) * 1px;
+    private property <length> grid-x: root.pages-x + (root.pages-w - root.content-w) / 2;
+    private property <length> grid-y: root.pages-y + (root.pages-h - root.content-h) / 2;
+    private property <length> fav-center: root.left-margin + (root.width - root.left-margin - root.right-margin) / 2;
+    private property <int> fav-slots: root.favorites.length - (root.dragging && root.drag-kind == 2 ? 1 : 0);
+    private property <length> icon-size:
+        min(root.delegate-icon-size, max(24px, min(root.cell-w - 14px,
+            root.cell-h - root.label-height - Theme.small-spacing - 12px)));
+    private property <float> overlay-max:
+        max(root.drawer-progress, max(root.search-progress, root.folder-progress));
+    private property <float> main-opacity: 1.0 - min(1.0, root.overlay-max * 2.0);
+    private property <float> main-scale-factor: max(root.drawer-progress, root.search-progress);
+    private property <float> settings-home-scale: 1.0 - root.settings-progress * 0.2;
+
+    private property <[FolioApp]> expanded-apps:
+        root.expanded-category >= 0 && root.expanded-category < root.categories.length
+            ? root.categories[root.expanded-category].apps
+            : [];
+
+    // Open folder overlay geometry (matches FolderView.qml + homescreenstate.cpp: 3x3 grid!).
+    private property <int> folder-cols:
+        max(2, round(min(root.width, root.height) * 0.6 / max(24px, root.delegate-icon-size) * 0.6));
+    private property <int> folder-per-page: root.folder-cols * root.folder-cols;
+    private property <int> folder-count:
+        root.open-folder >= 0 && root.open-folder < root.placed.length
+            ? root.placed[root.open-folder].folder-apps.length : 0;
+    private property <int> folder-page-count: max(1, ceil(root.folder-count / root.folder-per-page));
+    private property <length> folder-margin: Theme.large-spacing;
+    private property <length> folder-max-len:
+        min(root.width - Theme.grid-unit * 3, root.height - root.top-margin - root.bottom-margin - Theme.grid-unit * 4);
+    private property <length> folder-page-size:
+        min(root.folder-max-len, (root.delegate-icon-size + Theme.grid-unit * 3) * root.folder-cols + Theme.grid-unit * 2);
+    private property <length> folder-w: max(120px, root.folder-page-size - root.folder-margin * 2);
+    private property <length> folder-h: max(120px, root.folder-page-size);
+    private property <length> folder-cell-w: (root.folder-w - 2 * root.folder-margin) / root.folder-cols;
+    private property <length> folder-cell-h: (root.folder-h - 2 * root.folder-margin) / root.folder-cols;
+    private property <length> folder-x: (root.width - root.folder-w) / 2;
+    private property <length> folder-y:
+        root.top-margin + (root.height - root.top-margin - root.bottom-margin - root.folder-h) / 2;
+
+    // Can drop onto the top "Remove" zone when dragging an existing placed/fav/folder item.
+    private property <bool> can-drop-remove:
+        root.dragging && (root.drag-kind == 1 || root.drag-kind == 2 || root.drag-kind == 4);
+
+    // ---- public helpers ----------------------------------------------------
+
+    public function home-action() {
+        if (root.dragging) {
+            root.cancel-drag();
+        } else if (root.confirm-delete-open) {
+            root.confirm-delete-open = false;
+        } else if (root.app-info-open) {
+            root.app-info-open = false;
+        } else if (root.settings-dialog-open) {
+            root.settings-dialog-open = false;
+        } else if (root.widgets-sheet-open) {
+            root.widgets-sheet-open = false;
+        } else if (root.menu-open) {
+            root.menu-open = false;
+        } else if (root.settings-target > 0.5) {
+            root.settings-target = 0;
+        } else if (root.search-target > 0.5) {
+            root.close-search();
+        } else if (root.folder-target > 0.5) {
+            root.close-folder();
+        } else if (root.drawer-progress > 0.5 || root.drawer-target > 0.5) {
+            if (root.expand-target > 0.5) {
+                root.close-category();
+            } else {
+                root.drawer-target = 0;
+            }
+        } else if (round(root.page-pos) > 0) {
+            root.page-target = 0;
+        } else {
+            root.drawer-target = 1;
+        }
+    }
+
+    public function cancel-drag() {
+        long-timer.stop();
+        root.live = false;
+        root.dragging = false;
+        root.edge-dir = 0;
+        root.drop-kind = 0;
+        root.mode = 0;
+        root.long-fired = false;
+        root.finish-folder();
+    }
+
+    public function go-home() {
+        root.cancel-drag();
+        launch-fade-timer.stop();
+        launch-reset-timer.stop();
+        root.launch-visible = false;
+        root.launch-p = 0.0;
+        root.launch-opacity = 1.0;
+        root.menu-open = false;
+        root.confirm-delete-open = false;
+        root.app-info-open = false;
+        root.settings-dialog-open = false;
+        root.widgets-sheet-open = false;
+        root.settings-target = 0;
+        root.close-search();
+        root.close-folder();
+        root.expand-target = 0;
+        root.drawer-target = 0;
+        root.page-target = 0;
+        root.request-keyboard(0);
+    }
+
+    public function close-transients() {
+        root.cancel-drag();
+        launch-fade-timer.stop();
+        launch-reset-timer.stop();
+        root.launch-visible = false;
+        root.launch-p = 0.0;
+        root.launch-opacity = 1.0;
+        root.menu-open = false;
+        root.confirm-delete-open = false;
+        root.app-info-open = false;
+        root.settings-dialog-open = false;
+        root.widgets-sheet-open = false;
+        root.settings-target = 0;
+        root.close-search();
+        root.close-folder();
+        root.expand-target = 0;
+        root.drawer-target = 0;
+        root.request-keyboard(0);
+    }
+
+    function launch-from-rect(app: FolioApp, ox: length, oy: length, ow: length, oh: length) {
+        launch-fade-timer.stop();
+        launch-reset-timer.stop();
+        root.launch-icon = app.icon;
+        root.launch-name = app.name;
+        root.launch-origin-w = clamp(ow, 36px, 84px);
+        root.launch-origin-h = clamp(oh, 36px, 84px);
+        root.launch-origin-x = clamp(ox, 8px, max(8px, root.width - root.launch-origin-w - 8px));
+        root.launch-origin-y = clamp(oy, 8px, max(8px, root.height - root.launch-origin-h - 8px));
+        root.launch-visible = true;
+        root.launch-opacity = 1.0;
+        root.launch-p = 1.0;
+        launch-fade-timer.restart();
+        launch-reset-timer.restart();
+        root.launch(app.storage-id);
+    }
+
+    function launch-with-feedback(app: FolioApp, cx: length, cy: length) {
+        root.launch-from-rect(
+            app,
+            cx - root.icon-size / 2,
+            cy - root.icon-size / 2,
+            max(48px, root.icon-size),
+            max(48px, root.icon-size),
+        );
+    }
+
+    public function debug-preview-launch-anim() {
+        root.live = true;
+        root.drawer-target = 0;
+        root.drawer-progress = 0;
+        root.search-target = 0;
+        root.search-progress = 0;
+        root.folder-target = 0;
+        root.folder-progress = 0;
+        root.settings-target = 0;
+        root.settings-progress = 0;
+        if (root.placed.length > 0 && !root.placed[0].is-folder) {
+            root.launch-icon = root.placed[0].app.icon;
+            root.launch-name = root.placed[0].app.name;
+            root.launch-origin-x = root.grid-x + root.placed[0].column * root.cell-w + (root.cell-w - 56px) / 2;
+            root.launch-origin-y = root.grid-y + root.placed[0].row * root.cell-h + 8px;
+        } else if (root.drawer-apps.length > 0) {
+            root.launch-icon = root.drawer-apps[0].icon;
+            root.launch-name = root.drawer-apps[0].name;
+            root.launch-origin-x = 24px;
+            root.launch-origin-y = 84px;
+        }
+        root.launch-origin-w = 56px;
+        root.launch-origin-h = 56px;
+        root.launch-visible = true;
+        root.launch-p = 0.56;
+        root.launch-opacity = 1.0;
+        root.live = false;
+    }
+
+    // ---- debug / test state hooks (instant snap for headless screenshots) ---
+
+    public function debug-open-drawer(tab: int) {
+        root.live = true;
+        root.search-target = 0;
+        root.search-progress = 0;
+        root.folder-target = 0;
+        root.folder-progress = 0;
+        root.settings-target = 0;
+        root.settings-progress = 0;
+        root.expand-target = 0;
+        root.expand-progress = 0;
+        root.expanded-category = -1;
+        root.tab-target = tab;
+        root.tab-pos = tab;
+        root.drawer-target = 1;
+        root.drawer-progress = 1;
+        root.live = false;
+    }
+
+    public function debug-open-expanded-category(index: int) {
+        root.debug-open-drawer(1);
+        if (index >= 0 && index < root.categories.length) {
+            root.live = true;
+            root.expanded-category = index;
+            root.expand-target = 1;
+            root.expand-progress = 1;
+            root.live = false;
+        }
+    }
+
+    public function debug-open-folder(index: int) {
+        if (index >= 0 && index < root.placed.length && root.placed[index].is-folder) {
+            root.live = true;
+            root.drawer-target = 0;
+            root.drawer-progress = 0;
+            root.search-target = 0;
+            root.search-progress = 0;
+            root.settings-target = 0;
+            root.settings-progress = 0;
+            root.open-folder = index;
+            root.folder-ox = root.folder-x + root.folder-w / 2;
+            root.folder-oy = root.folder-y + root.folder-h / 2;
+            root.active-folder-name = root.placed[index].folder-name;
+            root.folder-page-pos = 0;
+            root.folder-page-target = 0;
+            root.folder-target = 1;
+            root.folder-progress = 1;
+            root.live = false;
+        }
+    }
+
+    public function debug-open-search(initial-query: string) {
+        root.live = true;
+        root.drawer-target = 0;
+        root.drawer-progress = 0;
+        root.folder-target = 0;
+        root.folder-progress = 0;
+        root.settings-target = 0;
+        root.settings-progress = 0;
+        root.search-target = 1;
+        root.search-progress = 1;
+        if (initial-query != "") {
+            root.krunner-query = initial-query;
+            root.krunner-query-changed(initial-query);
+        }
+        root.live = false;
+    }
+
+    public function debug-open-settings() {
+        root.live = true;
+        root.drawer-target = 0;
+        root.drawer-progress = 0;
+        root.search-target = 0;
+        root.search-progress = 0;
+        root.folder-target = 0;
+        root.folder-progress = 0;
+        root.settings-target = 1;
+        root.settings-progress = 1;
+        root.live = false;
+    }
+
+    public function debug-open-settings-dialog() {
+        root.debug-open-settings();
+        root.settings-dialog-tab = 0;
+        root.settings-dialog-open = true;
+    }
+
+    public function debug-open-about-dialog() {
+        root.debug-open-settings();
+        root.settings-dialog-tab = 1;
+        root.settings-dialog-open = true;
+    }
+
+    function close-category() {
+        root.expand-target = 0;
+        root.drawer-scroll = 0px;
+    }
+
+    function close-search() {
+        root.search-target = 0;
+        search-overlay.clear-query();
+        root.request-keyboard(0);
+    }
+
+    function open-folder-at(index: int) {
+        root.open-folder = index;
+        root.folder-ox = root.grid-x + (root.placed[index].page - root.page-pos) * root.pages-w
+            + root.placed[index].column * root.cell-w
+            + clamp(root.placed[index].span-cols, 1, 2) * root.cell-w / 2;
+        root.folder-oy = root.grid-y + root.placed[index].row * root.cell-h
+            + clamp(root.placed[index].span-rows, 1, 2) * root.cell-h / 2;
+        root.active-folder-name = root.placed[index].folder-name;
+        root.folder-page-pos = 0;
+        root.folder-page-target = 0;
+        root.folder-target = 1;
+    }
+
+    function close-folder() {
+        root.folder-target = 0;
+        folder-title.clear-focus();
+        root.request-keyboard(0);
+    }
+
+    // ---- gesture engine ------------------------------------------------------
+
+    function g-down(kind: int, index: int, ax: length, ay: length, right: bool) {
+        if (root.interactive && !root.settings-dialog-open && !root.widgets-sheet-open
+            && !root.confirm-delete-open && !root.app-info-open) {
+            root.menu-open = false;
+            root.live = true;
+            root.mode = 1;
+            root.press-kind = kind;
+            root.press-index = index;
+            root.start-x = ax - root.absolute-position.x;
+            root.start-y = ay - root.absolute-position.y;
+            root.cur-x = root.start-x;
+            root.cur-y = root.start-y;
+            root.last-x = root.start-x;
+            root.last-y = root.start-y;
+            root.vel-x = 0;
+            root.vel-y = 0;
+            root.start-page-pos = root.page-pos;
+            root.start-folder-page-pos = root.folder-page-pos;
+            root.start-tab-pos = root.tab-pos;
+            root.start-scroll = root.drawer-scroll;
+            root.long-fired = false;
+            // Freeze running animations where they are.
+            root.drawer-target = root.drawer-progress;
+            root.search-target = root.search-progress;
+            root.page-target = root.page-pos;
+            root.folder-page-target = root.folder-page-pos;
+            root.tab-target = root.tab-pos;
+            root.scroll-vel = 0;
+            if (right) {
+                root.g-long();
+            } else if (kind == 1 || kind == 2 || kind == 3 || kind == 4 || kind == 7 || kind == 10 || kind == 11) {
+                long-timer.restart();
+            }
+        }
+    }
+
+    function g-long() {
+        long-timer.stop();
+        if (root.mode == 1) {
+            root.long-fired = true;
+            if (root.press-kind == 4) {
+                // Long-press on empty homescreen enters Settings mode (HomeScreenPages.qml).
+                if (!root.in-drawer && !root.in-search && root.folder-target < 0.5) {
+                    root.settings-target = 1;
+                    root.mode = 8;
+                }
+            } else if (!root.lock-layout) {
+                if (root.press-kind == 3) {
+                    root.begin-drag(3, root.press-index);
+                } else if (root.press-kind == 10) {
+                    root.begin-drag(5, root.press-index);
+                } else if (root.press-kind == 11) {
+                    root.begin-drag(6, root.press-index);
+                } else if (root.press-kind == 7) {
+                    root.open-menu(4, root.open-folder * 100 + root.press-index);
+                } else if (root.press-kind == 1 || root.press-kind == 2) {
+                    root.open-menu(root.press-kind, root.press-index);
+                }
+            } else if (root.press-kind == 1 || root.press-kind == 2 || root.press-kind == 7) {
+                // Even with lock-layout enabled, App info menu is still accessible.
+                root.open-menu(root.press-kind == 7 ? 4 : root.press-kind,
+                    root.press-kind == 7 ? root.open-folder * 100 + root.press-index : root.press-index);
+            }
+        }
+    }
+
+    function open-menu(kind: int, index: int) {
+        root.menu-kind = kind;
+        root.menu-index = index;
+        root.menu-is-folder = (kind == 1 && index >= 0 && index < root.placed.length && root.placed[index].is-folder);
+        if (kind == 1) {
+            root.menu-x = root.grid-x + (root.placed[index].page - root.page-pos) * root.pages-w
+                + root.placed[index].column * root.cell-w + root.cell-w / 2;
+            root.menu-y = clamp(
+                root.grid-y + (root.placed[index].row + 1) * root.cell-h - Theme.large-spacing,
+                root.top-margin + Theme.large-spacing,
+                root.height - 110px
+            );
+        } else if (kind == 2) {
+            root.menu-x = root.fav-center + root.cell-w * (index - root.favorites.length / 2.0) + root.cell-w / 2;
+            root.menu-y = root.fav-y - 96px;
+        } else {
+            root.menu-x = root.cur-x;
+            root.menu-y = clamp(root.cur-y + 12px, root.top-margin + Theme.large-spacing, root.height - 110px);
+        }
+        root.menu-open = true;
+    }
+
+    function begin-drag(kind: int, index: int) {
+        root.menu-open = false;
+        root.dragging = true;
+        root.drag-kind = kind;
+        root.drag-index = index;
+        root.drag-is-folder = false;
+        if (kind == 1) {
+            root.drag-app = root.placed[index].app;
+            root.drag-is-folder = root.placed[index].is-folder;
+            root.drag-folder-apps = root.placed[index].folder-apps;
+        } else if (kind == 2) {
+            root.drag-app = root.favorites[index];
+        } else if (kind == 3) {
+            root.drag-app = root.drawer-apps[index];
+            root.drawer-target = 0;
+        } else if (kind == 4) {
+            // Dragging an app out of the open folder (index = folder * 100 + app).
+            root.drag-app = root.placed[floor(index / 100)].folder-apps[index - floor(index / 100) * 100];
+            root.close-folder();
+        } else if (kind == 5) {
+            root.drag-app = root.expanded-apps[index];
+            root.drawer-target = 0;
+        } else if (kind == 6) {
+            // Dragging an app directly out of a category card (index = cat * 100 + app).
+            root.drag-app = root.categories[floor(index / 100)].apps[index - floor(index / 100) * 100];
+            root.drawer-target = 0;
+        }
+        root.mode = 6;
+        root.update-drag();
+    }
+
+    function update-drag() {
+        root.drag-x = root.cur-x;
+        root.drag-y = root.cur-y;
+
+        if (root.cur-x < root.left-margin + Theme.grid-unit) {
+            root.edge-dir = -1;
+        } else if (root.cur-x > root.width - root.right-margin - Theme.grid-unit) {
+            root.edge-dir = 1;
+        } else {
+            root.edge-dir = 0;
+        }
+
+        if (root.can-drop-remove && root.cur-y < root.top-margin + 54px) {
+            // Over the top Remove drop bar.
+            root.drop-kind = 4;
+        } else if (root.cur-y > root.fav-y - Theme.grid-unit * 0.5) {
+            // Over the favourites bar.
+            root.drop-kind = (root.fav-slots < root.columns && !root.drag-is-folder) ? 2 : 0;
+            root.drop-fav-index = clamp(round((root.cur-x - root.fav-center) / root.cell-w + root.fav-slots / 2.0),
+                0, root.fav-slots);
+        } else {
+            root.drop-page = clamp(round(root.page-pos), 0, root.max-page);
+            root.drop-col = clamp(floor((root.cur-x - root.grid-x
+                - (root.drop-page - root.page-pos) * root.pages-w) / root.cell-w), 0, root.columns - 1);
+            root.drop-row = clamp(floor((root.cur-y - root.grid-y) / root.cell-h), 0, root.rows - 1);
+            if (root.cell-occupied(root.drop-page, root.drop-row, root.drop-col) < 0
+                || (root.drag-kind == 1
+                    && root.cell-occupied(root.drop-page, root.drop-row, root.drop-col) == root.drag-index)) {
+                root.drop-kind = 1;
+            } else if (!root.drag-is-folder) {
+                // Dropping an app onto another app/folder makes or fills a folder.
+                root.drop-kind = 3;
+            } else {
+                root.drop-kind = 0;
+            }
+        }
+    }
+
+    function g-moved(ax: length, ay: length) {
+        if (root.mode != 0) {
+            root.cur-x = ax - root.absolute-position.x;
+            root.cur-y = ay - root.absolute-position.y;
+            root.vel-x = root.vel-x * 0.5 + (root.cur-x - root.last-x) / 1px * 0.5;
+            root.vel-y = root.vel-y * 0.5 + (root.cur-y - root.last-y) / 1px * 0.5;
+            root.last-x = root.cur-x;
+            root.last-y = root.cur-y;
+
+            if (root.mode == 1) {
+                if (abs(root.dx) > root.slop || abs(root.dy) > root.slop) {
+                    long-timer.stop();
+                    if (root.long-fired && !root.lock-layout && (root.press-kind == 1 || root.press-kind == 2)) {
+                        root.begin-drag(root.press-kind, root.press-index);
+                    } else if (root.long-fired && !root.lock-layout && root.press-kind == 7) {
+                        root.begin-drag(4, root.open-folder * 100 + root.press-index);
+                    } else if (root.folder-target > 0.5) {
+                        if (abs(root.dx) > abs(root.dy) && root.folder-page-count > 1) {
+                            root.mode = 10;
+                        } else {
+                            root.mode = 8;
+                        }
+                    } else if (root.in-settings) {
+                        if (abs(root.dx) >= abs(root.dy)) {
+                            root.mode = 2;
+                        } else {
+                            root.mode = 8;
+                        }
+                    } else if (!root.in-drawer) {
+                        if (abs(root.dy) > abs(root.dx) && root.dy < 0px) {
+                            root.mode = 3;
+                        } else if (abs(root.dy) > abs(root.dx) && root.dy > 0px) {
+                            // Swipe down from homescreen opens Search overlay (KRunnerScreen).
+                            root.mode = 9;
+                        } else if (abs(root.dx) >= abs(root.dy)) {
+                            root.mode = 2;
+                        } else {
+                            root.mode = 8;
+                        }
+                    } else {
+                        if (abs(root.dx) > abs(root.dy) && root.expand-target < 0.5 && root.search-text == "") {
+                            root.mode = 7;
+                        } else if (root.drawer-scroll <= 1px && root.dy > 0px && root.expand-target < 0.5) {
+                            root.mode = 5;
+                        } else {
+                            root.mode = 4;
+                        }
+                    }
+                }
+            }
+
+            if (root.mode == 2) {
+                root.page-pos = clamp(root.start-page-pos - root.dx / root.pages-w, -0.3, root.max-page + 0.3);
+                root.page-target = root.page-pos;
+            } else if (root.mode == 3) {
+                root.drawer-progress = clamp(-root.dy / (root.height * 0.4), 0.0, 1.0);
+                root.drawer-target = root.drawer-progress;
+            } else if (root.mode == 5) {
+                root.drawer-progress = clamp(1.0 - root.dy / (root.height * 0.4), 0.0, 1.0);
+                root.drawer-target = root.drawer-progress;
+            } else if (root.mode == 9) {
+                root.search-progress = clamp(root.dy / (root.height * 0.35), 0.0, 1.0);
+                root.search-target = root.search-progress;
+            } else if (root.mode == 4) {
+                root.drawer-scroll = clamp(root.start-scroll - root.dy, 0px, drawer.max-scroll);
+            } else if (root.mode == 7) {
+                root.tab-pos = clamp(root.start-tab-pos - root.dx / root.width, 0.0, 1.0);
+                root.tab-target = root.tab-pos;
+            } else if (root.mode == 10) {
+                root.folder-page-pos = clamp(
+                    root.start-folder-page-pos - root.dx / root.folder-w,
+                    -0.25,
+                    root.folder-page-count - 1 + 0.25
+                );
+                root.folder-page-target = root.folder-page-pos;
+            } else if (root.mode == 6) {
+                root.update-drag();
+            }
+        }
+    }
+
+    function g-up(ax: length, ay: length) {
+        long-timer.stop();
+        root.live = false;
+        root.cur-x = ax - root.absolute-position.x;
+        root.cur-y = ay - root.absolute-position.y;
+
+        if (root.mode == 1) {
+            if (!root.long-fired) {
+                if (root.in-settings && root.press-kind == 4) {
+                    root.settings-target = 0;
+                } else if (root.press-kind == 4) {
+                    // Double-tap empty homescreen space to lock device (if enabled).
+                    if (root.double-tap-to-lock) {
+                        if (root.tap-armed) {
+                            root.tap-armed = false;
+                            double-tap-timer.stop();
+                            root.trigger-device-lock();
+                        } else {
+                            root.tap-armed = true;
+                            double-tap-timer.restart();
+                        }
+                    }
+                } else if (root.press-kind == 1) {
+                    if (root.placed[root.press-index].is-folder) {
+                        root.open-folder-at(root.press-index);
+                    } else {
+                        root.launch-with-feedback(root.placed[root.press-index].app, root.cur-x, root.cur-y);
+                    }
+                } else if (root.press-kind == 2) {
+                    root.launch-with-feedback(root.favorites[root.press-index], root.cur-x, root.cur-y);
+                } else if (root.press-kind == 3) {
+                    root.launch-with-feedback(root.drawer-apps[root.press-index], root.cur-x, root.cur-y);
+                    root.drawer-target = 0;
+                } else if (root.press-kind == 10) {
+                    root.launch-with-feedback(root.expanded-apps[root.press-index], root.cur-x, root.cur-y);
+                    root.drawer-target = 0;
+                } else if (root.press-kind == 11) {
+                    // Direct app tap inside a category card!
+                    root.launch-with-feedback(
+                        root.categories[floor(root.press-index / 100)]
+                            .apps[root.press-index - floor(root.press-index / 100) * 100],
+                        root.cur-x,
+                        root.cur-y
+                    );
+                    root.drawer-target = 0;
+                } else if (root.press-kind == 5) {
+                    root.expanded-category = root.press-index;
+                    root.drawer-scroll = 0px;
+                    root.expand-target = 1;
+                } else if (root.press-kind == 6 && root.expand-target > 0.5) {
+                    root.close-category();
+                } else if (root.press-kind == 7) {
+                    root.launch-with-feedback(root.placed[root.open-folder].folder-apps[root.press-index], root.cur-x, root.cur-y);
+                    root.close-folder();
+                } else if (root.press-kind == 8) {
+                    root.close-folder();
+                }
+            }
+            root.settle();
+        } else if (root.mode == 2) {
+            if (root.vel-x < -5) {
+                root.page-target = clamp(floor(root.start-page-pos + 0.5) + 1, 0, root.max-page);
+            } else if (root.vel-x > 5) {
+                root.page-target = clamp(floor(root.start-page-pos + 0.5) - 1, 0, root.max-page);
+            } else {
+                root.page-target = clamp(round(root.page-pos), 0, root.max-page);
+            }
+            root.settle-drawer();
+        } else if (root.mode == 3) {
+            root.drawer-target = (root.drawer-progress > 0.3 || root.vel-y < -8) && root.vel-y < 8 ? 1 : 0;
+        } else if (root.mode == 5) {
+            root.drawer-target = (root.drawer-progress > 0.7 || root.vel-y < -8) && root.vel-y < 8 ? 1 : 0;
+        } else if (root.mode == 9) {
+            root.search-target = (root.search-progress > 0.3 || root.vel-y > 8) && root.vel-y > -8 ? 1 : 0;
+            if (root.search-target > 0.5) {
+                search-overlay.request-focus();
+            }
+        } else if (root.mode == 4) {
+            root.scroll-vel = clamp(-root.vel-y, -60.0, 60.0);
+            root.settle();
+        } else if (root.mode == 7) {
+            if (root.vel-x < -5) {
+                root.tab-target = 1;
+            } else if (root.vel-x > 5) {
+                root.tab-target = 0;
+            } else {
+                root.tab-target = root.tab-pos > 0.5 ? 1 : 0;
+            }
+            root.drawer-scroll = 0px;
+        } else if (root.mode == 10) {
+            if (root.vel-x < -5) {
+                root.folder-page-target = clamp(floor(root.start-folder-page-pos + 0.5) + 1, 0, root.folder-page-count - 1);
+            } else if (root.vel-x > 5) {
+                root.folder-page-target = clamp(floor(root.start-folder-page-pos + 0.5) - 1, 0, root.folder-page-count - 1);
+            } else {
+                root.folder-page-target = clamp(round(root.folder-page-pos), 0, root.folder-page-count - 1);
+            }
+        } else if (root.mode == 6) {
+            if (root.drop-kind == 4) {
+                // Dropped onto the top Remove bar.
+                root.remove-delegate(root.drag-kind, root.drag-index);
+            } else if (root.drop-kind == 1) {
+                root.place-app(root.drag-app.storage-id, root.drop-page, root.drop-row, root.drop-col,
+                    root.drag-kind, root.drag-index);
+            } else if (root.drop-kind == 3) {
+                root.merge-app(root.drag-app.storage-id, root.drop-page, root.drop-row, root.drop-col,
+                    root.drag-kind, root.drag-index);
+            } else if (root.drop-kind == 2) {
+                root.fav-app(root.drag-app.storage-id, root.drop-fav-index, root.drag-kind, root.drag-index);
+            }
+            root.dragging = false;
+            root.edge-dir = 0;
+            root.drop-kind = 0;
+            root.page-target = clamp(round(root.page-pos), 0, root.page-count - 1);
+            root.finish-folder();
+        }
+        root.mode = 0;
+    }
+
+    function settle-drawer() {
+        root.drawer-target = root.drawer-progress > 0.5 ? 1 : 0;
+        root.search-target = root.search-progress > 0.5 ? 1 : 0;
+    }
+
+    function settle() {
+        root.settle-drawer();
+        root.page-target = clamp(round(root.page-pos), 0, root.max-page);
+        root.tab-target = root.tab-pos > 0.5 ? 1 : 0;
+    }
+
+    // ---- timers ----------------------------------------------------------------
+
+    long-timer := Timer {
+        interval: 450ms;
+        running: false;
+        triggered => {
+            root.g-long();
+        }
+    }
+
+    double-tap-timer := Timer {
+        interval: 350ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.tap-armed = false;
+        }
+    }
+
+    // Auto-switch pages while an icon is held at the screen edge.
+    edge-timer := Timer {
+        interval: 700ms;
+        running: root.dragging && root.edge-dir != 0;
+        triggered => {
+            root.page-target = clamp(round(root.page-target) + root.edge-dir, 0, root.max-page);
+        }
+    }
+
+    // Kinetic scrolling of the drawer.
+    anim-timer := Timer {
+        interval: 16ms;
+        running: root.scroll-vel != 0;
+        triggered => {
+            root.drawer-scroll = clamp(root.drawer-scroll + root.scroll-vel * 1px, 0px, drawer.max-scroll);
+            root.scroll-vel = root.scroll-vel * 0.94;
+            if (abs(root.scroll-vel) < 0.3
+                || (root.drawer-scroll <= 0px && root.scroll-vel < 0)
+                || (root.drawer-scroll >= drawer.max-scroll && root.scroll-vel > 0)) {
+                root.scroll-vel = 0;
+            }
+        }
+    }
+
+    launch-fade-timer := Timer {
+        interval: 280ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.launch-opacity = 0.0;
+        }
+    }
+
+    launch-reset-timer := Timer {
+        interval: 430ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.launch-visible = false;
+            root.launch-p = 0.0;
+            root.launch-opacity = 1.0;
+        }
+    }
+
+    // ---- animation plumbing ------------------------------------------------
+    private property <bool> live: false;
+
+    animate launch-p {
+        duration: (!root.launch-visible || root.live) ? 0ms : 280ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    animate launch-opacity {
+        duration: (!root.launch-visible || root.live) ? 0ms : 140ms;
+        easing: ease-out;
+    }
+
+    animate drawer-progress { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate search-progress { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate settings-progress { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate page-pos { duration: root.live ? 0ms : 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate folder-page-pos { duration: root.live ? 0ms : 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate tab-pos { duration: root.live ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate expand-progress { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate folder-progress { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
+    changed drawer-target => {
+        root.drawer-progress = root.drawer-target;
+        if (root.drawer-target > 0.5 && root.dragging && root.drag-kind != 3 && root.drag-kind != 5 && root.drag-kind != 6) {
+            root.cancel-drag();
+        }
+    }
+    changed search-target => { root.search-progress = root.search-target; }
+    changed settings-target => { root.settings-progress = root.settings-target; }
+    changed page-target => { root.page-pos = root.page-target; }
+    changed folder-page-target => { root.folder-page-pos = root.folder-page-target; }
+    changed tab-target => { root.tab-pos = root.tab-target; }
+    changed expand-target => { root.expand-progress = root.expand-target; }
+    changed folder-target => { root.folder-progress = root.folder-target; }
+
+    changed drawer-progress => {
+        if (root.drawer-progress > 0.5 && root.dragging && root.drag-kind != 3 && root.drag-kind != 5 && root.drag-kind != 6) {
+            root.cancel-drag();
+        }
+        if (root.drawer-progress == 0 && root.drawer-target == 0) {
+            root.drawer-scroll = 0px;
+            root.expand-target = 0;
+            root.expand-progress = 0;
+            root.expanded-category = -1;
+            if (root.search-text != "") {
+                root.search-text = "";
+                root.search-changed("");
+            }
+        }
+    }
+
+    changed expand-progress => {
+        if (root.expand-progress == 0 && root.expand-target == 0) {
+            root.expanded-category = -1;
+        }
+    }
+
+    changed folder-progress => {
+        root.finish-folder();
+    }
+
+    function finish-folder() {
+        if (root.folder-progress == 0 && root.folder-target == 0 && root.open-folder != -1
+            && !(root.dragging && root.drag-kind == 4)) {
+            root.open-folder = -1;
+            root.folder-closed();
+        }
+    }
+
+    // ---- visuals -------------------------------------------------------------
+
+    FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.home-action();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // Main homescreen layer (pages + favourites bar + page indicator).
+    main-layer := Rectangle {
+        private property <length> launch-inset: root.launch-visible ? (root.launch-p * root.launch-opacity * 8px) : 0px;
+        x: self.launch-inset;
+        y: self.launch-inset;
+        width: parent.width - self.launch-inset * 2;
+        height: parent.height - self.launch-inset * 2;
+        background: transparent;
+        opacity: root.main-opacity * (1.0 - (root.launch-visible ? root.launch-p * root.launch-opacity * 0.28 : 0.0));
+        visible: root.main-opacity > 0.01;
+        transform-scale: 1.0 - min(1.0, root.main-scale-factor * 2.0) * 0.1;
+
+        // Empty-space touches: page swipes, drawer swipe up, search swipe down, settings long-press.
+        GestureSurface {
+            width: parent.width;
+            height: parent.height;
+            down(x, y, r) => { root.g-down(4, -1, x, y, r); }
+            moved(x, y) => { root.g-moved(x, y); }
+            up(x, y) => { root.g-up(x, y); }
+        }
+
+        // Pages container (scales down smoothly to 0.8 in Settings mode, matching FolioHomeScreen.qml).
+        pages-container := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: root.fav-y;
+            background: transparent;
+            transform-scale: root.settings-home-scale;
+            transform-origin: { x: parent.width / 2, y: root.height * 0.4 };
+
+            // Translucent page cards visible in Settings mode (HomeScreenPage.qml lines 107-113).
+            if root.settings-progress > 0.01 : Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: transparent;
+
+                for p in root.page-count : Rectangle {
+                    x: root.grid-x + (p - root.page-pos) * root.pages-w;
+                    y: root.grid-y;
+                    width: root.content-w;
+                    height: root.content-h;
+                    border-radius: Theme.large-spacing;
+                    background: #ffffff33;
+                    opacity: root.settings-progress * max(0.0, 1.0 - abs(p - root.page-pos));
+                }
+            }
+
+            // Icons & resizable folders on the pages.
+            for item[i] in root.placed : page-icon := Rectangle {
+                private property <float> rel: item.page - root.page-pos;
+                private property <float> prog: max(0.0, 1.0 - abs(self.rel));
+                private property <int> eff-sc: item.is-folder ? clamp(item.span-cols, 1, 2) : 1;
+                private property <int> eff-sr: item.is-folder ? clamp(item.span-rows, 1, 2) : 1;
+                private property <bool> is-hovered-merge:
+                    root.dragging && root.drop-kind == 3
+                        && root.drop-page == item.page
+                        && root.drop-row >= item.row && root.drop-row < item.row + self.eff-sr
+                        && root.drop-col >= item.column && root.drop-col < item.column + self.eff-sc;
+
+                // Support Slide (0), Fade (2), and Stack (3) page transition effects.
+                x: root.page-transition-effect == 2
+                    ? root.grid-x + item.column * root.cell-w
+                    : (root.page-transition-effect == 3
+                        ? root.grid-x + min(0.0, self.rel) * root.pages-w + item.column * root.cell-w
+                        : root.grid-x + self.rel * root.pages-w + item.column * root.cell-w);
+                y: root.grid-y + item.row * root.cell-h;
+                width: self.eff-sc * root.cell-w;
+                height: self.eff-sr * root.cell-h;
+                background: transparent;
+                animate width, height { duration: root.live ? 0ms : 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                transform-scale: root.page-transition-effect == 3 && self.rel > 0
+                    ? 0.5 + self.prog * 0.5
+                    : 1.0;
+                opacity: (root.dragging && root.drag-kind == 1 && root.drag-index == i) ? 0.0
+                    : (item.is-folder && root.open-folder == i ? 1.0 - root.folder-progress : 1.0)
+                    * (root.page-transition-effect == 3 && self.rel > 0
+                        ? (self.prog < 0.3 ? 0.0 : (self.prog - 0.3) / 0.7)
+                        : self.prog);
+                visible: abs(self.rel) < 1.0 || (root.dragging && root.drag-kind == 1 && root.drag-index == i);
+
+                page-surface := GestureSurface {
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: !root.in-settings;
+                    down(x, y, r) => { root.g-down(1, i, x, y, r); }
+                    moved(x, y) => { root.g-moved(x, y); }
+                    up(x, y) => { root.g-up(x, y); }
+                }
+
+                if !item.is-folder : AppIconItem {
+                    width: parent.width;
+                    height: parent.height;
+                    app: item.app;
+                    icon-size: root.icon-size;
+                    label-height: root.label-height;
+                    show-label: root.show-pages-labels;
+                    turn-to-folder: page-icon.is-hovered-merge;
+                    pressed: page-surface.pressed && root.mode == 1;
+                }
+
+                if item.is-folder : FolderIcon {
+                    width: parent.width;
+                    height: parent.height;
+                    apps: item.folder-apps;
+                    name: item.folder-name;
+                    icon-size: root.icon-size;
+                    label-height: root.label-height;
+                    show-label: root.show-pages-labels;
+                    span-cols: page-icon.eff-sc;
+                    span-rows: page-icon.eff-sr;
+                    direct-interactive: !root.in-settings && !root.dragging;
+                    expand-background: page-icon.is-hovered-merge;
+                    pressed: page-surface.pressed && root.mode == 1;
+
+                    direct-app-tapped(app, ax, ay, aw, ah) => {
+                        root.launch-from-rect(
+                            app,
+                            ax - root.absolute-position.x,
+                            ay - root.absolute-position.y,
+                            aw,
+                            ah,
+                        );
+                    }
+                    overflow-tapped => {
+                        root.open-folder-at(i);
+                    }
+                }
+            }
+
+            // PlaceholderDelegate drop target highlight (rounded icon-sized translucent square).
+            if root.dragging && root.drop-kind == 1 : Rectangle {
+                private property <length> ph-content-h:
+                    root.show-pages-labels ? root.icon-size + Theme.small-spacing + root.label-height : root.icon-size;
+                x: root.grid-x + (root.drop-page - root.page-pos) * root.pages-w
+                    + root.drop-col * root.cell-w + (root.cell-w - root.icon-size) / 2;
+                y: root.grid-y + root.drop-row * root.cell-h + (root.cell-h - self.ph-content-h) / 2;
+                width: root.icon-size;
+                height: root.icon-size;
+                border-radius: Theme.corner-radius;
+                background: #ffffff4d;
+                drop-shadow-blur: 6px;
+                drop-shadow-color: #00000044;
+            }
+        }
+
+        // Favourites bar scrim (hidden in Settings mode).
+        if root.show-favourites-background : Rectangle {
+            x: 0px;
+            y: root.fav-y;
+            width: parent.width;
+            height: parent.height - root.fav-y;
+            background: #ffffff33;
+            opacity: 1.0 - root.settings-progress;
+        }
+
+        // Favourites (hidden in Settings mode).
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+            opacity: 1.0 - root.settings-progress;
+            visible: self.opacity > 0.01;
+
+            for app[i] in root.favorites : fav-icon := Rectangle {
+                x: root.fav-center + root.cell-w * (i - root.favorites.length / 2.0);
+                y: root.fav-y + (root.fav-h - root.cell-h) / 2;
+                width: root.cell-w;
+                height: root.cell-h;
+                background: transparent;
+                opacity: (root.dragging && root.drag-kind == 2 && root.drag-index == i) ? 0.0 : 1.0;
+                animate x { duration: Theme.long-duration; easing: ease-in-out; }
+
+                AppIconItem {
+                    width: parent.width;
+                    height: parent.height;
+                    app: app;
+                    icon-size: root.icon-size;
+                    label-height: root.label-height;
+                    show-label: root.show-favourites-labels;
+                    pressed: fav-surface.pressed && root.mode == 1;
+                }
+
+                fav-surface := GestureSurface {
+                    width: parent.width;
+                    height: parent.height;
+                    down(x, y, r) => { root.g-down(2, i, x, y, r); }
+                    moved(x, y) => { root.g-moved(x, y); }
+                    up(x, y) => { root.g-up(x, y); }
+                }
+            }
+
+            if root.dragging && root.drop-kind == 2 : Rectangle {
+                private property <length> ph-content-h:
+                    root.show-favourites-labels ? root.icon-size + Theme.small-spacing + root.label-height : root.icon-size;
+                x: root.fav-center + root.cell-w * (root.drop-fav-index - (root.fav-slots + 1) / 2.0)
+                    + (root.cell-w - root.icon-size) / 2;
+                y: root.fav-y + (root.fav-h - self.ph-content-h) / 2;
+                width: root.icon-size;
+                height: root.icon-size;
+                border-radius: Theme.corner-radius;
+                background: #ffffff4d;
+            }
+
+            // Page indicator when there are several pages (tapping opens app drawer).
+            if root.page-count + (root.dragging ? 1 : 0) > 1 : Rectangle {
+                x: root.left-margin;
+                y: root.fav-y - 22px;
+                width: parent.width - root.left-margin - root.right-margin;
+                height: 20px;
+                background: transparent;
+
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    alignment: center;
+                    spacing: 6px;
+
+                    for dot[p] in root.page-count + (root.dragging ? 1 : 0) : Rectangle {
+                        y: (parent.height - 6px) / 2;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: #ffffff;
+                        opacity: p == root.current-page ? 0.95 : 0.4;
+                    }
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => { root.drawer-target = 1; }
+                }
+            }
+
+            // Up-arrow that opens the drawer when there is only one page (Breeze arrow-up).
+            if root.page-count + (root.dragging ? 1 : 0) <= 1 : Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: root.fav-y - self.height;
+                width: Theme.grid-unit * 3;
+                height: Theme.grid-unit * 1.5;
+                background: transparent;
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height - Theme.small-spacing;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    source: root.icon-arrow-up;
+                    colorize: #ffffff;
+                    image-fit: contain;
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.drawer-target = 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Settings mode bottom bar (SettingsComponent.qml: Wallpapers, Settings, Widgets).
+    settings-bar := Rectangle {
+        x: 0px;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: parent.height * 0.2;
+        background: transparent;
+        opacity: root.settings-progress;
+        visible: root.settings-progress > 0.01;
+
+        HorizontalLayout {
+            x: (parent.width - min(parent.width - 24px, Theme.grid-unit * 16)) / 2;
+            y: (parent.height - Theme.grid-unit * 4) / 2 - root.bottom-margin / 2;
+            width: min(parent.width - 24px, Theme.grid-unit * 16);
+            height: Theme.grid-unit * 4;
+            spacing: Theme.large-spacing;
+            alignment: center;
+
+            // Wallpapers button
+            Rectangle {
+                width: Theme.grid-unit * 5;
+                height: parent.height;
+                border-radius: Theme.large-spacing;
+                background: wall-ta.pressed ? #ffffff33 : #ffffff1a;
+
+                Image {
+                    x: (parent.width - Theme.icon-small-medium) / 2;
+                    y: 12px;
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    source: root.icon-wallpaper;
+                    colorize: #ffffff;
+                    image-fit: contain;
+                }
+                Text {
+                    x: 4px;
+                    y: 42px;
+                    width: parent.width - 8px;
+                    height: 18px;
+                    text: "Wallpapers";
+                    color: #ffffff;
+                    font-size: 12px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                wall-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.settings-target = 0;
+                        root.open-wallpaper-selector();
+                    }
+                }
+            }
+
+            // Settings button
+            Rectangle {
+                width: Theme.grid-unit * 5;
+                height: parent.height;
+                border-radius: Theme.large-spacing;
+                background: cfg-ta.pressed ? #ffffff33 : #ffffff1a;
+
+                Image {
+                    x: (parent.width - Theme.icon-small-medium) / 2;
+                    y: 12px;
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    source: root.icon-settings;
+                    colorize: #ffffff;
+                    image-fit: contain;
+                }
+                Text {
+                    x: 4px;
+                    y: 42px;
+                    width: parent.width - 8px;
+                    height: 18px;
+                    text: "Settings";
+                    color: #ffffff;
+                    font-size: 12px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                cfg-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.settings-dialog-open = true;
+                    }
+                }
+            }
+
+            // Widgets button
+            Rectangle {
+                width: Theme.grid-unit * 5;
+                height: parent.height;
+                border-radius: Theme.large-spacing;
+                background: wid-ta.pressed ? #ffffff33 : #ffffff1a;
+
+                Image {
+                    x: (parent.width - Theme.icon-small-medium) / 2;
+                    y: 12px;
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    source: root.icon-widgets;
+                    colorize: #ffffff;
+                    image-fit: contain;
+                }
+                Text {
+                    x: 4px;
+                    y: 42px;
+                    width: parent.width - 8px;
+                    height: 18px;
+                    text: "Widgets";
+                    color: #ffffff;
+                    font-size: 12px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+                wid-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.widgets-sheet-open = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Open Folder overlay (matches FolderView.qml + FolderViewTitle.qml + photo_2026-12-04_16-08-52.jpg).
+    folder-layer := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        visible: root.folder-progress > 0.001;
+
+        // Tapping outside the folder panel closes it (NO dark dim over wallpaper, matching original!).
+        GestureSurface {
+            width: parent.width;
+            height: parent.height;
+            enabled: root.folder-progress > 0.5;
+            down(x, y, r) => { root.g-down(8, -1, x, y, r); }
+            moved(x, y) => { root.g-moved(x, y); }
+            up(x, y) => { root.g-up(x, y); }
+        }
+
+        // Bold editable folder title floating ABOVE the translucent panel (FolderViewTitle.qml).
+        Rectangle {
+            x: Theme.grid-unit;
+            y: root.folder-y - 82px;
+            width: parent.width - Theme.grid-unit * 2;
+            height: 34px;
+            background: transparent;
+            opacity: root.folder-progress > 0.85 ? (root.folder-progress - 0.85) / 0.15 : 0.0;
+
+            // Subtle drop shadow behind the title text.
+            Text {
+                x: 0px;
+                y: 1px;
+                width: parent.width;
+                height: parent.height;
+                text: folder-title.text;
+                color: #00000080;
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.folder-progress > 0.5;
+                clicked => {
+                    folder-title.focus();
+                    root.request-keyboard(3);
+                }
+            }
+
+            folder-title := TextInput {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text <=> root.active-folder-name;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                single-line: true;
+                changed has-focus => {
+                    if (self.has-focus && root.folder-progress > 0.5) {
+                        root.request-keyboard(3);
+                    }
+                }
+                edited => {
+                    root.rename-folder(root.open-folder, self.text);
+                }
+                accepted => {
+                    self.clear-focus();
+                    root.request-keyboard(0);
+                }
+            }
+        }
+
+        // Folder Size segmented control ("Folder Size: 1×1 · 2×1 · 2×2") in opened Folder header
+        if root.open-folder >= 0 && root.open-folder < root.placed.length && !root.lock-layout : folder-size-bar := Rectangle {
+            private property <int> cur-sc: clamp(root.placed[root.open-folder].span-cols, 1, 2);
+            private property <int> cur-sr: clamp(root.placed[root.open-folder].span-rows, 1, 2);
+
+            x: (parent.width - 216px) / 2;
+            y: root.folder-y - 42px;
+            width: 216px;
+            height: 30px;
+            border-radius: 15px;
+            background: Theme.card-bg.transparentize(0.14);
+            border-width: 1px;
+            border-color: Theme.border;
+            opacity: root.folder-progress > 0.85 ? (root.folder-progress - 0.85) / 0.15 : 0.0;
+
+            TouchArea {} // block backdrop dismiss
+
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 3px;
+
+                Text {
+                    text: "Size";
+                    color: Theme.secondary-text;
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    width: 34px;
+                }
+
+                for sz in [
+                    { label: "1×1", sc: 1, sr: 1 },
+                    { label: "2×1", sc: 2, sr: 1 },
+                    { label: "2×2", sc: 2, sr: 2 },
+                ] : Rectangle {
+                    private property <bool> active: folder-size-bar.cur-sc == sz.sc && folder-size-bar.cur-sr == sz.sr;
+                    horizontal-stretch: 1;
+                    border-radius: 12px;
+                    background: self.active
+                        ? Theme.accent
+                        : (sz-ta.pressed ? Theme.accent.transparentize(0.75) : transparent);
+                    animate background { duration: 140ms; }
+
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: sz.label;
+                        color: parent.active ? Theme.on-accent : Theme.text;
+                        font-size: 11px;
+                        font-weight: parent.active ? 700 : 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    sz-ta := TouchArea {
+                        enabled: root.folder-progress > 0.5;
+                        clicked => {
+                            root.resize-folder(root.open-folder, sz.sc, sz.sr);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Translucent rounded folder card with 3x3 app grid (themed glass surface, no clip+scale quirk).
+        panel := Rectangle {
+            private property <length> cur-w: root.delegate-icon-size + (root.folder-w - root.delegate-icon-size) * root.folder-progress;
+            private property <length> cur-h: root.delegate-icon-size + (root.folder-h - root.delegate-icon-size) * root.folder-progress;
+
+            x: root.folder-ox - self.cur-w / 2
+                + (root.folder-x + root.folder-w / 2 - root.folder-ox) * root.folder-progress;
+            y: root.folder-oy - self.cur-h / 2
+                + (root.folder-y + root.folder-h / 2 - root.folder-oy) * root.folder-progress;
+            width: self.cur-w;
+            height: self.cur-h;
+            border-radius: Theme.grid-unit;
+            background: Theme.card-bg.transparentize(0.18);
+            border-width: 1px;
+            border-color: Theme.border;
+            opacity: root.folder-progress;
+            clip: true;
+
+            // Absorbs touches on the panel itself (and allows horizontal page swipes if multi-page).
+            GestureSurface {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.folder-progress > 0.5;
+                down(x, y, r) => { root.g-down(9, -1, x, y, r); }
+                moved(x, y) => { root.g-moved(x, y); }
+                up(x, y) => { root.g-up(x, y); }
+            }
+
+            for fapp[j] in (root.open-folder >= 0 && root.open-folder < root.placed.length
+                    ? root.placed[root.open-folder].folder-apps : []) : fcell := Rectangle {
+                private property <int> pg: floor(j / root.folder-per-page);
+                private property <int> idx-in-pg: j - self.pg * root.folder-per-page;
+                private property <int> fcol: mod(self.idx-in-pg, root.folder-cols);
+                private property <int> frow: floor(self.idx-in-pg / root.folder-cols);
+
+                x: root.folder-margin + (self.pg - root.folder-page-pos) * root.folder-w
+                    + self.fcol * root.folder-cell-w;
+                y: root.folder-margin + self.frow * root.folder-cell-h;
+                width: root.folder-cell-w;
+                height: root.folder-cell-h;
+                background: transparent;
+                opacity: (root.dragging && root.drag-kind == 4 && root.drag-index == root.open-folder * 100 + j) ? 0.0 : 1.0;
+
+                AppIconItem {
+                    width: parent.width;
+                    height: parent.height;
+                    app: fapp;
+                    icon-size: min(root.icon-size, root.folder-cell-w - 22px);
+                    label-height: root.label-height;
+                    show-shadow: true;
+                    pressed: fsurface.pressed && root.mode == 1;
+                }
+
+                fsurface := GestureSurface {
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: root.folder-progress > 0.5;
+                    down(x, y, r) => { root.g-down(7, j, x, y, r); }
+                    moved(x, y) => { root.g-moved(x, y); }
+                    up(x, y) => { root.g-up(x, y); }
+                }
+            }
+
+            // Folder page indicator dots when a folder spans multiple 3x3 pages.
+            if root.folder-page-count > 1 : HorizontalLayout {
+                x: 0px;
+                y: parent.height - 18px;
+                width: parent.width;
+                height: 12px;
+                alignment: center;
+                spacing: 6px;
+
+                for fp[p] in root.folder-page-count : Rectangle {
+                    y: 3px;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: #ffffff;
+                    opacity: p == round(root.folder-page-pos) ? 0.95 : 0.4;
+                }
+            }
+        }
+    }
+
+    // App drawer (swipe up from homescreen).
+    drawer := AppDrawer {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        apps: root.drawer-apps;
+        expanded-apps: root.expanded-apps;
+        expand-progress: root.expand-progress;
+        keep-alive: root.dragging && (root.drag-kind == 3 || root.drag-kind == 5 || root.drag-kind == 6);
+        categories: root.categories;
+        progress: root.drawer-progress;
+        tab-pos: root.tab-pos;
+        scroll: root.drawer-scroll;
+        expanded: root.expanded-category;
+        expanded-title: root.expanded-category >= 0 && root.expanded-category < root.categories.length
+            ? root.categories[root.expanded-category].name : "";
+        left-padding: root.left-margin;
+        top-padding: root.top-margin;
+        right-padding: root.right-margin;
+        bottom-padding: root.bottom-margin;
+        base-columns: root.columns;
+        icon-size: root.delegate-icon-size;
+        label-height: root.label-height;
+        icon-search: root.icon-search;
+        icon-clear: root.icon-clear;
+        icon-back: root.icon-back;
+        search-text <=> root.search-text;
+
+        search-edited(text) => {
+            root.tab-target = 0;
+            root.drawer-scroll = 0px;
+            root.expanded-category = -1;
+            root.expand-target = 0;
+            root.search-changed(text);
+        }
+        tab-clicked(index) => {
+            root.tab-target = index;
+            root.drawer-scroll = 0px;
+        }
+        close-expanded() => {
+            root.close-category();
+        }
+        search-tapped() => {
+            root.request-keyboard(2);
+        }
+        g-down(kind, index, x, y, r) => { root.g-down(kind, index, x, y, r); }
+        g-moved(x, y) => { root.g-moved(x, y); }
+        g-up(x, y) => { root.g-up(x, y); }
+    }
+
+    // KRunner-style Search overlay (swipe down from homescreen).
+    search-overlay := SearchOverlay {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        progress: root.search-progress;
+        top-padding: root.top-margin;
+        bottom-padding: root.bottom-margin;
+        left-padding: root.left-margin;
+        right-padding: root.right-margin;
+        results: root.search-results;
+        icon-search: root.icon-search;
+        icon-clear: root.icon-clear;
+        query <=> root.krunner-query;
+
+        query-edited(text) => {
+            root.krunner-query-changed(text);
+        }
+        result-activated(storage-id) => {
+            root.close-search();
+            root.launch(storage-id);
+        }
+        close-requested() => {
+            root.request-keyboard(0);
+            root.close-search();
+        }
+        input-tapped() => {
+            root.request-keyboard(1);
+        }
+    }
+
+    // Top "Remove" drop bar while dragging an icon from a page/favourite/folder.
+    if root.can-drop-remove : Rectangle {
+        z: 95;
+        x: (parent.width - 148px) / 2;
+        y: root.top-margin + 8px;
+        width: 148px;
+        height: 36px;
+        border-radius: 18px;
+        background: root.drop-kind == 4 ? #da4453e6 : #202326cc;
+        border-width: 1px;
+        border-color: root.drop-kind == 4 ? #ff7784 : #ffffff33;
+        animate background { duration: Theme.short-duration; }
+
+        HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            Image {
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                source: root.icon-remove;
+                colorize: #ffffff;
+                image-fit: contain;
+            }
+            Text {
+                text: "Remove";
+                color: #ffffff;
+                font-size: 13px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Dragged icon, following the finger.
+    if root.dragging && root.drag-is-folder : FolderIcon {
+        x: root.drag-x - root.cell-w / 2;
+        y: root.drag-y - root.cell-h / 2;
+        width: root.cell-w;
+        height: root.cell-h;
+        apps: root.drag-folder-apps;
+        icon-size: root.icon-size * 1.1;
+        label-height: root.label-height;
+        show-label: false;
+        z: 100;
+    }
+
+    if root.dragging && !root.drag-is-folder : AppIconItem {
+        x: root.drag-x - root.cell-w / 2;
+        y: root.drag-y - root.cell-h / 2;
+        width: root.cell-w;
+        height: root.cell-h;
+        app: root.drag-app;
+        icon-size: root.icon-size * 1.1;
+        label-height: root.label-height;
+        show-label: false;
+        z: 100;
+    }
+
+    // Context menu (long press on a page icon, folder, favourite, or folder app).
+    if root.menu-open : TouchArea {
+        width: parent.width;
+        height: parent.height;
+        z: 110;
+        clicked => {
+            root.menu-open = false;
+        }
+    }
+
+    if root.menu-open : Rectangle {
+        z: 111;
+        width: Theme.grid-unit * 10;
+        height: root.menu-is-folder ? 92px : 89px;
+        x: clamp(root.menu-x - self.width / 2, Theme.large-spacing, root.width - self.width - Theme.large-spacing);
+        y: root.menu-y;
+        border-radius: 8px;
+        background: Theme.card-bg.transparentize(0.04);
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000099;
+
+        // "Remove" action
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 44px;
+            border-radius: 6px;
+            background: rm-ta.pressed ? Theme.text.transparentize(0.88) : transparent;
+
+            Image {
+                x: 12px;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                source: root.icon-remove;
+                colorize: root.lock-layout ? Theme.secondary-text : Theme.text;
+                image-fit: contain;
+            }
+            Text {
+                x: 38px;
+                width: parent.width - 48px;
+                height: parent.height;
+                text: "Remove";
+                color: root.lock-layout ? Theme.secondary-text : Theme.text;
+                font-size: 13.3px;
+                vertical-alignment: center;
+            }
+            rm-ta := TouchArea {
+                enabled: !root.lock-layout;
+                clicked => {
+                    root.menu-open = false;
+                    if (root.menu-is-folder) {
+                        root.confirm-delete-kind = root.menu-kind;
+                        root.confirm-delete-index = root.menu-index;
+                        root.confirm-delete-open = true;
+                    } else {
+                        root.remove-delegate(root.menu-kind, root.menu-index);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            x: 8px;
+            y: 44px;
+            width: parent.width - 16px;
+            height: 1px;
+            background: Theme.divider;
+        }
+
+        // Folder Size quick-resize bar in long-press context menu
+        if root.menu-is-folder && root.menu-index >= 0 && root.menu-index < root.placed.length : HorizontalLayout {
+            x: 8px;
+            y: 52px;
+            width: parent.width - 16px;
+            height: 32px;
+            spacing: 4px;
+
+            for sz in [
+                { label: "1×1", sc: 1, sr: 1 },
+                { label: "2×1", sc: 2, sr: 1 },
+                { label: "2×2", sc: 2, sr: 2 },
+            ] : Rectangle {
+                private property <bool> active:
+                    clamp(root.placed[root.menu-index].span-cols, 1, 2) == sz.sc
+                    && clamp(root.placed[root.menu-index].span-rows, 1, 2) == sz.sr;
+                horizontal-stretch: 1;
+                border-radius: 6px;
+                background: self.active
+                    ? Theme.accent
+                    : (msz-ta.pressed ? Theme.accent.transparentize(0.75) : Theme.field-bg);
+                border-width: 1px;
+                border-color: self.active ? Theme.accent : Theme.border;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: sz.label;
+                    color: parent.active ? Theme.on-accent : Theme.text;
+                    font-size: 11.5px;
+                    font-weight: parent.active ? 700 : 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                msz-ta := TouchArea {
+                    enabled: !root.lock-layout;
+                    clicked => {
+                        let idx = root.menu-index;
+                        root.menu-open = false;
+                        root.resize-folder(idx, sz.sc, sz.sr);
+                    }
+                }
+            }
+        }
+
+        // "App info" action (matches HomeScreenPage.qml / FavouritesBar.qml / FolderView.qml).
+        if !root.menu-is-folder : Rectangle {
+            x: 0px;
+            y: 45px;
+            width: parent.width;
+            height: 44px;
+            border-radius: 6px;
+            background: info-ta.pressed ? Theme.text.transparentize(0.88) : transparent;
+
+            Image {
+                x: 12px;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                source: root.icon-info;
+                colorize: Theme.text;
+                image-fit: contain;
+            }
+            Text {
+                x: 38px;
+                width: parent.width - 48px;
+                height: parent.height;
+                text: "App info";
+                color: Theme.text;
+                font-size: 13.3px;
+                vertical-alignment: center;
+            }
+            info-ta := TouchArea {
+                clicked => {
+                    if (root.menu-kind == 1 && root.menu-index >= 0 && root.menu-index < root.placed.length) {
+                        root.app-info-item = root.placed[root.menu-index].app;
+                        root.app-info-open = true;
+                    } else if (root.menu-kind == 2 && root.menu-index >= 0 && root.menu-index < root.favorites.length) {
+                        root.app-info-item = root.favorites[root.menu-index];
+                        root.app-info-open = true;
+                    } else if (root.menu-kind == 4) {
+                        root.app-info-item = root.placed[floor(root.menu-index / 100)]
+                            .folder-apps[root.menu-index - floor(root.menu-index / 100) * 100];
+                        root.app-info-open = true;
+                    }
+                    root.menu-open = false;
+                }
+            }
+        }
+    }
+
+    // Confirm Folder Deletion dialog (ConfirmDeleteFolderDialogLoader.qml).
+    if root.confirm-delete-open : Rectangle {
+        z: 120;
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.confirm-delete-open = false; }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 36px, 310px);
+            height: 152px;
+            border-radius: 8px;
+            background: Theme.card-bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #000000aa;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            Text {
+                x: 16px;
+                y: 16px;
+                width: parent.width - 32px;
+                text: "Confirm Folder Deletion";
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+            }
+
+            Text {
+                x: 16px;
+                y: 44px;
+                width: parent.width - 32px;
+                text: "Are you sure you want to delete this folder?";
+                color: Theme.secondary-text;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                x: parent.width - 178px;
+                y: parent.height - 48px;
+                width: 78px;
+                height: 34px;
+                border-radius: Theme.corner-radius;
+                background: cancel-del-ta.pressed ? Theme.border : Theme.field-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "Cancel";
+                    color: Theme.text;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                cancel-del-ta := TouchArea {
+                    clicked => { root.confirm-delete-open = false; }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 92px;
+                y: parent.height - 48px;
+                width: 76px;
+                height: 34px;
+                border-radius: Theme.corner-radius;
+                background: yes-del-ta.pressed ? #c03544 : Theme.negative;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "Yes";
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                yes-del-ta := TouchArea {
+                    clicked => {
+                        root.confirm-delete-open = false;
+                        root.remove-delegate(root.confirm-delete-kind, root.confirm-delete-index);
+                    }
+                }
+            }
+        }
+    }
+
+    // Inline App Info sheet.
+    if root.app-info-open : Rectangle {
+        z: 120;
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.app-info-open = false; }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(parent.width - 36px, 316px);
+            height: 224px;
+            border-radius: 10px;
+            background: Theme.card-bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #000000aa;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            Image {
+                x: 16px;
+                y: 16px;
+                width: 48px;
+                height: 48px;
+                source: root.app-info-item.icon;
+                image-fit: contain;
+            }
+
+            Text {
+                x: 76px;
+                y: 18px;
+                width: parent.width - 92px;
+                text: root.app-info-item.name;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 700;
+                overflow: elide;
+            }
+
+            Text {
+                x: 76px;
+                y: 42px;
+                width: parent.width - 92px;
+                text: root.app-info-item.generic-name != "" ? root.app-info-item.generic-name : root.app-info-item.category;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            Text {
+                x: 16px;
+                y: 78px;
+                width: parent.width - 32px;
+                height: 52px;
+                text: root.app-info-item.comment != "" ? root.app-info-item.comment : root.app-info-item.storage-id;
+                color: Theme.text;
+                font-size: 12.5px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+
+            Text {
+                x: 16px;
+                y: 136px;
+                width: parent.width - 32px;
+                text: "ID: " + root.app-info-item.storage-id;
+                color: Theme.secondary-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: 16px;
+                y: parent.height - 48px;
+                width: (parent.width - 40px) / 2;
+                height: 34px;
+                border-radius: Theme.corner-radius;
+                background: close-info-ta.pressed ? Theme.border : Theme.field-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "Close";
+                    color: Theme.text;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                close-info-ta := TouchArea {
+                    clicked => { root.app-info-open = false; }
+                }
+            }
+
+            Rectangle {
+                x: 24px + (parent.width - 40px) / 2;
+                y: parent.height - 48px;
+                width: (parent.width - 40px) / 2;
+                height: 34px;
+                border-radius: Theme.corner-radius;
+                background: open-info-ta.pressed ? Theme.accent-pressed : Theme.accent;
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: "Open";
+                    color: Theme.on-accent;
+                    font-size: 13px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                open-info-ta := TouchArea {
+                    clicked => {
+                        root.app-info-open = false;
+                        root.launch-with-feedback(root.app-info-item, root.width / 2, root.height / 2);
+                    }
+                }
+            }
+        }
+    }
+
+    // Widgets picker sheet (AppletListViewer.qml).
+    if root.widgets-sheet-open : Rectangle {
+        z: 125;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.window-bg.transparentize(0.04);
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        Rectangle {
+            x: 0px;
+            y: root.top-margin;
+            width: parent.width;
+            height: 48px;
+            background: transparent;
+
+            Text {
+                x: 16px;
+                width: parent.width - 64px;
+                height: parent.height;
+                text: "Add Widgets";
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                x: parent.width - 44px;
+                y: 8px;
+                width: 32px;
+                height: 32px;
+                border-radius: 16px;
+                background: close-wid-ta.pressed ? Theme.text.transparentize(0.86) : transparent;
+
+                Image {
+                    x: 7px;
+                    y: 7px;
+                    width: 18px;
+                    height: 18px;
+                    source: root.icon-close;
+                    colorize: Theme.text;
+                    image-fit: contain;
+                }
+                close-wid-ta := TouchArea {
+                    clicked => { root.widgets-sheet-open = false; }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.divider;
+            }
+        }
+
+        VerticalLayout {
+            x: 24px;
+            y: (parent.height - 120px) / 2;
+            width: parent.width - 48px;
+            spacing: 10px;
+            alignment: center;
+
+            Image {
+                x: (parent.width - 48px) / 2;
+                width: 48px;
+                height: 48px;
+                source: root.icon-widgets;
+                colorize: Theme.secondary-text;
+                image-fit: contain;
+            }
+            Text {
+                text: "No Plasma widgets available";
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Plasma widget applets require the Plasma containment runtime.";
+                color: Theme.secondary-text;
+                font-size: 12.5px;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Folio Settings dialog (2-tab Breeze Homescreen Settings + About System).
+    FolioSettingsDialog {
+        z: 130;
+        width: parent.width;
+        height: parent.height;
+        open: root.settings-dialog-open;
+        active-tab <=> root.settings-dialog-tab;
+        top-padding: root.top-margin;
+        bottom-padding: max(root.bottom-margin, 24px);
+        icon-close: root.icon-close;
+        icon-size-px <=> root.icon-size-px;
+        rows <=> root.rows;
+        columns <=> root.columns;
+        show-pages-labels <=> root.show-pages-labels;
+        show-favourites-labels <=> root.show-favourites-labels;
+        lock-layout <=> root.lock-layout;
+        page-transition-effect <=> root.page-transition-effect;
+        double-tap-to-lock <=> root.double-tap-to-lock;
+        show-favourites-background <=> root.show-favourites-background;
+        wallpaper-blur-effect <=> root.wallpaper-blur-effect;
+        themes: root.themes;
+        active-theme-id <=> root.active-theme-id;
+        sys-distro-logo: root.sys-distro-logo;
+        sys-has-distro-logo: root.sys-has-distro-logo;
+        sys-os-name: root.sys-os-name;
+        sys-os-version: root.sys-os-version;
+        sys-window-system: root.sys-window-system;
+        sys-kernel: root.sys-kernel;
+        sys-hostname: root.sys-hostname;
+        sys-uptime: root.sys-uptime;
+        sys-cpu-model: root.sys-cpu-model;
+        sys-cpu-cores: root.sys-cpu-cores;
+        sys-memory: root.sys-memory;
+        sys-memory-detail: root.sys-memory-detail;
+        sys-gpu: root.sys-gpu;
+        sys-storage: root.sys-storage;
+        sys-storage-pct: root.sys-storage-pct;
+        sys-cameras: root.sys-cameras;
+
+        close-requested() => {
+            root.settings-dialog-open = false;
+        }
+        setting-changed() => {
+            root.setting-changed();
+        }
+        theme-selected(id) => {
+            root.theme-selected(id);
+        }
+        open-about-system() => {
+            root.settings-dialog-open = false;
+            root.open-about-system();
+        }
+    }
+
+    // iOS / HyperOS-style fluid app-launch morph card:
+    // Smoothly expands from the tapped icon's exact rect (x, y, w, h, radius 14px)
+    // to fullscreen (0, 0, parent.width, parent.height, radius 0px) without transform-scale + clip.
+    if root.launch-visible : Rectangle {
+        z: 140;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        // Expanding morph card (solid opaque app surface, crisp corner morph, no clip+scale)
+        Rectangle {
+            private property <float> p: root.launch-p;
+            x: root.launch-origin-x * (1.0 - self.p);
+            y: root.launch-origin-y * (1.0 - self.p);
+            width: root.launch-origin-w + (parent.width - root.launch-origin-w) * self.p;
+            height: root.launch-origin-h + (parent.height - root.launch-origin-h) * self.p;
+            border-radius: (1.0 - self.p) * 22px;
+            background: Theme.window-bg;
+            border-width: self.p < 0.96 ? 1px : 0px;
+            border-color: Theme.border;
+            opacity: clamp(0.86 + self.p * 0.14, 0.0, 1.0) * root.launch-opacity;
+            drop-shadow-blur: (1.0 - self.p) * 24px;
+            drop-shadow-color: #00000099;
+
+            Image {
+                private property <length> start-sz: min(root.launch-origin-w, root.launch-origin-h) * 0.84;
+                private property <length> sz: self.start-sz + (84px - self.start-sz) * root.launch-p;
+                x: (parent.width - self.sz) / 2;
+                y: (parent.height - self.sz) / 2 - 14px * root.launch-p;
+                width: self.sz;
+                height: self.sz;
+                source: root.launch-icon;
+                image-fit: contain;
+            }
+
+            Text {
+                x: 16px;
+                y: (parent.height + 84px) / 2 + 4px;
+                width: max(0px, parent.width - 32px);
+                text: root.launch-name;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                overflow: elide;
+                opacity: clamp((root.launch-p - 0.35) / 0.55, 0.0, 1.0);
+            }
+        }
+    }
+}

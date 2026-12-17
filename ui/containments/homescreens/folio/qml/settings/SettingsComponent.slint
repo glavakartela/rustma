@@ -1,0 +1,174 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component SettingsButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text-label;
+    callback clicked();
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    VerticalLayout {
+        padding: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+                colorize: Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text-label;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component AppletListViewer inherits Rectangle {
+    in-out property <bool> active: false;
+    visible: root.active;
+}
+
+export component SettingsComponent inherits Rectangle {
+    in property <string> favourites-bar-location: "bottom";
+    in property <float> settings-mode-home-screen-scale: 0.0;
+    out property <bool> home-screen-interactive: !applet-list-viewer.active;
+
+    in property <length> bottom-margin: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+
+    callback close-settings-view();
+    callback wallpaper-selector-triggered();
+    callback open-configure();
+
+    close-settings := TouchArea {
+        clicked => {
+            root.close-settings-view();
+        }
+    }
+
+    settings-bar := Rectangle {
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            alignment: center;
+
+            VerticalLayout {
+                alignment: center;
+
+                if root.favourites-bar-location == "bottom" : HorizontalLayout {
+                    alignment: center;
+                    spacing: Theme.small-spacing;
+
+                    SettingsButton {
+                        icon: @image-url("icons/edit-image.png");
+                        text-label: "Wallpapers";
+                        clicked => {
+                            root.wallpaper-selector-triggered();
+                            root.close-settings-view();
+                        }
+                    }
+
+                    SettingsButton {
+                        icon: @image-url("icons/settings-configure.png");
+                        text-label: "Settings";
+                        clicked => {
+                            root.open-configure();
+                        }
+                    }
+
+                    SettingsButton {
+                        icon: @image-url("icons/widget-alternatives.png");
+                        text-label: "Widgets";
+                        clicked => {
+                            applet-list-viewer.active = true;
+                        }
+                    }
+                }
+
+                if root.favourites-bar-location != "bottom" : VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.small-spacing;
+
+                    SettingsButton {
+                        icon: @image-url("icons/edit-image.png");
+                        text-label: "Wallpapers";
+                        clicked => {
+                            root.wallpaper-selector-triggered();
+                            root.close-settings-view();
+                        }
+                    }
+
+                    SettingsButton {
+                        icon: @image-url("icons/settings-configure.png");
+                        text-label: "Settings";
+                        clicked => {
+                            root.open-configure();
+                        }
+                    }
+
+                    SettingsButton {
+                        icon: @image-url("icons/widget-alternatives.png");
+                        text-label: "Widgets";
+                        clicked => {
+                            applet-list-viewer.active = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    applet-list-viewer := AppletListViewer {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    states [
+        bottom when root.favourites-bar-location == "bottom" : {
+            settings-bar.x: 0px;
+            settings-bar.width: root.width;
+            settings-bar.height: root.height * (1 - root.settings-mode-home-screen-scale);
+            settings-bar.y: root.height - settings-bar.height - (Theme.large-spacing + Math.round(root.bottom-margin / 2px) * 1px);
+            close-settings.x: 0px;
+            close-settings.y: 0px;
+            close-settings.width: root.width;
+            close-settings.height: settings-bar.y;
+        }
+        left when root.favourites-bar-location == "left" : {
+            settings-bar.x: Theme.large-spacing + Math.round(root.left-margin / 2px) * 1px;
+            settings-bar.y: 0px;
+            settings-bar.width: root.width * (1 - root.settings-mode-home-screen-scale);
+            settings-bar.height: root.height;
+            close-settings.x: settings-bar.x + settings-bar.width;
+            close-settings.y: 0px;
+            close-settings.width: root.width - (settings-bar.x + settings-bar.width);
+            close-settings.height: root.height;
+        }
+        right when root.favourites-bar-location == "right" : {
+            settings-bar.width: root.width * (1 - root.settings-mode-home-screen-scale);
+            settings-bar.height: root.height;
+            settings-bar.x: root.width - settings-bar.width - (Theme.large-spacing + Math.round(root.right-margin / 2px) * 1px);
+            settings-bar.y: 0px;
+            close-settings.x: 0px;
+            close-settings.y: 0px;
+            close-settings.width: settings-bar.x;
+            close-settings.height: root.height;
+        }
+    ]
+}

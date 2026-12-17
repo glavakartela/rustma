@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DelegateDropArea inherits Rectangle {
+    in property <float> pageCellWidth;
+    in property <float> pageCellHeight;
+    in-out property <float> prevX: 0;
+    in-out property <float> prevY: 0;
+    in-out property <bool> dropWaitActive: false;
+
+    background: transparent;
+
+    // Native drag adapter entry points.
+    callback dragEntered(x: float, y: float, serviceName: string);
+    callback dragPositionChanged(x: float, y: float);
+    callback dragExited();
+    callback dragDropped();
+
+    // Operations corresponding to HomeScreenState methods.
+    callback startDelegateWidgetListDrag(x: float, y: float, offsetX: float, offsetY: float, serviceName: string);
+    callback dragStart();
+    callback dragMove(deltaX: float, deltaY: float);
+    callback dragCancel();
+    callback dragDrop();
+
+    dragDropped => {
+        dropWaitActive = false;
+        dropWaitActive = true;
+    }
+
+    Timer {
+        interval: 10ms;
+        running: root.dropWaitActive;
+        triggered => {
+            root.dropWaitActive = false;
+            root.dragDrop();
+        }
+    }
+}

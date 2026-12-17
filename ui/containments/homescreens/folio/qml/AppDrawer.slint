@@ -1,0 +1,636 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-FileCopyrightText: 2026 Micah Stanley <stanleymicah@proton.me>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp, FolioCategory } from "AppData.slint";
+import { AppIconItem } from "AppIconItem.slint";
+import { GestureSurface } from "GestureSurface.slint";
+
+/// Folio's app drawer. Mirrors AppDrawer.qml + AppDrawerHeader.qml +
+/// AppDrawerAppGrid.qml + AppDrawerCategoryGrid.qml + CategoryDelegate.qml +
+/// ExpandedCategoryAppGrid.qml:
+///  * Search field with left magnifying-glass icon and right clear button
+///  * Segmented "All Apps | Categories" pill tab switch
+///  * 5-column All Apps grid with icon + bold elided label
+///  * 3-column Categories grid with translucent rounded cards, 2x2 app previews
+///    (and a 2x2 mini-grid expand slot in bottom-right when >4 apps) and labels below
+///  * Expanded Category view with title & vertically centered 5-column app grid.
+export component AppDrawer inherits Rectangle {
+    in property <[FolioApp]> apps: [];
+    in property <[FolioCategory]> categories: [];
+    in property <float> progress: 0;
+    in property <float> tab-pos: 0;
+    in property <length> scroll: 0px;
+    in property <int> expanded: -1;
+    in property <[FolioApp]> expanded-apps: [];
+    in property <float> expand-progress: 0;
+    in property <bool> keep-alive: false;
+    in property <string> expanded-title: "";
+    in property <length> left-padding: 0px;
+    in property <length> top-padding: 0px;
+    in property <length> right-padding: 0px;
+    in property <length> bottom-padding: 0px;
+    in property <int> base-columns: 4;
+    in property <length> icon-size: 48px;
+    in property <length> label-height: 15px;
+    in property <image> icon-search;
+    in property <image> icon-clear;
+    in property <image> icon-back;
+    in-out property <string> search-text: "";
+
+    out property <length> max-scroll:
+        max(0px, root.content-h + root.view-bottom-margin - root.view-h);
+    out property <length> cell-w:
+        floor((root.container-w - 2 * root.side) / 1px / root.columns) * 1px;
+    out property <length> drawer-icon-size:
+        min(root.icon-size, max(32px, root.cell-w - 24px));
+    out property <length> cell-h:
+        max(root.drawer-icon-size + root.label-height + 24px, root.cell-w * 1.16);
+    out property <int> columns:
+        root.container-w >= 320px
+            ? min(max(round(root.container-w / 72px), 5), 8)
+            : max(root.base-columns, 4);
+
+    callback search-edited(text: string);
+    callback search-tapped();
+    callback tab-clicked(index: int);
+    callback close-expanded();
+    callback g-down(kind: int, index: int, x: length, y: length, right-button: bool);
+    callback g-moved(x: length, y: length);
+    callback g-up(x: length, y: length);
+
+    background: transparent;
+    visible: root.progress > 0.5 || root.keep-alive;
+
+    private property <length> container-w: max(0px, root.width - root.left-padding - root.right-padding);
+    private property <length> row-side: min(Theme.grid-unit + Theme.large-spacing, max(16px, root.container-w * 0.055));
+    private property <length> field-h: 38px;
+    private property <length> field-w: min(Theme.grid-unit * 26, root.container-w - 2 * root.row-side);
+    private property <length> tab-h: Theme.grid-unit * 1.5;
+    private property <length> tab-w: min(Theme.grid-unit * 11, root.field-w);
+
+    private property <length> base-horiz-margin:
+        max(round(root.container-w / 1px * 0.125) * 1px - Theme.grid-unit * 2.25, Theme.large-spacing);
+    private property <length> horiz-margin:
+        min(max((root.container-w - Theme.grid-unit * 26) * 0.5, Theme.large-spacing), root.base-horiz-margin);
+    private property <length> side: max(Theme.large-spacing, root.horiz-margin * 0.25);
+
+    private property <length> view-top: Theme.large-spacing + root.field-h + Theme.small-spacing;
+    private property <length> view-bottom-margin: max(root.bottom-padding, 22px);
+    private property <length> view-h:
+        max(0px, root.height - root.top-padding - root.view-top - root.view-bottom-margin);
+    private property <length> fade-top: 52px;
+    private property <length> fade-bottom: 52px;
+
+    pure function smooth(v: float) -> float {
+        return v * v * (3.0 - 2.0 * v);
+    }
+
+    pure function edge-fade(cy: length) -> float {
+        return root.smooth(clamp(cy / root.fade-top, 0.0, 1.0))
+            * root.smooth(clamp((root.view-h - cy) / root.fade-bottom, 0.0, 1.0));
+    }
+
+    private property <length> grid-top-margin: root.tab-h + 12px;
+    private property <int> rows: ceil(root.apps.length / root.columns);
+    private property <int> expanded-rows: ceil(root.expanded-apps.length / root.columns);
+
+    // Categories page: 3-column grid on phones (columns - 2 = 3), matching AppDrawerCategoryGrid.qml.
+    private property <int> cat-columns: max(root.columns - 2, 1);
+    private property <length> cat-side: max(12px, (root.container-w - min(root.container-w - 24px, Theme.grid-unit * 26)) / 2);
+    private property <length> cat-w: floor((root.container-w - 2 * root.cat-side) / 1px / root.cat-columns) * 1px;
+    private property <length> cat-card-size: max(64px, root.cat-w - 14px);
+    private property <length> cat-card-radius: round(root.cat-card-size / 1px * 0.13) * 1px;
+    private property <length> cat-h: root.cat-card-size + Theme.small-spacing + root.label-height + 16px;
+    private property <length> cat-top-margin: root.tab-h + 20px;
+
+    // Expanded category viewport (below the centered category title).
+    private property <length> exp-view-top: Theme.grid-unit * 3.5;
+    private property <length> exp-view-h: max(0px, root.height - root.top-padding - root.exp-view-top - root.view-bottom-margin);
+    private property <length> exp-expected-h: root.expanded-rows * root.cell-h;
+    private property <length> exp-top-margin:
+        root.exp-expected-h > 0px && root.exp-expected-h < root.exp-view-h
+            ? (root.exp-view-h - root.exp-expected-h) * 0.45
+            : Theme.large-spacing;
+
+    private property <length> content-h:
+        root.expand-progress > 0.5
+            ? root.exp-top-margin + root.expanded-rows * root.cell-h + Theme.grid-unit
+            : (root.tab-pos > 0.5
+                ? root.cat-top-margin + ceil(root.categories.length / root.cat-columns) * root.cat-h + Theme.grid-unit
+                : root.grid-top-margin + root.rows * root.cell-h + Theme.grid-unit);
+
+    private property <float> main-drawer-opacity: (1.0 - root.expand-progress) * (1.0 - root.expand-progress);
+    private property <float> main-drawer-scale: 1.0 - root.expand-progress * 0.25;
+
+    // Fade/slide in only during the second half of the opening animation,
+    // like the QML drawer.
+    private property <float> appear: root.progress < 0.5 ? 0 : (root.progress - 0.5) * 2;
+
+    // Background surface so swipes that start between icons still work.
+    GestureSurface {
+        width: parent.width;
+        height: parent.height;
+        down(x, y, r) => { root.g-down(6, -1, x, y, r); }
+        moved(x, y) => { root.g-moved(x, y); }
+        up(x, y) => { root.g-up(x, y); }
+    }
+
+    container := Rectangle {
+        x: root.left-padding;
+        y: root.top-padding + (1 - root.appear) * Theme.grid-unit * 2;
+        width: root.container-w;
+        height: root.height - root.top-padding;
+        background: transparent;
+        opacity: root.appear;
+
+        // Main drawer container (header + All Apps / Categories) scales & fades when a category expands.
+        main-drawer := Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+            opacity: root.main-drawer-opacity;
+            visible: root.main-drawer-opacity > 0.01;
+            transform-scale: root.main-drawer-scale;
+
+            // Grid viewport.
+            view := Rectangle {
+                x: 0px;
+                y: root.view-top;
+                width: parent.width;
+                height: root.view-h;
+                background: transparent;
+                clip: true;
+
+                // "All Apps" 5-column grid.
+                all-apps := Rectangle {
+                    x: -root.tab-pos * root.container-w;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    background: transparent;
+                    visible: root.tab-pos < 0.999;
+
+                    for app[i] in root.apps : cell := Rectangle {
+                        private property <length> cy:
+                            root.grid-top-margin + floor(i / root.columns) * root.cell-h
+                            - root.scroll + root.cell-h / 2;
+
+                        x: root.side + mod(i, root.columns) * root.cell-w;
+                        y: self.cy - root.cell-h / 2;
+                        width: root.cell-w;
+                        height: root.cell-h;
+                        background: transparent;
+                        visible: self.cy > -root.cell-h && self.cy < root.view-h + root.cell-h;
+                        opacity: root.edge-fade(self.cy);
+                        transform-scale: 0.92 + 0.08 * root.edge-fade(self.cy);
+
+                        AppIconItem {
+                            width: parent.width;
+                            height: parent.height;
+                            app: app;
+                            icon-size: root.drawer-icon-size;
+                            label-height: root.label-height;
+                            show-shadow: true;
+                            pressed: surface.pressed;
+                        }
+
+                        surface := GestureSurface {
+                            width: parent.width;
+                            height: parent.height;
+                            enabled: parent.opacity > 0.3 && root.expand-progress < 0.2;
+                            down(x, y, r) => { root.g-down(3, i, x, y, r); }
+                            moved(x, y) => { root.g-moved(x, y); }
+                            up(x, y) => { root.g-up(x, y); }
+                        }
+                    }
+                }
+
+                // "Categories" 3-column grid (AppDrawerCategoryGrid.qml + CategoryDelegate.qml).
+                categories-page := Rectangle {
+                    x: (1 - root.tab-pos) * root.container-w;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    background: transparent;
+                    visible: root.tab-pos > 0.001;
+
+                    for category[i] in root.categories : tile := Rectangle {
+                        private property <length> ty:
+                            root.cat-top-margin + floor(i / root.cat-columns) * root.cat-h - root.scroll;
+                        private property <bool> has-more: category.apps.length > 4;
+
+                        x: root.cat-side + mod(i, root.cat-columns) * root.cat-w;
+                        y: self.ty;
+                        width: root.cat-w;
+                        height: root.cat-h;
+                        background: transparent;
+                        visible: self.ty > -root.cat-h && self.ty < root.view-h;
+                        opacity: root.edge-fade(self.ty + root.cat-h / 2);
+                        transform-scale: 0.94 + 0.06 * root.edge-fade(self.ty + root.cat-h / 2);
+
+                        // Background touch surface for the card/label -> expands the category.
+                        tile-surface := GestureSurface {
+                            width: parent.width;
+                            height: parent.height;
+                            enabled: parent.opacity > 0.3 && root.expand-progress < 0.2;
+                            down(x, y, r) => { root.g-down(5, i, x, y, r); }
+                            moved(x, y) => { root.g-moved(x, y); }
+                            up(x, y) => { root.g-up(x, y); }
+                        }
+
+                        // Translucent rounded square folder card.
+                        card := Rectangle {
+                            private property <length> pad: round(root.cat-card-radius / 1px * 0.85) * 1px;
+                            private property <length> gap: 8px;
+                            private property <length> slot: (self.width - 2 * self.pad - self.gap) / 2;
+
+                            x: (parent.width - root.cat-card-size) / 2;
+                            y: 0px;
+                            width: root.cat-card-size;
+                            height: root.cat-card-size;
+                            border-radius: root.cat-card-radius;
+                            background: tile-surface.pressed ? #ffffff36 : #ffffff26;
+                            animate background { duration: Theme.short-duration; }
+
+                            // First 4 apps (or first 3 when >4 apps exist in the category).
+                            for preview[j] in category.apps : app-slot := Rectangle {
+                                visible: tile.has-more ? j < 3 : j < 4;
+                                x: card.pad + mod(j, 2) * (card.slot + card.gap);
+                                y: card.pad + floor(j / 2) * (card.slot + card.gap);
+                                width: card.slot;
+                                height: card.slot;
+                                background: transparent;
+                                transform-scale: slot-surface.pressed ? 0.82 : 1.0;
+                                animate transform-scale { duration: 80ms; }
+
+                                Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: preview.icon;
+                                    image-fit: contain;
+                                }
+
+                                slot-surface := GestureSurface {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    enabled: tile.opacity > 0.3 && root.expand-progress < 0.2 && parent.visible;
+                                    down(x, y, r) => { root.g-down(11, i * 100 + j, x, y, r); }
+                                    moved(x, y) => { root.g-moved(x, y); }
+                                    up(x, y) => { root.g-up(x, y); }
+                                }
+                            }
+
+                            // Slot 3: 2x2 mini-grid expand button when category has > 4 apps.
+                            if tile.has-more : expand-slot := Rectangle {
+                                private property <length> mini-gap: 3px;
+                                private property <length> mini-sz: (self.width - self.mini-gap) / 2;
+
+                                x: card.pad + card.slot + card.gap;
+                                y: card.pad + card.slot + card.gap;
+                                width: card.slot;
+                                height: card.slot;
+                                background: transparent;
+                                transform-scale: expand-surface.pressed ? 0.85 : 1.0;
+                                animate transform-scale { duration: 80ms; }
+
+                                for mini[k] in category.apps : Image {
+                                    visible: k >= 3 && k < 7;
+                                    x: mod(k - 3, 2) * (expand-slot.mini-sz + expand-slot.mini-gap);
+                                    y: floor((k - 3) / 2) * (expand-slot.mini-sz + expand-slot.mini-gap);
+                                    width: expand-slot.mini-sz;
+                                    height: expand-slot.mini-sz;
+                                    source: mini.mini-icon.width > 0 ? mini.mini-icon : mini.icon;
+                                    image-fit: contain;
+                                }
+
+                                expand-surface := GestureSurface {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    enabled: tile.opacity > 0.3 && root.expand-progress < 0.2;
+                                    down(x, y, r) => { root.g-down(5, i, x, y, r); }
+                                    moved(x, y) => { root.g-moved(x, y); }
+                                    up(x, y) => { root.g-up(x, y); }
+                                }
+                            }
+                        }
+
+                        // Category label BELOW the translucent square (CategoryDelegate.qml lines 389-398).
+                        Text {
+                            x: 2px;
+                            y: card.y + card.height + Theme.small-spacing + 1px;
+                            width: parent.width - 4px;
+                            height: root.label-height;
+                            text: category.name;
+                            color: #00000080;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: top;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+
+                        Text {
+                            x: 2px;
+                            y: card.y + card.height + Theme.small-spacing;
+                            width: parent.width - 4px;
+                            height: root.label-height;
+                            text: category.name;
+                            color: #ffffff;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: top;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+
+                // Thin vertical scroll indicator (AbstractAppDrawerGrid.qml lines 105-121).
+                if root.max-scroll > 1px && root.scroll > 0px : Rectangle {
+                    private property <length> thumb-h: max(28px, root.view-h * (root.view-h / max(root.view-h + 1px, root.content-h)));
+                    x: parent.width - 6px;
+                    y: (root.scroll / root.max-scroll) * (root.view-h - self.thumb-h);
+                    width: 4px;
+                    height: self.thumb-h;
+                    border-radius: 2px;
+                    background: #ffffff4d;
+                }
+            }
+
+            // Header: search field (matches AppDrawerHeader.qml & photo_2026-12-04_16-08-49.jpg).
+            search-field := Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: Theme.large-spacing;
+                width: root.field-w;
+                height: root.field-h;
+                border-radius: Theme.corner-radius;
+                background: (search-input.has-focus || search-hover.has-hover) ? #ffffff33 : #ffffff26;
+                animate background { duration: 200ms; }
+
+                search-hover := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        search-input.focus();
+                        root.search-tapped();
+                    }
+                }
+
+                // Left magnifying glass icon.
+                Image {
+                    x: 10px;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    source: root.icon-search;
+                    colorize: #ffffffcc;
+                    image-fit: contain;
+                }
+
+                if root.search-text == "" : Text {
+                    x: 32px;
+                    width: parent.width - 64px;
+                    height: parent.height;
+                    text: "Search applications…";
+                    color: #ffffffcc;
+                    font-size: 13.3px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                search-input := TextInput {
+                    x: 32px;
+                    y: 0px;
+                    width: parent.width - 64px;
+                    height: parent.height;
+                    text <=> root.search-text;
+                    color: #ffffff;
+                    font-size: 13.3px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    single-line: true;
+                    changed has-focus => {
+                        if (self.has-focus) {
+                            root.search-tapped();
+                        }
+                    }
+                    edited => { root.search-edited(self.text); }
+                }
+
+                // Right clear button when search query is non-empty.
+                if root.search-text != "" : Rectangle {
+                    x: parent.width - 30px;
+                    y: (parent.height - 26px) / 2;
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: clear-ta.pressed ? #ffffff33 : transparent;
+
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.icon-small;
+                        height: Theme.icon-small;
+                        source: root.icon-clear;
+                        colorize: #ffffffcc;
+                        image-fit: contain;
+                    }
+
+                    clear-ta := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.search-text = "";
+                            root.search-edited("");
+                        }
+                    }
+                }
+            }
+
+            // Header: "All Apps | Categories" segmented pill tab bar (PillTabBar.qml).
+            tab-bar := Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: Theme.large-spacing + root.field-h + Theme.large-spacing;
+                width: root.tab-w;
+                height: root.tab-h;
+                border-radius: self.height / 2;
+                background: #ffffff26;
+
+                Rectangle {
+                    x: Theme.small-spacing * 0.5 + root.tab-pos * (parent.width / 2);
+                    y: Theme.small-spacing * 0.5;
+                    width: parent.width / 2 - Theme.small-spacing;
+                    height: parent.height - Theme.small-spacing;
+                    border-radius: self.height / 2;
+                    background: #ffffff33;
+                }
+
+                Text {
+                    x: 0px;
+                    width: parent.width / 2;
+                    height: parent.height;
+                    text: "All Apps";
+                    color: root.tab-pos < 0.5 ? #ffffff : #ffffffe6;
+                    font-size: 11px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    x: parent.width / 2;
+                    width: parent.width / 2;
+                    height: parent.height;
+                    text: "Categories";
+                    color: root.tab-pos >= 0.5 ? #ffffff : #ffffffe6;
+                    font-size: 11px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    x: 0px;
+                    width: parent.width / 2;
+                    height: parent.height;
+                    clicked => { root.tab-clicked(0); }
+                }
+
+                TouchArea {
+                    x: parent.width / 2;
+                    width: parent.width / 2;
+                    height: parent.height;
+                    clicked => { root.tab-clicked(1); }
+                }
+            }
+        }
+
+        // Expanded category overlay (ExpandedCategoryAppGrid.qml + ExpandedCategoryAppGridTitle.qml).
+        expanded-layer := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+            visible: root.expand-progress > 0.001;
+            opacity: root.expand-progress;
+            transform-scale: 0.85 + 0.15 * root.expand-progress;
+
+            // Tapping background closes the expanded category.
+            GestureSurface {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.expand-progress > 0.5;
+                down(x, y, r) => { root.g-down(6, -1, x, y, r); }
+                moved(x, y) => { root.g-moved(x, y); }
+                up(x, y) => { root.g-up(x, y); }
+            }
+
+            // Back button at top-left.
+            Rectangle {
+                x: Theme.large-spacing;
+                y: Theme.grid-unit * 1.1;
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: back-ta.pressed ? #ffffff33 : transparent;
+
+                Image {
+                    x: (parent.width - 20px) / 2;
+                    y: (parent.height - 20px) / 2;
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon-back;
+                    colorize: #ffffff;
+                    image-fit: contain;
+                }
+
+                back-ta := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => { root.close-expanded(); }
+                }
+            }
+
+            // Bold centered category title with subtle shadow.
+            Text {
+                x: 48px;
+                y: Theme.grid-unit + 1px;
+                width: parent.width - 96px;
+                height: Theme.grid-unit * 2.2;
+                text: root.expanded-title;
+                color: #00000080;
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: 48px;
+                y: Theme.grid-unit;
+                width: parent.width - 96px;
+                height: Theme.grid-unit * 2.2;
+                text: root.expanded-title;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: root.exp-view-top;
+                width: parent.width;
+                height: root.exp-view-h;
+                background: transparent;
+                clip: true;
+
+                for app[i] in root.expanded-apps : ecell := Rectangle {
+                    private property <length> cy:
+                        root.exp-top-margin + floor(i / root.columns) * root.cell-h
+                        - root.scroll + root.cell-h / 2;
+
+                    x: root.side + mod(i, root.columns) * root.cell-w;
+                    y: self.cy - root.cell-h / 2;
+                    width: root.cell-w;
+                    height: root.cell-h;
+                    background: transparent;
+                    visible: self.cy > -root.cell-h && self.cy < root.exp-view-h + root.cell-h;
+                    opacity: root.edge-fade(self.cy);
+                    transform-scale: 0.92 + 0.08 * root.edge-fade(self.cy);
+
+                    AppIconItem {
+                        width: parent.width;
+                        height: parent.height;
+                        app: app;
+                        icon-size: root.drawer-icon-size;
+                        label-height: root.label-height;
+                        show-shadow: true;
+                        pressed: esurface.pressed;
+                    }
+
+                    esurface := GestureSurface {
+                        width: parent.width;
+                        height: parent.height;
+                        enabled: parent.opacity > 0.3 && root.expand-progress > 0.5;
+                        down(x, y, r) => { root.g-down(10, i, x, y, r); }
+                        moved(x, y) => { root.g-moved(x, y); }
+                        up(x, y) => { root.g-up(x, y); }
+                    }
+                }
+            }
+        }
+    }
+}

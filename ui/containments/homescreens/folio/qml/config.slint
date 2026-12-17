@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ConfigCategory {
+    name: string,
+    icon: image,
+    source: string,
+}
+
+/**
+ * Part of the applet/containment spec, ConfigModel defines the categories to show in the settings.
+ */
+export component ConfigModel inherits Rectangle {
+    in-out property <int> current-index: 0;
+    out property <color> icon-color: Theme.text;
+    out property <[ConfigCategory]> categories: [
+        {
+            name: @tr("General"),
+            icon: @image-url("icons/go-home-symbolic.png"),
+            source: "settings/ConfigGeneral.qml",
+        },
+    ];
+
+    callback category-selected(index: int, source: string);
+
+    width: 0px;
+    height: 0px;
+    visible: false;
+    background: transparent;
+}

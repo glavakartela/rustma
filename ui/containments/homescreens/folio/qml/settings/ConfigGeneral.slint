@@ -1,0 +1,669 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView, SpinBox, ComboBox } from "std-widgets.slint";
+
+component FormHeader inherits Rectangle {
+    in property <string> title;
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing * 2;
+        padding-right: Theme.large-spacing * 2;
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.small-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormSectionText inherits Rectangle {
+    in property <string> text;
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing * 2;
+        padding-right: Theme.large-spacing * 2;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+
+        Text {
+            text: root.text;
+            color: Theme.disabled-text;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormCardWrapper inherits Rectangle {
+    in property <brush> card-background: Theme.view-background;
+    in property <length> bottom-margin: 0px;
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-bottom: root.bottom-margin;
+
+        Rectangle {
+            background: root.card-background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+                @children
+            }
+        }
+    }
+}
+
+component FormDelegateSeparator inherits Rectangle {
+    height: 1px;
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+
+        Rectangle {
+            height: 1px;
+            background: Theme.background-alt;
+        }
+    }
+}
+
+component FormSpinBoxDelegate inherits Rectangle {
+    in property <string> label;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in-out property <int> value;
+    callback value-edited(int);
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 2;
+        padding-bottom: Theme.small-spacing * 2;
+        spacing: Theme.large-spacing;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        SpinBox {
+            horizontal-stretch: 0;
+            minimum: root.minimum;
+            maximum: root.maximum;
+            value <=> root.value;
+            edited(val) => {
+                root.value-edited(val);
+            }
+        }
+    }
+}
+
+component FormSwitchDelegate inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    callback toggled(bool);
+
+    ta := TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    background: ta.pressed ? Theme.background-alt : transparent;
+    animate background { duration: Theme.very-short-duration; }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 2;
+        padding-bottom: Theme.small-spacing * 2;
+        spacing: Theme.large-spacing;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        // Exact Plasma 6 Breeze SwitchIndicator (36x18, 12px groove, 18x18 handle)
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+
+            Rectangle {
+                width: 36px;
+                height: 18px;
+                background: transparent;
+
+                Rectangle {
+                    x: 0px;
+                    y: 3px;
+                    width: parent.width;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Theme.dark ? #3c4045 : #d5d9dc;
+                    border-width: 1px;
+                    border-color: root.checked ? Theme.highlight : (Theme.dark ? #565b61 : #8c949c);
+                    animate border-color { duration: Theme.short-duration; }
+                }
+
+                Rectangle {
+                    visible: knob.x > 0.5px;
+                    x: 0px;
+                    y: 3px;
+                    width: knob.x + knob.width / 2;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: #3daee980;
+                    border-width: 1px;
+                    border-color: Theme.highlight;
+                }
+
+                knob := Rectangle {
+                    width: 18px;
+                    height: 18px;
+                    y: 0px;
+                    x: root.checked ? parent.width - self.width : 0px;
+                    border-radius: 9px;
+                    background: Theme.dark ? #292c30 : #fcfcfc;
+                    border-width: 1px;
+                    border-color: (ta.pressed || ta.has-hover)
+                        ? Theme.highlight
+                        : (Theme.dark ? #565b61 : #8c949c);
+                    animate x { duration: Theme.short-duration; easing: ease-out; }
+                    animate border-color { duration: Theme.short-duration; }
+                }
+            }
+        }
+    }
+}
+
+component FormComboBoxDelegate inherits Rectangle {
+    in property <string> text;
+    in property <[string]> model;
+    in-out property <int> current-index;
+    callback index-changed(int);
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 2;
+        padding-bottom: Theme.small-spacing * 2;
+        spacing: Theme.large-spacing;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        ComboBox {
+            horizontal-stretch: 0;
+            min-width: 140px;
+            model: root.model;
+            current-index <=> root.current-index;
+            selected => {
+                root.index-changed(self.current-index);
+            }
+        }
+    }
+}
+
+component FormButtonDelegate inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    background: ta.pressed ? Theme.highlight : ta.has-hover ? Theme.background-alt : transparent;
+    animate background { duration: Theme.very-short-duration; }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 2;
+        padding-bottom: Theme.small-spacing * 2;
+        spacing: Theme.large-spacing;
+
+        Image {
+            width: Theme.icon-small-medium;
+            height: Theme.icon-small-medium;
+            source: root.icon;
+            colorize: ta.pressed ? Theme.highlighted-text : Theme.text;
+            image-fit: contain;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: ta.pressed ? Theme.highlighted-text : Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    callback clicked();
+
+    height: Theme.grid-unit * 2;
+    min-width: Theme.grid-unit * 4;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: root.primary ? Theme.highlight : Theme.disabled-text;
+    background: ta.pressed ? Theme.highlight : (root.primary ? Theme.highlight : Theme.view-background);
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+
+        Text {
+            text: root.text;
+            color: (ta.pressed || root.primary) ? Theme.highlighted-text : Theme.text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PromptDialogOverlay inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> show-ok-cancel: false;
+    callback accepted();
+    callback closed();
+
+    width: 100%;
+    height: 100%;
+    background: #00000080;
+    z: 100;
+
+    TouchArea { }
+
+    Rectangle {
+        width: Math.min(parent.width - Theme.grid-unit * 2, Theme.grid-unit * 20);
+        height: dialog-layout.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.background;
+        border-radius: Theme.corner-radius;
+        border-width: 1px;
+        border-color: Theme.background-alt;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000040;
+        drop-shadow-offset-y: 4px;
+
+        dialog-layout := VerticalLayout {
+            padding: Theme.large-spacing;
+            spacing: Theme.large-spacing;
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 16px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: root.subtitle;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: Theme.small-spacing;
+
+                if root.show-ok-cancel : DialogButton {
+                    text: "Cancel";
+                    clicked => {
+                        root.closed();
+                    }
+                }
+
+                if root.show-ok-cancel : DialogButton {
+                    text: "OK";
+                    primary: true;
+                    clicked => {
+                        root.accepted();
+                    }
+                }
+
+                if !root.show-ok-cancel : DialogButton {
+                    text: "Close";
+                    clicked => {
+                        root.closed();
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ConfigGeneral inherits Rectangle {
+    // Folio HomeScreenState properties
+    in property <length> page-cell-height: Theme.grid-unit * 6;
+    in property <length> page-cell-width: Theme.grid-unit * 5;
+    in property <int> page-orientation: 0;
+    in property <image> preview-app-icon: @image-url("icons/applications-system.png");
+
+    // FolioSettings properties
+    in-out property <int> delegate-icon-size: 48;
+    in-out property <int> home-screen-rows: 5;
+    in-out property <int> home-screen-columns: 4;
+    in-out property <bool> show-pages-app-labels: true;
+    in-out property <bool> show-favourites-app-labels: false;
+    in-out property <bool> lock-layout: false;
+    in-out property <int> page-transition-effect: 0;
+    in-out property <bool> double-tap-to-lock: false;
+    in-out property <bool> show-favourites-bar-background: true;
+    in-out property <int> wallpaper-blur-effect: 0;
+
+    // Dialog / FileDialog state driven by Rust backend
+    in-out property <string> export-file-path: "";
+    in-out property <string> import-file-path: "";
+    in-out property <bool> show-export-failed-prompt: false;
+    in-out property <bool> show-exported-successfully-prompt: false;
+    in-out property <bool> show-confirm-import-prompt: false;
+
+    // Settings change callbacks
+    callback delegate-icon-size-changed(int);
+    callback home-screen-rows-changed(int);
+    callback home-screen-columns-changed(int);
+    callback show-pages-app-labels-changed(bool);
+    callback show-favourites-app-labels-changed(bool);
+    callback lock-layout-changed(bool);
+    callback page-transition-effect-changed(int);
+    callback double-tap-to-lock-changed(bool);
+    callback show-favourites-bar-background-changed(bool);
+    callback wallpaper-blur-effect-changed(int);
+
+    // File dialog & import/export callbacks
+    callback request-export-layout();
+    callback request-import-layout();
+    callback load-layout-from-file(string);
+
+    private property <bool> is-vertical-orientation: root.page-orientation == 0 || root.page-orientation == 2;
+    private property <string> num-of-rows-text: "Number of rows";
+    private property <string> num-of-columns-text: "Number of columns";
+
+    background: Theme.background;
+
+    scroll := ScrollView {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            width: scroll.visible-width;
+            alignment: start;
+            spacing: 0px;
+
+            FormHeader {
+                title: "Icons";
+            }
+
+            FormCardWrapper {
+                card-background: Theme.background-alt;
+
+                Rectangle {
+                    height: root.page-cell-height;
+                    horizontal-stretch: 1;
+
+                    // AbstractDelegate + DelegateAppIcon preview
+                    Rectangle {
+                        width: root.page-cell-width;
+                        height: root.page-cell-height;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: Theme.small-spacing;
+
+                            Rectangle {
+                                height: root.delegate-icon-size * 1px;
+
+                                Image {
+                                    width: root.delegate-icon-size * 1px;
+                                    height: root.delegate-icon-size * 1px;
+                                    x: (parent.width - self.width) / 2;
+                                    source: root.preview-app-icon;
+                                    colorize: Theme.text;
+                                    image-fit: contain;
+                                }
+                            }
+
+                            Text {
+                                text: "Application";
+                                color: Theme.text;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: Theme.large-spacing; }
+
+            FormCardWrapper {
+                FormSpinBoxDelegate {
+                    label: "Size of icons on homescreen";
+                    minimum: 16;
+                    maximum: 128;
+                    value <=> root.delegate-icon-size;
+                    value-edited(val) => {
+                        root.delegate-icon-size-changed(val);
+                    }
+                }
+
+                FormSpinBoxDelegate {
+                    label: root.is-vertical-orientation ? root.num-of-rows-text : root.num-of-columns-text;
+                    minimum: 3;
+                    maximum: 10;
+                    value <=> root.home-screen-rows;
+                    value-edited(val) => {
+                        root.home-screen-rows-changed(val);
+                    }
+                }
+
+                FormSpinBoxDelegate {
+                    label: root.is-vertical-orientation ? root.num-of-columns-text : root.num-of-rows-text;
+                    minimum: 3;
+                    maximum: 10;
+                    value <=> root.home-screen-columns;
+                    value-edited(val) => {
+                        root.home-screen-columns-changed(val);
+                    }
+                }
+            }
+
+            FormSectionText {
+                text: "The rows and columns will swap depending on the screen rotation.";
+            }
+
+            FormHeader {
+                title: "Homescreen";
+            }
+
+            FormCardWrapper {
+                FormSwitchDelegate {
+                    text: "Show labels on homescreen";
+                    checked <=> root.show-pages-app-labels;
+                    toggled(val) => {
+                        root.show-pages-app-labels-changed(val);
+                    }
+                }
+
+                FormDelegateSeparator { }
+
+                FormSwitchDelegate {
+                    text: "Show labels in favorites bar";
+                    checked <=> root.show-favourites-app-labels;
+                    toggled(val) => {
+                        root.show-favourites-app-labels-changed(val);
+                    }
+                }
+
+                FormDelegateSeparator { }
+
+                FormSwitchDelegate {
+                    text: "Lock layout";
+                    checked <=> root.lock-layout;
+                    toggled(val) => {
+                        root.lock-layout-changed(val);
+                    }
+                }
+
+                FormDelegateSeparator { }
+
+                FormComboBoxDelegate {
+                    text: "Page transition effect";
+                    model: ["Slide", "Cube", "Fade", "Stack", "Rotation"];
+                    current-index <=> root.page-transition-effect;
+                    index-changed(idx) => {
+                        root.page-transition-effect-changed(idx);
+                    }
+                }
+
+                FormDelegateSeparator { }
+
+                FormSwitchDelegate {
+                    text: "Double tap to lock device";
+                    checked <=> root.double-tap-to-lock;
+                    toggled(val) => {
+                        root.double-tap-to-lock-changed(val);
+                    }
+                }
+            }
+
+            FormHeader {
+                title: "Favorites Bar";
+            }
+
+            FormCardWrapper {
+                FormSwitchDelegate {
+                    text: "Show background";
+                    checked <=> root.show-favourites-bar-background;
+                    toggled(val) => {
+                        root.show-favourites-bar-background-changed(val);
+                    }
+                }
+            }
+
+            FormHeader {
+                title: "Wallpaper";
+            }
+
+            FormCardWrapper {
+                FormComboBoxDelegate {
+                    text: "Wallpaper blur effect";
+                    model: ["None", "Simple", "Full"];
+                    current-index <=> root.wallpaper-blur-effect;
+                    index-changed(idx) => {
+                        root.wallpaper-blur-effect-changed(idx);
+                    }
+                }
+            }
+
+            FormHeader {
+                title: "General";
+            }
+
+            FormCardWrapper {
+                bottom-margin: Theme.grid-unit;
+
+                FormButtonDelegate {
+                    text: "Export layout";
+                    icon: @image-url("icons/document-export.png");
+                    clicked => {
+                        root.request-export-layout();
+                    }
+                }
+
+                FormDelegateSeparator { }
+
+                FormButtonDelegate {
+                    text: "Import layout";
+                    icon: @image-url("icons/document-import.png");
+                    clicked => {
+                        root.request-import-layout();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.show-export-failed-prompt : PromptDialogOverlay {
+        title: "Export Status";
+        subtitle: "Failed to export to " + root.export-file-path;
+        show-ok-cancel: false;
+        closed => {
+            root.show-export-failed-prompt = false;
+        }
+    }
+
+    if root.show-exported-successfully-prompt : PromptDialogOverlay {
+        title: "Export Status";
+        subtitle: "Homescreen layout exported successfully to " + root.export-file-path;
+        show-ok-cancel: false;
+        closed => {
+            root.show-exported-successfully-prompt = false;
+        }
+    }
+
+    if root.show-confirm-import-prompt : PromptDialogOverlay {
+        title: "Confirm Import";
+        subtitle: "This will overwrite your existing homescreen layout!";
+        show-ok-cancel: true;
+        accepted => {
+            root.show-confirm-import-prompt = false;
+            root.load-layout-from-file(root.import-file-path);
+        }
+        closed => {
+            root.show-confirm-import-prompt = false;
+        }
+    }
+}

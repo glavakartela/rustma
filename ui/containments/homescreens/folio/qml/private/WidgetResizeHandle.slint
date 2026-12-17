@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+// Mirrors WidgetHandlePosition from the delegate module.
+export enum WidgetHandlePosition {
+    top-center,
+    left-center,
+    right-center,
+    bottom-center,
+}
+
+export component WidgetResizeHandle inherits Rectangle {
+    // readonly property real touchPadding: 20
+    in property <length> touch-padding: 20px;
+
+    // property int orientation
+    in-out property <WidgetHandlePosition> orientation: WidgetHandlePosition.top-center;
+
+    // property real pressX / property real pressY
+    in-out property <length> press-x: 0px;
+    in-out property <length> press-y: 0px;
+
+    // signal dragEvent(real leftEdgeDelta, real rightEdgeDelta, real topEdgeDelta, real bottomEdgeDelta)
+    callback drag-event(left-edge-delta: length, right-edge-delta: length, top-edge-delta: length, bottom-edge-delta: length);
+
+    width: 10px + touch-padding * 2;
+    height: 10px + touch-padding * 2;
+    background: transparent;
+
+    function update-drag(dx: length, dy: length) {
+        if (orientation == WidgetHandlePosition.top-center) {
+            root.drag-event(0px, 0px, -dy, 0px);
+        } else if (orientation == WidgetHandlePosition.left-center) {
+            root.drag-event(-dx, 0px, 0px, 0px);
+        } else if (orientation == WidgetHandlePosition.right-center) {
+            root.drag-event(0px, dx, 0px, 0px);
+        } else if (orientation == WidgetHandlePosition.bottom-center) {
+            root.drag-event(0px, 0px, 0px, dy);
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.press-x = self.mouse-x;
+                root.press-y = self.mouse-y;
+            }
+        }
+
+        moved => {
+            if (self.pressed) {
+                // TouchArea has no delta-x / delta-y: derive them from the press point.
+                root.update-drag(self.mouse-x - root.press-x, self.mouse-y - root.press-y);
+            }
+        }
+    }
+
+    rect := Rectangle {
+        x: root.touch-padding;
+        y: root.touch-padding;
+        width: root.width - root.touch-padding * 2;
+        height: root.height - root.touch-padding * 2;
+        background: white;
+        border-radius: self.width / 2;
+
+        // Scale { scaleFactor: root.pressed ? 1.2 : 1.0; origin: rect center }
+        transform-scale: touch.pressed ? 1.2 : 1.0;
+
+        animate transform-scale {
+            duration: Theme.very-long-duration;
+            easing: ease-out-expo;
+        }
+    }
+}

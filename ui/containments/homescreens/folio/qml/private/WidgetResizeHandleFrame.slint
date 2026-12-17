@@ -1,0 +1,257 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export enum WidgetHandlePosition {
+    None,
+    TopCenter,
+    LeftCenter,
+    RightCenter,
+    BottomCenter,
+}
+
+component WidgetResizeHandle inherits Rectangle {
+    in property <WidgetHandlePosition> orientation: WidgetHandlePosition.None;
+    in-out property <length> touch-padding: 0px;
+
+    callback pressed();
+    callback drag-event(length, length, length, length);
+    callback released();
+}
+
+export component WidgetResizeHandleFrame inherits Rectangle {
+    // Backed by Folio.HomeScreen (folio.HomeScreenState.pageCellWidth / pageCellHeight)
+    in property <length> page-cell-width: 1px;
+    in property <length> page-cell-height: 1px;
+
+    // Given by parent:
+    in property <length> widget-width: 0px;
+    in property <length> widget-height: 0px;
+    in property <length> widget-x: 0px;
+    in property <length> widget-y: 0px;
+
+    in property <length> widget-top-margin: 0px;
+    in property <length> widget-bottom-margin: 0px;
+    in property <length> widget-left-margin: 0px;
+    in property <length> widget-right-margin: 0px;
+
+    in property <int> widget-row: 0;
+    in property <int> widget-column: 0;
+    in property <int> widget-grid-width: 0;
+    in property <int> widget-grid-height: 0;
+
+    // Filled here, given to parent:
+    in-out property <int> widget-row-after-drag: 0;
+    in-out property <int> widget-column-after-drag: 0;
+    in-out property <int> widget-grid-width-after-drag: 0;
+    in-out property <int> widget-grid-height-after-drag: 0;
+
+    in-out property <WidgetHandlePosition> lock-drag: WidgetHandlePosition.None;
+
+    out property <length> handle-container-x: handle-container.x;
+    out property <length> handle-container-y: handle-container.y;
+    out property <length> handle-container-width: handle-container.width;
+    out property <length> handle-container-height: handle-container.height;
+
+    callback widget-change-after-drag(int, int, int, int);
+
+    // Solely used here:
+    private property <length> start-drag-width: 0px;
+    private property <length> start-drag-height: 0px;
+    private property <length> start-x: 0px;
+    private property <length> start-y: 0px;
+
+    private property <int> start-widget-row: 0;
+    private property <int> start-widget-column: 0;
+
+    private property <length> drag-width: 0px;
+    private property <length> drag-height: 0px;
+    private property <length> drag-x: 0px;
+    private property <length> drag-y: 0px;
+
+    function start-drag() {
+        root.start-drag-width = handle-container.width;
+        root.start-drag-height = handle-container.height;
+        root.start-x = handle-container.x;
+        root.start-y = handle-container.y;
+
+        root.drag-width = root.start-drag-width;
+        root.drag-height = root.start-drag-height;
+        root.drag-x = root.start-x;
+        root.drag-y = root.start-y;
+
+        root.start-widget-row = root.widget-row;
+        root.start-widget-column = root.widget-column;
+
+        root.widget-change-after-drag(
+            root.start-widget-row,
+            root.start-widget-column,
+            root.widget-grid-width,
+            root.widget-grid-height,
+        );
+    }
+
+    function snap-edges() {
+        root.lock-drag = WidgetHandlePosition.None;
+    }
+
+    function pressed-handler(orientation: WidgetHandlePosition) {
+        if (root.lock-drag != orientation) {
+            root.start-drag();
+            root.lock-drag = orientation;
+        }
+    }
+
+    function drag-handler(
+        orientation: WidgetHandlePosition,
+        left-edge-delta: length,
+        right-edge-delta: length,
+        top-edge-delta: length,
+        bottom-edge-delta: length,
+    ) {
+        if (root.lock-drag == orientation) {
+            root.drag-x = root.start-x - left-edge-delta;
+            root.drag-y = root.start-y - top-edge-delta;
+            root.drag-width = root.start-drag-width + right-edge-delta + left-edge-delta;
+            root.drag-height = root.start-drag-height + bottom-edge-delta + top-edge-delta;
+
+            root.widget-row-after-drag = root.start-widget-row + Math.round((root.drag-y - root.start-y) / root.page-cell-height);
+            root.widget-column-after-drag = root.start-widget-column + Math.round((root.drag-x - root.start-x) / root.page-cell-width);
+            root.widget-grid-width-after-drag = Math.round((root.drag-width + root.widget-left-margin + root.widget-right-margin) / root.page-cell-width);
+            root.widget-grid-height-after-drag = Math.round((root.drag-height + root.widget-top-margin + root.widget-bottom-margin) / root.page-cell-height);
+
+            root.widget-change-after-drag(
+                root.widget-row-after-drag,
+                root.widget-column-after-drag,
+                root.widget-grid-width-after-drag,
+                root.widget-grid-height-after-drag,
+            );
+        }
+    }
+
+    function release-handler(orientation: WidgetHandlePosition) {
+        if (root.lock-drag == orientation) {
+            root.snap-edges();
+        }
+    }
+
+    handle-container := Rectangle {
+        x: root.widget-x;
+        y: root.widget-y;
+        width: root.widget-width;
+        height: root.widget-height;
+    }
+
+    resize-outline := Rectangle {
+        background: transparent;
+        border-color: #ffffff;
+        border-radius: Theme.corner-radius;
+        border-width: 1px;
+
+        x: handle-container.x - root.widget-left-margin;
+        y: handle-container.y - root.widget-top-margin;
+        width: handle-container.width + root.widget-left-margin + root.widget-right-margin;
+        height: handle-container.height + root.widget-top-margin + root.widget-bottom-margin;
+    }
+
+    top-handle := WidgetResizeHandle {
+        orientation: WidgetHandlePosition.TopCenter;
+
+        width: Math.round(Math.max(self.height, resize-outline.width * 0.3) / 1px) * 1px + self.touch-padding * 2;
+        x: resize-outline.x + Math.round((resize-outline.width / 2) / 1px) * 1px - Math.round((self.width / 2) / 1px) * 1px;
+        y: resize-outline.y - Math.round((self.height / 2) / 1px) * 1px;
+
+        pressed => {
+            root.pressed-handler(self.orientation);
+        }
+        drag-event(left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta) => {
+            root.drag-handler(self.orientation, left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta);
+        }
+        released => {
+            root.release-handler(self.orientation);
+        }
+    }
+
+    left-handle := WidgetResizeHandle {
+        orientation: WidgetHandlePosition.LeftCenter;
+
+        height: Math.round(Math.max(self.width, resize-outline.height * 0.3) / 1px) * 1px + self.touch-padding * 2;
+        x: resize-outline.x - (self.width / 2);
+        y: resize-outline.y + (resize-outline.height / 2) - (self.height / 2);
+
+        pressed => {
+            root.pressed-handler(self.orientation);
+        }
+        drag-event(left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta) => {
+            root.drag-handler(self.orientation, left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta);
+        }
+        released => {
+            root.release-handler(self.orientation);
+        }
+    }
+
+    right-handle := WidgetResizeHandle {
+        orientation: WidgetHandlePosition.RightCenter;
+
+        height: Math.round(Math.max(self.width, resize-outline.height * 0.3) / 1px) * 1px + self.touch-padding * 2;
+        x: resize-outline.x + resize-outline.width - (self.width / 2);
+        y: resize-outline.y + (resize-outline.height / 2) - (self.height / 2);
+
+        pressed => {
+            root.pressed-handler(self.orientation);
+        }
+        drag-event(left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta) => {
+            root.drag-handler(self.orientation, left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta);
+        }
+        released => {
+            root.release-handler(self.orientation);
+        }
+    }
+
+    bottom-handle := WidgetResizeHandle {
+        orientation: WidgetHandlePosition.BottomCenter;
+
+        width: Math.round(Math.max(self.height, resize-outline.width * 0.3) / 1px) * 1px + self.touch-padding * 2;
+        x: resize-outline.x + (resize-outline.width / 2) - (self.width / 2);
+        y: resize-outline.y + resize-outline.height - (self.height / 2);
+
+        pressed => {
+            root.pressed-handler(self.orientation);
+        }
+        drag-event(left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta) => {
+            root.drag-handler(self.orientation, left-edge-delta, right-edge-delta, top-edge-delta, bottom-edge-delta);
+        }
+        released => {
+            root.release-handler(self.orientation);
+        }
+    }
+
+    states [
+        dragging when root.lock-drag != WidgetHandlePosition.None : {
+            handle-container.x: root.drag-x;
+            handle-container.y: root.drag-y;
+            handle-container.width: root.drag-width;
+            handle-container.height: root.drag-height;
+
+            out {
+                animate handle-container.width {
+                    duration: Theme.long-duration;
+                    easing: ease-in-out-quad;
+                }
+                animate handle-container.height {
+                    duration: Theme.long-duration;
+                    easing: ease-in-out-quad;
+                }
+                animate handle-container.x {
+                    duration: Theme.long-duration;
+                    easing: ease-in-out-quad;
+                }
+                animate handle-container.y {
+                    duration: Theme.long-duration;
+                    easing: ease-in-out-quad;
+                }
+            }
+        }
+    ]
+}

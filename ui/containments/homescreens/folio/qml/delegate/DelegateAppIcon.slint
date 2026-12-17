@@ -1,0 +1,25 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct FolioSettings {
+    delegate-icon-size: length,
+}
+
+export struct FolioHomeScreen {
+    folio-settings: FolioSettings,
+}
+
+export component DelegateAppIcon inherits Image {
+    in property <FolioHomeScreen> folio: {
+        folio-settings: {
+            delegate-icon-size: Theme.icon-large
+        }
+    };
+
+    width: root.folio.folio-settings.delegate-icon-size;
+    height: root.folio.folio-settings.delegate-icon-size;
+    image-fit: contain;
+}

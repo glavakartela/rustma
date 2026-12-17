@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component WidgetDelegate inherits Rectangle {
+    in property <bool> has-widget: false;
+    in property <bool> has-applet: false;
+    in property <bool> has-visual-applet: false;
+    in property <int> grid-width: 0;
+    in property <int> grid-height: 0;
+    in property <length> page-cell-width: 0px;
+    in property <length> page-cell-height: 0px;
+
+    in property <image> widget-background;
+    in property <bool> has-widget-background: false;
+    in property <image> visual-applet-image;
+
+    in property <bool> can-fill-area: false;
+    in property <bool> shadow-enabled: false;
+    in property <bool> applet-busy: false;
+    in property <bool> configuration-required: false;
+
+    in property <length> top-widget-background-padding: 0px;
+    in property <length> bottom-widget-background-padding: 0px;
+    in property <length> left-widget-background-padding: 0px;
+    in property <length> right-widget-background-padding: 0px;
+
+    in property <string> no-widget-text: "This widget was not found.";
+    in property <string> configure-text: "Configure…";
+
+    out property <length> widget-width: widget-holder.width;
+    out property <length> widget-height: widget-holder.height;
+
+    callback configure-clicked();
+    callback update-visual-applet();
+
+    private property <length> computed-width: (root.has-widget ? root.grid-width : 0) * root.page-cell-width;
+    private property <length> computed-height: (root.has-widget ? root.grid-height : 0) * root.page-cell-height;
+    private property <length> holder-left-margin: (root.has-widget && root.has-applet && root.can-fill-area) ? 0px : root.left-widget-background-padding;
+    private property <length> holder-right-margin: (root.has-widget && root.has-applet && root.can-fill-area) ? 0px : root.right-widget-background-padding;
+    private property <length> holder-top-margin: (root.has-widget && root.has-applet && root.can-fill-area) ? 0px : root.top-widget-background-padding;
+    private property <length> holder-bottom-margin: (root.has-widget && root.has-applet && root.can-fill-area) ? 0px : root.bottom-widget-background-padding;
+
+    preferred-width: root.computed-width;
+    preferred-height: root.computed-height;
+    width: root.computed-width;
+    height: root.computed-height;
+    clip: true;
+
+    changed has-widget => {
+        root.update-visual-applet();
+    }
+
+    changed has-visual-applet => {
+        if (root.has-visual-applet) {
+            root.update-visual-applet();
+        }
+    }
+
+    widget-component := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        drop-shadow-blur: root.shadow-enabled ? 8px : 0px;
+        drop-shadow-color: root.shadow-enabled ? #00000066 : transparent;
+        drop-shadow-offset-x: 0px;
+        drop-shadow-offset-y: root.shadow-enabled ? 2px : 0px;
+
+        widget-background-image := Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            visible: root.has-widget-background;
+            source: root.widget-background;
+            image-fit: fill;
+        }
+
+        temporary-background := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            visible: root.has-widget && !root.has-applet;
+            background: #ffffff4d;
+            border-radius: Theme.corner-radius;
+        }
+
+        widget-holder := Rectangle {
+            x: root.holder-left-margin;
+            y: root.holder-top-margin;
+            width: max(0px, parent.width - root.holder-left-margin - root.holder-right-margin);
+            height: max(0px, parent.height - root.holder-top-margin - root.holder-bottom-margin);
+
+            Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                visible: root.has-widget && root.has-visual-applet;
+                source: root.visual-applet-image;
+                image-fit: contain;
+            }
+        }
+
+        no-widget := Text {
+            x: 0px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width;
+            visible: root.has-widget && !root.has-visual-applet;
+            color: #ffffff;
+            wrap: word-wrap;
+            text: root.no-widget-text;
+            horizontal-alignment: center;
+        }
+
+        loading-indicator := Rectangle {
+            private property <float> spinner-progress: 0;
+
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+            visible: root.has-widget && root.has-applet && root.applet-busy;
+
+            Timer {
+                interval: 16ms;
+                running: loading-indicator.visible;
+                triggered => {
+                    if (loading-indicator.spinner-progress >= 1.0) {
+                        loading-indicator.spinner-progress = 0.0;
+                    } else {
+                        loading-indicator.spinner-progress += 0.02;
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                border-radius: self.width / 2;
+                border-width: 2.5px;
+                border-color: Theme.text;
+                opacity: 0.2;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                transform-rotation: loading-indicator.spinner-progress * 360deg;
+
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: Theme.highlight;
+                    stroke-width: 2.5px;
+                    fill: transparent;
+
+                    MoveTo {
+                        x: 12;
+                        y: 2;
+                    }
+                    ArcTo {
+                        x: 22;
+                        y: 12;
+                        radius-x: 10;
+                        radius-y: 10;
+                        x-rotation: 0;
+                        large-arc: false;
+                        sweep: true;
+                    }
+                }
+            }
+        }
+
+        configuration-required-button := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: button-layout.preferred-width;
+            height: button-layout.preferred-height;
+            visible: root.has-widget && root.has-applet && root.configuration-required;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.disabled-text;
+            border-radius: Theme.corner-radius;
+
+            animate background, border-color {
+                duration: Theme.very-short-duration;
+                easing: ease-in-out;
+            }
+
+            states [
+                pressed when configure-touch.pressed : {
+                    configuration-required-button.background: Theme.background-alt;
+                    configuration-required-button.border-color: Theme.highlight;
+                }
+                hovered when configure-touch.has-hover : {
+                    configuration-required-button.border-color: Theme.highlight;
+                }
+            ]
+
+            button-layout := HorizontalLayout {
+                padding-left: Theme.large-spacing;
+                padding-right: Theme.large-spacing;
+                padding-top: Theme.small-spacing;
+                padding-bottom: Theme.small-spacing;
+                spacing: Theme.small-spacing;
+                alignment: center;
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Image {
+                        width: Theme.icon-small;
+                        height: Theme.icon-small;
+                        source: @image-url("icons/configure.png");
+                        colorize: Theme.text;
+                    }
+                }
+
+                Text {
+                    text: root.configure-text;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+
+            configure-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.configure-clicked();
+                }
+            }
+        }
+    }
+}

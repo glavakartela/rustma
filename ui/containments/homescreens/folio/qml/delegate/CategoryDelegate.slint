@@ -1,0 +1,550 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct CategoryAppItem {
+    storage-id: string,
+    icon: image,
+}
+
+component CategoryAppButton inherits Rectangle {
+    in property <length> delegate-icon-size: Theme.icon-large;
+    in property <length> available-height: root.delegate-icon-size;
+    in property <image> icon;
+    in property <bool> lock-layout: false;
+    in property <bool> show-keyboard-highlight: false;
+    in property <bool> enabled: true;
+
+    callback clicked();
+    callback press-and-hold(press-x: length, press-y: length, scaled-width: length, scaled-height: length, item-scale: float);
+    callback pointer-interacted();
+
+    private property <bool> hold-triggered: false;
+
+    width: root.delegate-icon-size + Theme.small-spacing * 2;
+    height: root.delegate-icon-size + Theme.small-spacing * 2;
+    transform-scale: root.delegate-icon-size > 0px ? min(root.delegate-icon-size, root.available-height) / root.delegate-icon-size : 1.0;
+
+    if root.show-keyboard-highlight : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        z: -10;
+        border-radius: Theme.corner-radius;
+        background: Theme.highlight.with-alpha(0.35);
+        border-width: 1px;
+        border-color: Theme.highlight;
+    }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.delegate-icon-size;
+        height: root.delegate-icon-size;
+        source: root.icon.width > 0 ? root.icon : @image-url("icons/unknown.png");
+        colorize: root.icon.width > 0 ? transparent : Theme.text;
+        image-fit: contain;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.hold-triggered = false;
+                root.pointer-interacted();
+            }
+        }
+        clicked => {
+            if (!root.hold-triggered) {
+                root.clicked();
+            }
+            root.hold-triggered = false;
+        }
+    }
+
+    Timer {
+        interval: 800ms;
+        running: ta.pressed && root.enabled && !root.lock-layout && !root.hold-triggered;
+        triggered => {
+            root.hold-triggered = true;
+            root.press-and-hold(ta.mouse-x, ta.mouse-y, root.width, root.height, root.transform-scale);
+        }
+    }
+}
+
+export component CategoryDelegate inherits Rectangle {
+    in property <int> delegate-index: 0;
+    in property <string> category: "";
+    in property <[CategoryAppItem]> apps: [];
+    in property <int> app-count: root.apps.length;
+
+    in property <length> page-delegate-label-height: 0px;
+    in property <length> page-delegate-label-spacing: 0px;
+    in property <length> page-cell-width: 0px;
+    in property <length> page-cell-height: 0px;
+    in property <length> delegate-icon-size: Theme.icon-large;
+    in property <bool> lock-layout: false;
+
+    in property <string> active-expanded-category: "";
+    in property <bool> category-app-grid-visible: false;
+
+    in property <length> folder-outside-margin: Theme.grid-unit;
+    in property <length> folder-radius: Theme.corner-radius;
+    in property <length> category-folder-radius: root.folder-radius;
+    in property <length> folder-size: root.width - root.folder-outside-margin;
+    in property <color> folder-background-color: #ffffff;
+
+    callback expand-category(category-title: string);
+    callback launch-app(storage-id: string);
+    callback prepare-start-delegate-drag(storage-id: string);
+    callback close-app-drawer();
+    callback button-vibrate();
+    callback start-delegate-app-drawer-drag(
+        storage-id: string,
+        press-x: length,
+        press-y: length,
+        item-width: length,
+        item-height: length,
+        item-scale: float
+    );
+    callback navigate-to-neighbor(direction: string, target-child-idx: int) -> bool;
+    callback page-left-requested();
+
+    private property <bool> keyboard-highlight-active: false;
+    private property <length> grid-margin: root.category-folder-radius * 0.85;
+    private property <length> grid-spacing: 5px;
+    private property <length> cell-width: max(0px, (category-folder.width - root.grid-margin * 2 - root.grid-spacing) / 2);
+    private property <length> cell-height: max(0px, (category-folder.height - root.grid-margin * 2 - root.grid-spacing) / 2);
+
+    forward-focus: slot0-focus;
+
+    public function keyboard-focus(idx: int) {
+        root.focus-child(idx);
+    }
+
+    public function focus-child(idx: int) {
+        if (min(root.app-count, 4) == 0) {
+            return;
+        }
+        root.keyboard-highlight-active = true;
+        if (min(root.app-count, 4) == 1) {
+            slot0-focus.focus();
+            return;
+        }
+        if (min(root.app-count, 4) == 2) {
+            if (idx <= 0 || idx == 2) {
+                slot0-focus.focus();
+            } else {
+                slot1-focus.focus();
+            }
+            return;
+        }
+        if (min(root.app-count, 4) == 3 && idx >= 3) {
+            slot2-focus.focus();
+            return;
+        }
+        if (idx <= 0) {
+            slot0-focus.focus();
+        } else if (idx == 1) {
+            slot1-focus.focus();
+        } else if (idx == 2) {
+            slot2-focus.focus();
+        } else {
+            slot3-focus.focus();
+        }
+    }
+
+    function begin-app-drag(storage-id: string, press-x: length, press-y: length, item-w: length, item-h: length, item-scale: float) {
+        root.prepare-start-delegate-drag(storage-id);
+        root.close-app-drawer();
+        root.button-vibrate();
+        root.start-delegate-app-drawer-drag(
+            storage-id,
+            press-x * (item-w > 0px ? (root.page-cell-width / item-w * item-scale) : 1.0),
+            press-y * (item-h > 0px ? (root.page-cell-height / item-h * item-scale) : 1.0),
+            item-w,
+            item-h,
+            item-scale
+        );
+    }
+
+    content-item := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        width: root.folder-size;
+        height: root.folder-size + root.page-delegate-label-height;
+
+        category-folder := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
+            width: root.folder-size;
+            height: root.folder-size;
+            border-radius: root.category-folder-radius;
+            background: root.folder-background-color.with-alpha(0.15);
+
+            main-grid := GridLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding: root.grid-margin;
+                spacing: root.grid-spacing;
+
+                Row {
+                    slot0-cell := Rectangle {
+                        width: root.cell-width;
+                        height: root.cell-height;
+
+                        slot0-focus := FocusScope {
+                            enabled: root.app-count > 0 && root.apps.length > 0;
+                            key-pressed(event) => {
+                                root.keyboard-highlight-active = true;
+                                if (event.text == Key.Return || event.text == Key.Space) {
+                                    root.launch-app(root.apps[0].storage-id);
+                                    return accept;
+                                }
+                                if (event.text == Key.RightArrow) {
+                                    if (root.app-count > 1) {
+                                        root.focus-child(1);
+                                        return accept;
+                                    }
+                                    return root.navigate-to-neighbor("right", 0) ? accept : reject;
+                                }
+                                if (event.text == Key.LeftArrow) {
+                                    if (!root.navigate-to-neighbor("left", 1)) {
+                                        root.page-left-requested();
+                                    }
+                                    return accept;
+                                }
+                                if (event.text == Key.DownArrow) {
+                                    if (root.app-count > 2) {
+                                        root.focus-child(2);
+                                        return accept;
+                                    }
+                                    return root.navigate-to-neighbor("down", 0) ? accept : reject;
+                                }
+                                if (event.text == Key.UpArrow) {
+                                    return root.navigate-to-neighbor("up", 2) ? accept : reject;
+                                }
+                                return reject;
+                            }
+                        }
+
+                        if root.app-count > 0 && root.apps.length > 0 : CategoryAppButton {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            delegate-icon-size: root.delegate-icon-size;
+                            available-height: parent.height;
+                            icon: root.apps[0].icon;
+                            lock-layout: root.lock-layout;
+                            show-keyboard-highlight: slot0-focus.has-focus && root.keyboard-highlight-active;
+                            pointer-interacted => { root.keyboard-highlight-active = false; }
+                            clicked => { root.launch-app(root.apps[0].storage-id); }
+                            press-and-hold(px, py, w, h, s) => {
+                                root.begin-app-drag(root.apps[0].storage-id, px, py, w, h, s);
+                            }
+                        }
+                    }
+
+                    slot1-cell := Rectangle {
+                        width: root.cell-width;
+                        height: root.cell-height;
+
+                        slot1-focus := FocusScope {
+                            enabled: root.app-count > 1 && root.apps.length > 1;
+                            key-pressed(event) => {
+                                root.keyboard-highlight-active = true;
+                                if (event.text == Key.Return || event.text == Key.Space) {
+                                    root.launch-app(root.apps[1].storage-id);
+                                    return accept;
+                                }
+                                if (event.text == Key.RightArrow) {
+                                    return root.navigate-to-neighbor("right", 0) ? accept : reject;
+                                }
+                                if (event.text == Key.LeftArrow) {
+                                    root.focus-child(0);
+                                    return accept;
+                                }
+                                if (event.text == Key.DownArrow) {
+                                    if (root.app-count > 3) {
+                                        root.focus-child(3);
+                                        return accept;
+                                    }
+                                    return root.navigate-to-neighbor("down", 1) ? accept : reject;
+                                }
+                                if (event.text == Key.UpArrow) {
+                                    return root.navigate-to-neighbor("up", 3) ? accept : reject;
+                                }
+                                return reject;
+                            }
+                        }
+
+                        if root.app-count > 1 && root.apps.length > 1 : CategoryAppButton {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            delegate-icon-size: root.delegate-icon-size;
+                            available-height: parent.height;
+                            icon: root.apps[1].icon;
+                            lock-layout: root.lock-layout;
+                            show-keyboard-highlight: slot1-focus.has-focus && root.keyboard-highlight-active;
+                            pointer-interacted => { root.keyboard-highlight-active = false; }
+                            clicked => { root.launch-app(root.apps[1].storage-id); }
+                            press-and-hold(px, py, w, h, s) => {
+                                root.begin-app-drag(root.apps[1].storage-id, px, py, w, h, s);
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    slot2-cell := Rectangle {
+                        width: root.cell-width;
+                        height: root.cell-height;
+
+                        slot2-focus := FocusScope {
+                            enabled: root.app-count > 2 && root.apps.length > 2;
+                            key-pressed(event) => {
+                                root.keyboard-highlight-active = true;
+                                if (event.text == Key.Return || event.text == Key.Space) {
+                                    root.launch-app(root.apps[2].storage-id);
+                                    return accept;
+                                }
+                                if (event.text == Key.RightArrow) {
+                                    if (root.app-count > 3) {
+                                        root.focus-child(3);
+                                        return accept;
+                                    }
+                                    return root.navigate-to-neighbor("right", 2) ? accept : reject;
+                                }
+                                if (event.text == Key.LeftArrow) {
+                                    if (!root.navigate-to-neighbor("left", 3)) {
+                                        root.page-left-requested();
+                                    }
+                                    return accept;
+                                }
+                                if (event.text == Key.DownArrow) {
+                                    return root.navigate-to-neighbor("down", 0) ? accept : reject;
+                                }
+                                if (event.text == Key.UpArrow) {
+                                    root.focus-child(0);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+
+                        if root.app-count > 2 && root.apps.length > 2 : CategoryAppButton {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            delegate-icon-size: root.delegate-icon-size;
+                            available-height: parent.height;
+                            icon: root.apps[2].icon;
+                            lock-layout: root.lock-layout;
+                            show-keyboard-highlight: slot2-focus.has-focus && root.keyboard-highlight-active;
+                            pointer-interacted => { root.keyboard-highlight-active = false; }
+                            clicked => { root.launch-app(root.apps[2].storage-id); }
+                            press-and-hold(px, py, w, h, s) => {
+                                root.begin-app-drag(root.apps[2].storage-id, px, py, w, h, s);
+                            }
+                        }
+                    }
+
+                    slot3-cell := Rectangle {
+                        width: root.cell-width;
+                        height: root.cell-height;
+
+                        slot3-focus := FocusScope {
+                            enabled: root.app-count > 3;
+                            key-pressed(event) => {
+                                root.keyboard-highlight-active = true;
+                                if (root.app-count > 4) {
+                                    if (event.text == Key.Return || event.text == Key.Space) {
+                                        root.expand-category(root.category);
+                                        return accept;
+                                    }
+                                    if (event.text == Key.LeftArrow) {
+                                        root.focus-child(2);
+                                        return accept;
+                                    }
+                                    if (event.text == Key.UpArrow) {
+                                        root.focus-child(1);
+                                        return accept;
+                                    }
+                                    if (event.text == Key.RightArrow) {
+                                        return root.navigate-to-neighbor("right", 2) ? accept : reject;
+                                    }
+                                    if (event.text == Key.DownArrow) {
+                                        return root.navigate-to-neighbor("down", 1) ? accept : reject;
+                                    }
+                                    return reject;
+                                }
+                                if (event.text == Key.Return || event.text == Key.Space) {
+                                    if (root.apps.length > 3) {
+                                        root.launch-app(root.apps[3].storage-id);
+                                    }
+                                    return accept;
+                                }
+                                if (event.text == Key.RightArrow) {
+                                    return root.navigate-to-neighbor("right", 2) ? accept : reject;
+                                }
+                                if (event.text == Key.LeftArrow) {
+                                    root.focus-child(2);
+                                    return accept;
+                                }
+                                if (event.text == Key.DownArrow) {
+                                    return root.navigate-to-neighbor("down", 1) ? accept : reject;
+                                }
+                                if (event.text == Key.UpArrow) {
+                                    root.focus-child(1);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+
+                        if root.app-count <= 4 && root.app-count > 3 && root.apps.length > 3 : CategoryAppButton {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            delegate-icon-size: root.delegate-icon-size;
+                            available-height: parent.height;
+                            icon: root.apps[3].icon;
+                            lock-layout: root.lock-layout;
+                            show-keyboard-highlight: slot3-focus.has-focus && root.keyboard-highlight-active;
+                            pointer-interacted => { root.keyboard-highlight-active = false; }
+                            clicked => { root.launch-app(root.apps[3].storage-id); }
+                            press-and-hold(px, py, w, h, s) => {
+                                root.begin-app-drag(root.apps[3].storage-id, px, py, w, h, s);
+                            }
+                        }
+
+                        if root.app-count > 4 : expand-category-button := Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+
+                            if slot3-focus.has-focus && root.keyboard-highlight-active : Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: root.delegate-icon-size + Theme.small-spacing * 2;
+                                height: root.delegate-icon-size + Theme.small-spacing * 2;
+                                transform-scale: root.delegate-icon-size > 0px ? min(root.delegate-icon-size, parent.height) / root.delegate-icon-size : 1.0;
+                                z: -10;
+                                border-radius: Theme.corner-radius;
+                                background: Theme.highlight.with-alpha(0.35);
+                                border-width: 1px;
+                                border-color: Theme.highlight;
+                            }
+
+                            expand-category-layout := GridLayout {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: root.delegate-icon-size;
+                                height: root.delegate-icon-size;
+                                transform-scale: self.height > 0px ? min(root.delegate-icon-size, parent.height) / self.height : 1.0;
+                                visible: root.active-expanded-category != root.category || !root.category-app-grid-visible;
+
+                                private property <length> mini-spacing: ceil(self.height / 1px * 0.06) * 1px;
+                                private property <length> mini-cell-size: max(0px, (self.height - self.mini-spacing) / 2);
+                                spacing: self.mini-spacing;
+
+                                Row {
+                                    Rectangle {
+                                        width: expand-category-layout.mini-cell-size;
+                                        height: expand-category-layout.mini-cell-size;
+
+                                        if root.app-count > 3 && root.apps.length > 3 : Image {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: root.delegate-icon-size;
+                                            height: root.delegate-icon-size;
+                                            transform-scale: 0.5;
+                                            source: root.apps[3].icon.width > 0 ? root.apps[3].icon : @image-url("icons/unknown.png");
+                                            colorize: root.apps[3].icon.width > 0 ? transparent : Theme.text;
+                                            image-fit: contain;
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: expand-category-layout.mini-cell-size;
+                                        height: expand-category-layout.mini-cell-size;
+
+                                        if root.app-count > 4 && root.apps.length > 4 : Image {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: root.delegate-icon-size;
+                                            height: root.delegate-icon-size;
+                                            transform-scale: 0.5;
+                                            source: root.apps[4].icon.width > 0 ? root.apps[4].icon : @image-url("icons/unknown.png");
+                                            colorize: root.apps[4].icon.width > 0 ? transparent : Theme.text;
+                                            image-fit: contain;
+                                        }
+                                    }
+                                }
+
+                                Row {
+                                    Rectangle {
+                                        width: expand-category-layout.mini-cell-size;
+                                        height: expand-category-layout.mini-cell-size;
+
+                                        if root.app-count > 5 && root.apps.length > 5 : Image {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: root.delegate-icon-size;
+                                            height: root.delegate-icon-size;
+                                            transform-scale: 0.5;
+                                            source: root.apps[5].icon.width > 0 ? root.apps[5].icon : @image-url("icons/unknown.png");
+                                            colorize: root.apps[5].icon.width > 0 ? transparent : Theme.text;
+                                            image-fit: contain;
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: expand-category-layout.mini-cell-size;
+                                        height: expand-category-layout.mini-cell-size;
+
+                                        if root.app-count > 6 && root.apps.length > 6 : Image {
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: root.delegate-icon-size;
+                                            height: root.delegate-icon-size;
+                                            transform-scale: 0.5;
+                                            source: root.apps[6].icon.width > 0 ? root.apps[6].icon : @image-url("icons/unknown.png");
+                                            colorize: root.apps[6].icon.width > 0 ? transparent : Theme.text;
+                                            image-fit: contain;
+                                        }
+                                    }
+                                }
+                            }
+
+                            TouchArea {
+                                pointer-event(event) => {
+                                    if (event.kind == PointerEventKind.down) {
+                                        root.keyboard-highlight-active = false;
+                                    }
+                                }
+                                clicked => {
+                                    root.expand-category(root.category);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: 0px;
+            y: category-folder.height + root.page-delegate-label-spacing;
+            width: parent.width;
+            height: max(0px, parent.height - category-folder.height - root.page-delegate-label-spacing);
+            text: root.category;
+            color: #ffffff;
+            horizontal-alignment: center;
+            vertical-alignment: top;
+            overflow: elide;
+        }
+    }
+}

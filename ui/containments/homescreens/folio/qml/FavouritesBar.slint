@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp } from "AppData.slint";
+import { AppIconItem } from "AppIconItem.slint";
+
+export component FavouritesBar inherits Rectangle {
+    in property <[FolioApp]> apps: [];
+    in property <length> page-cell-width;
+    in property <length> page-cell-height;
+    in property <bool> location-bottom;
+    in property <int> candidate-drop-index;
+    in property <bool> is-dragging-delegate;
+    in property <bool> drop-is-folder;
+    in property <bool> drop-animation-running;
+    in property <length> icon-size: Theme.icon-large;
+    in property <length> label-height: 14px;
+    in property <length> label-spacing: Theme.small-spacing;
+
+    callback open-settings();
+    callback trigger-device-lock();
+    callback button-vibrate();
+    callback delegateDragRequested(index: int);
+    callback delegateFocusRequested(index: int);
+    callback delegateActivated(index: int);
+    callback remove-favourite(index: int);
+    callback show-app-info(index: int);
+    callback open-context-menu(index: int);
+    callback cancel-delegate-drag();
+
+    background: transparent;
+
+    hold-timer := Timer {
+        interval: 800ms;
+        running: false;
+        triggered => {
+            root.open-settings();
+            root.button-vibrate();
+        }
+    }
+
+    for app[i] in root.apps : AppIconItem {
+        width: root.page-cell-width;
+        height: root.page-cell-height;
+
+        private property <float> from-center: i - (root.apps.length / 2);
+        animate from-center {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+
+        private property <length> center-position:
+            (root.location-bottom ? root.page-cell-width : root.page-cell-height) * from-center;
+
+        x: root.location-bottom
+            ? center-position + root.width / 2
+            : (root.width - self.width) / 2;
+        y: root.location-bottom
+            ? (root.height - self.height) / 2
+            : root.height / 2 - center-position - root.page-cell-height;
+
+        app: app;
+        icon-size: root.icon-size;
+        label-height: root.label-height;
+        label-spacing: root.label-spacing;
+
+        activated => {
+            root.delegateActivated(i);
+        }
+
+        long-pressed => {
+            root.open-context-menu(i);
+        }
+    }
+
+    // Long-press on empty space opens the launcher settings, as in Plasma.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        enabled: root.apps.length == 0;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                hold-timer.restart();
+            } else if (event.kind == PointerEventKind.up) {
+                hold-timer.stop();
+            }
+        }
+    }
+}

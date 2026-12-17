@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { DelegateAppIcon } from "DelegateAppIcon.slint";
+import { DelegateFolderIcon } from "DelegateFolderIcon.slint";
+
+export component DelegateIconLoader inherits Rectangle {
+    // Wired from Rust backend (folio.FolioSettings.delegateIconSize)
+    in property <length> delegate-icon-size: Theme.icon-large;
+
+    // Wired from Rust backend (delegate presence and Folio.FolioDelegate.Type: "application" | "folder" | "")
+    in property <bool> has-delegate: false;
+    in property <string> delegate-type: "";
+
+    // Wired from Rust backend (delegate.application.icon)
+    in property <image> application-icon;
+
+    width: root.delegate-icon-size;
+    height: root.delegate-icon-size;
+
+    // noIcon
+    if !root.has-delegate || (root.delegate-type != "application" && root.delegate-type != "folder") : Rectangle {
+        width: parent.width;
+        height: parent.height;
+    }
+
+    // appIcon
+    if root.has-delegate && root.delegate-type == "application" : DelegateAppIcon {
+        width: parent.width;
+        height: parent.height;
+        source: root.application-icon;
+    }
+
+    // folderIcon
+    if root.has-delegate && root.delegate-type == "folder" : DelegateFolderIcon {
+        width: parent.width;
+        height: parent.height;
+    }
+}

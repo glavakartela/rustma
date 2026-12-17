@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DelegateDragItem inherits Rectangle {
+    in property <length> page-cell-width: 0px;
+    in property <length> page-cell-height: 0px;
+    in property <length> delegate-drag-x: 0px;
+    in property <length> delegate-drag-y: 0px;
+
+    in property <bool> is-widget-drag: false;
+    in property <image> delegate-icon;
+    in property <length> delegate-icon-size: 0px;
+
+    in property <length> drop-target-x: 0px;
+    in property <length> drop-target-y: 0px;
+    in property <bool> scale-on-drop: false;
+
+    in property <int> drag-started-event: 0;
+    in property <int> delegate-drag-dropped-event: 0;
+    in property <int> delegate-dropped-and-placed-event: 0;
+    in property <int> new-delegate-drop-abandoned-event: 0;
+
+    in-out property <bool> drop-animation-running: false;
+    in-out property <bool> scale-animation-running: false;
+    in-out property <bool> is-visible: false;
+
+    callback set_x_binding();
+    callback set_y_binding();
+    callback on_delegate_drag_started();
+    callback on_delegate_drag_dropped();
+    callback on_delegate_dropped_and_placed();
+    callback on_new_delegate_drop_abandoned();
+
+    width: page-cell-width;
+    height: page-cell-height;
+    x: delegate-drag-x;
+    y: delegate-drag-y;
+    background: transparent;
+    visible: is-visible;
+
+    states [
+        dropping when root.drop-animation-running: {
+            x: root.drop-target-x;
+            y: root.drop-target-y;
+
+            in {
+                animate x {
+                    duration: Theme.long-duration;
+                    easing: ease-out;
+                }
+                animate y {
+                    duration: Theme.long-duration;
+                    easing: ease-out;
+                }
+            }
+        }
+
+        scaling-down when root.scale-animation-running: {
+            transform-scale: 0;
+
+            in {
+                animate transform-scale {
+                    duration: Theme.long-duration;
+                    easing: ease-in-out;
+                }
+            }
+        }
+    ]
+
+    changed drag-started-event => {
+        if (!root.is-widget-drag) {
+            root.drop-animation-running = false;
+            root.scale-animation-running = false;
+            root.transform-scale = 1;
+            root.is-visible = true;
+            root.on_delegate_drag_started();
+        }
+    }
+
+    changed delegate-drag-dropped-event => {
+        if (!root.is-widget-drag) {
+            root.on_delegate_drag_dropped();
+        }
+    }
+
+    changed delegate-dropped-and-placed-event => {
+        if (!root.is-widget-drag) {
+            root.drop-animation-running = true;
+            root.scale-animation-running = root.scale-on-drop;
+            root.on_delegate_dropped_and_placed();
+        }
+    }
+
+    changed new-delegate-drop-abandoned-event => {
+        root.is-visible = false;
+        root.drop-animation-running = false;
+        root.scale-animation-running = false;
+        root.on_new_delegate_drop_abandoned();
+    }
+
+    Timer {
+        interval: Theme.long-duration;
+        running: root.drop-animation-running;
+
+        triggered => {
+            root.drop-animation-running = false;
+            root.scale-animation-running = false;
+            root.is-visible = false;
+            root.set_x_binding();
+            root.set_y_binding();
+        }
+    }
+
+    Image {
+        source: root.delegate-icon;
+        width: root.delegate-icon-size;
+        height: root.delegate-icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        image-fit: contain;
+    }
+}

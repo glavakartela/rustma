@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component HomeScreenPages inherits Rectangle {
+    in property <length> page-width;
+    in property <length> page-height;
+    in property <length> horizontal-margin;
+    in property <length> vertical-margin;
+    in property <length> page-view-x;
+    in property <int> current-page;
+    in property <bool> is-dragging-delegate;
+    in property <[int]> page-indices: [];
+    in property <string> transition-effect: "slide";
+    in property <bool> double-tap-to-lock: false;
+
+    callback open-settings();
+    callback button-vibrate();
+    callback trigger-lock();
+    callback focus-page(index: int);
+
+    background: transparent;
+
+    private property <bool> click-pending: false;
+    private property <bool> hold-fired: false;
+
+    function clamp01(value: float) -> float {
+        return value < 0 ? 0 : (value > 1 ? 1 : value);
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: true;
+
+        clicked => {
+            if (!root.hold-fired) {
+                if (root.click-pending) {
+                    root.click-pending = false;
+                    if (root.double-tap-to-lock) {
+                        root.trigger-lock();
+                    }
+                } else {
+                    root.click-pending = true;
+                    double_click_window.restart();
+                }
+            }
+            root.hold-fired = false;
+        }
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.hold-fired = false;
+                hold_window.restart();
+            } else if (event.kind == PointerEventKind.up) {
+                hold_window.stop();
+            }
+        }
+    }
+
+    hold_window := Timer {
+        interval: 800ms;
+        running: false;
+        triggered => {
+            root.hold-fired = true;
+            root.open-settings();
+            root.button-vibrate();
+        }
+    }
+
+    double_click_window := Timer {
+        interval: 400ms;
+        running: false;
+        triggered => {
+            root.click-pending = false;
+        }
+    }
+
+    for page-index[i] in root.page-indices: Rectangle {
+        private property <length> position-x: root.page-width * page-index + root.page-view-x;
+        private property <length> distance-to-center:
+            position-x < 0 ? -position-x : position-x;
+        private property <float> progress-to-center:
+            1 - root.clamp01(distance-to-center / root.page-width);
+
+        x: root.horizontal-margin
+            + (root.transition-effect == "fade" ? 0
+                : (root.transition-effect == "stack"
+                    ? (position-x < 0 ? position-x : 0)
+                    : position-x));
+        y: root.vertical-margin;
+        width: parent.width - 2 * root.horizontal-margin;
+        height: parent.height - 2 * root.vertical-margin;
+        background: transparent;
+        opacity: root.transition-effect == "stack"
+            ? (position-x < 0
+                ? progress-to-center
+                : (progress-to-center < 0.3
+                    ? 0
+                    : (progress-to-center - 0.3) / 0.7))
+            : progress-to-center;
+        visible: self.opacity > 0;
+
+        transform-scale: root.transition-effect == "stack" && position-x >= 0
+            ? 0.5 + progress-to-center * 0.5 : 1;
+        transform-rotation: (root.transition-effect == "cube"
+                || root.transition-effect == "rotation")
+            ? root.clamp01(distance-to-center / root.width)
+                * 90 * (position-x > 0 ? 1 : -1) * 1deg
+            : 0deg;
+    }
+}

@@ -1,0 +1,4 @@
+<!-- file: icons/edit-delete-remove.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" fill-rule="evenodd" d="M 9 3 L 15 3 L 15 4 L 20 4 L 20 6 L 4 6 L 4 4 L 9 4 Z M 6 7 L 18 7 L 18 20 C 18 20.55 17.55 21 17 21 L 7 21 C 6.45 21 6 20.55 6 20 Z M 8 8 L 8 19 L 16 19 L 16 8 Z M 10 10 L 11 10 L 11 17 L 10 17 Z M 13 10 L 14 10 L 14 17 L 13 17 Z"/>
+</svg>

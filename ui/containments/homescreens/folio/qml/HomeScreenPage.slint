@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp } from "AppData.slint";
+import { AppIconItem } from "AppIconItem.slint";
+
+export struct DropPosition {
+    locationIsPages: bool,
+    page: int,
+    pageRow: int,
+    pageColumn: int,
+}
+
+export struct PageItem {
+    row: int,
+    column: int,
+    width: length,
+    height: length,
+}
+
+export component HomeScreenPage inherits Rectangle {
+    in property <int> pageNum;
+    in property <int> pageIndex: 0;
+    in property <[PageItem]> pageModel;
+    in property <DropPosition> dropPosition;
+
+    in property <[FolioApp]> apps: [];
+    in property <int> columns: 4;
+    in property <int> rows: 5;
+    in property <length> cellWidth: 0px;
+    in property <length> cellHeight: 0px;
+    in property <length> iconSize: Theme.icon-large;
+    in property <length> labelHeight: 14px;
+    in property <length> labelSpacing: Theme.small-spacing;
+
+    in property <float> settingsOpenProgress;
+    in property <bool> isDraggingDelegate;
+    in property <bool> dropDelegateIsWidget;
+    in property <bool> widgetDropAllowed;
+    in property <int> pageRows;
+    in property <int> pageColumns;
+    in property <length> pageCellWidth;
+    in property <length> pageCellHeight;
+    in property <int> widgetGridWidth;
+    in property <int> widgetGridHeight;
+    in property <bool> activeFocus;
+
+    callback launch(storageId: string);
+    callback longPressed(index: int);
+    callback focusFirstDelegate();
+    callback findFirstDelegate() -> int;
+    callback findNextAppDelegate(delegateIndex: int, direction: int) -> int;
+    callback removeDelegate(row: int, column: int);
+    callback canAddDelegate(row: int, column: int) -> bool;
+    callback startDelegateDrag(delegateIndex: int);
+    callback cancelDelegateDrag();
+    callback openDelegateContextMenu(delegateIndex: int);
+    callback openFolder(delegateIndex: int);
+    callback configureWidget(delegateIndex: int);
+    callback showAppInfo(delegateIndex: int);
+    callback delegateDragStarted();
+    callback deleteFolder(delegateIndex: int);
+    callback widgetRemoveRequested(delegateIndex: int);
+
+    changed activeFocus => {
+        if (activeFocus) {
+            focusFirstDelegate();
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #ffffff33;
+        border-radius: Theme.large-spacing;
+        opacity: root.settingsOpenProgress;
+    }
+
+    Rectangle {
+        x: root.dropPosition.pageColumn * root.pageCellWidth;
+        y: root.dropPosition.pageRow * root.pageCellHeight;
+        width: root.pageCellWidth;
+        height: root.pageCellHeight;
+        background: transparent;
+        visible: root.isDraggingDelegate
+            && root.dropPosition.locationIsPages
+            && root.dropPosition.page == root.pageNum
+            && !root.dropDelegateIsWidget;
+    }
+
+    Rectangle {
+        x: root.dropPosition.pageColumn * root.pageCellWidth;
+        y: root.dropPosition.pageRow * root.pageCellHeight;
+        width: (root.dropDelegateIsWidget ? root.widgetGridWidth : 0) * root.pageCellWidth;
+        height: (root.dropDelegateIsWidget ? root.widgetGridHeight : 0) * root.pageCellHeight;
+        background: #ffffff4d;
+        border-radius: Theme.corner-radius;
+        visible: root.isDraggingDelegate
+            && root.dropPosition.locationIsPages
+            && root.dropPosition.page == root.pageNum
+            && root.dropDelegateIsWidget
+            && root.widgetDropAllowed;
+    }
+
+    // Application grid. Apps are pre-sorted by the backend and sliced per page.
+    for app[i] in root.apps : AppIconItem {
+        visible: floor(i * 1.0 / max(root.columns * root.rows, 1))
+            == root.pageIndex;
+        x: mod(i, root.columns) * root.cellWidth
+            + (root.cellWidth - self.width) / 2;
+        y: mod(floor(i * 1.0 / root.columns), root.rows) * root.cellHeight
+            + (root.cellHeight - self.height) / 2;
+        width: root.cellWidth;
+        height: root.cellHeight;
+        app: app;
+        icon-size: root.iconSize;
+        label-height: root.labelHeight;
+        label-spacing: root.labelSpacing;
+
+        activated => {
+            root.launch(app.storage-id);
+        }
+
+        long-pressed => {
+            root.longPressed(i);
+        }
+    }
+
+    // Empty slots keep the grid look before it is fully populated, matching the
+    // Plasma launcher's placeholder cells.
+    for item[i] in root.pageModel : Rectangle {
+        x: item.column * root.pageCellWidth;
+        y: item.row * root.pageCellHeight;
+        width: item.width;
+        height: item.height;
+        background: transparent;
+        visible: item.row >= 0
+            && item.row < root.pageRows
+            && item.column >= 0
+            && item.column < root.pageColumns;
+    }
+}

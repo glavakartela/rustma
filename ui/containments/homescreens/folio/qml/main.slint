@@ -1,0 +1,613 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp, PlacedItem, FolioCategory, RecentWindow, SearchResult, ThemeOption } from "AppData.slint";
+import { RecentsView } from "RecentsView.slint";
+import { FolioHomeScreen } from "FolioHomeScreen.slint";
+import { VirtualKeyboard, KeyboardTheme } from "../../../../keyboard/VirtualKeyboard.slint";
+export { Theme } from "theme.slint";
+export { KeyboardTheme } from "../../../../keyboard/VirtualKeyboard.slint";
+
+export component Main inherits Window {
+    preferred-width: 360px;
+    preferred-height: 720px;
+    title: "Plasma Mobile — Folio";
+    default-font-family: "Noto Sans";
+    background: #101114;
+
+    // Wallpaper and layout data supplied by the Rust host.
+    in property <image> wallpaper-image;
+    in property <image> wallpaper-blur-image;
+    in property <[PlacedItem]> placed: [];
+    in property <[FolioApp]> favorite-apps: [];
+    in property <[FolioApp]> drawer-apps: [];
+    in property <[FolioCategory]> categories: [];
+    in property <[SearchResult]> search-results: [];
+    in property <int> page-count: 1;
+
+    // Folio settings (persisted in [Folio] of plasmamobilerc; 4x6 default).
+    in-out property <int> columns: 4;
+    in-out property <int> rows: 6;
+    in-out property <int> icon-size-px: 48;
+    in-out property <bool> show-pages-labels: true;
+    in-out property <bool> show-favourites-labels: false;
+    in-out property <bool> show-favourites-background: true;
+    in-out property <bool> lock-layout: false;
+    in-out property <int> page-transition-effect: 0;
+    in-out property <int> wallpaper-blur-effect: 0;
+    in-out property <bool> double-tap-to-lock: false;
+
+    // Breeze UI icons supplied by the Rust host.
+    in property <image> icon-search;
+    in property <image> icon-clear;
+    in property <image> icon-arrow-up;
+    in property <image> icon-remove;
+    in property <image> icon-info;
+    in property <image> icon-wallpaper;
+    in property <image> icon-settings;
+    in property <image> icon-widgets;
+    in property <image> icon-close;
+    in property <image> icon-back;
+
+    // Multi-Theme Switcher (passed through to FolioSettingsDialog)
+    in property <[ThemeOption]> themes: [];
+    in-out property <string> active-theme-id: "breeze-dark";
+
+    // About this System info (passed through to FolioSettingsDialog)
+    in property <image> sys-distro-logo;
+    in property <bool> sys-has-distro-logo: false;
+    in property <string> sys-os-name: "";
+    in property <string> sys-os-version: "";
+    in property <string> sys-window-system: "Wayland · Slint";
+    in property <string> sys-kernel: "";
+    in property <string> sys-hostname: "";
+    in property <string> sys-uptime: "";
+    in property <string> sys-cpu-model: "";
+    in property <string> sys-cpu-cores: "";
+    in property <string> sys-memory: "";
+    in property <string> sys-memory-detail: "";
+    in property <string> sys-gpu: "";
+    in property <string> sys-storage: "";
+    in property <float> sys-storage-pct: 0.0;
+    in property <string> sys-cameras: "";
+
+    // Built-in virtual keyboard (used when external KWin IM isn't active or for debug preview)
+    in property <bool> use-embedded-kb: true;
+    in-out property <bool> kb-visible: false;
+    in-out property <int> kb-target: 0;
+
+    in property <length> top-margin: 28px;
+    in property <length> bottom-margin: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+
+    in-out property <string> drawer-search-text: "";
+    in-out property <string> krunner-query: "";
+    in-out property <string> active-folder-name: "";
+    out property <int> active-folder-index: home.active-folder-index;
+    out property <float> app-drawer-open-progress: home.drawer-progress;
+    out property <int> current-page: home.current-page;
+
+    // Kept for parity with the Plasma containment backend.
+    in property <bool> is-action-drawer-open: false;
+    in property <bool> is-showing-desktop: false;
+    in property <bool> showing-window: false;
+    in property <bool> convergence-mode-enabled: false;
+
+    callback launch-app(storage-id: string);
+    callback search-changed(search-text: string);
+    callback krunner-query-changed(query: string);
+    callback place-app(storage-id: string, page: int, row: int, column: int, src-kind: int, src-index: int);
+    callback fav-app(storage-id: string, index: int, src-kind: int, src-index: int);
+    callback remove-delegate(kind: int, index: int);
+    callback merge-app(storage-id: string, page: int, row: int, column: int, src-kind: int, src-index: int);
+    callback rename-folder(index: int, name: string);
+    callback resize-folder(index: int, span-cols: int, span-rows: int);
+    callback folder-closed();
+    callback setting-changed();
+    callback theme-selected(id: string);
+    callback trigger-device-lock();
+    callback open-wallpaper-selector();
+    callback open-about-system();
+    callback text-input-requested(target: int);
+    callback kb-key-pressed(target: int, key: string);
+    callback home-gesture-triggered();
+    pure callback cell-occupied(page: int, row: int, column: int) -> int;
+    callback initialize();
+
+    // Recent apps (open windows, reported by the Rust host via KWin).
+    in property <[RecentWindow]> recent-windows: [];
+    callback recent-activate(id: string);
+    callback recent-close(id: string);
+    callback recent-close-all();
+    in property <image> recents-icon-close;
+    in property <image> recents-icon-clear;
+    in property <image> recents-icon-none;
+
+    private property <float> recents-target: 0;
+    private property <float> recents-progress: 0;
+    private property <bool> pill-live: false;
+    private property <float> pill-vel: 0;
+    private property <length> pill-last-y: 0px;
+    private property <bool> pill-was-open: false;
+
+    // Reverse homescreen settle & iOS/HyperOS reverse app close/minimize morph overlay.
+    private property <bool> home-settling: false;
+    private property <float> home-settle-p: 1.0;
+
+    private property <bool> close-anim-active: false;
+    private property <bool> close-anim-running: false;
+    private property <float> close-anim-p: 0.0;
+    private property <image> close-anim-icon;
+    private property <image> close-anim-thumb;
+    private property <bool> close-anim-has-thumb: false;
+    private property <length> close-target-x: (root.width - 56px) / 2;
+    private property <length> close-target-y: root.height - 84px;
+    private property <length> close-target-w: 56px;
+    private property <length> close-target-h: 56px;
+
+    animate recents-progress {
+        duration: root.pill-live ? 0ms : 260ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    animate home-settle-p {
+        duration: root.home-settling ? 280ms : 0ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    animate close-anim-p {
+        duration: root.close-anim-running ? 280ms : 0ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+    home-settle-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.home-settling = true;
+            root.home-settle-p = 1.0;
+        }
+    }
+    close-anim-kick-timer := Timer {
+        interval: 16ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.close-anim-running = true;
+            root.close-anim-p = 1.0;
+            root.home-settling = true;
+            root.home-settle-p = 1.0;
+        }
+    }
+    close-anim-end-timer := Timer {
+        interval: 310ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.close-anim-active = false;
+            root.close-anim-running = false;
+            root.close-anim-p = 0.0;
+        }
+    }
+    public function trigger-home-settle() {
+        root.home-settling = false;
+        root.home-settle-p = 0.0;
+        home-settle-timer.restart();
+    }
+    public function trigger-app-close-anim(
+        icon: image,
+        thumbnail: image,
+        has-thumb: bool,
+        target-x: length,
+        target-y: length,
+        target-w: length,
+        target-h: length,
+    ) {
+        close-anim-kick-timer.stop();
+        close-anim-end-timer.stop();
+        home-settle-timer.stop();
+        root.close-anim-running = false;
+        root.close-anim-p = 0.0;
+        root.close-anim-icon = icon;
+        root.close-anim-thumb = thumbnail;
+        root.close-anim-has-thumb = has-thumb;
+        root.close-target-w = clamp(target-w, 36px, 84px);
+        root.close-target-h = clamp(target-h, 36px, 84px);
+        root.close-target-x = clamp(target-x, 8px, max(8px, root.width - root.close-target-w - 8px));
+        root.close-target-y = clamp(target-y, 8px, max(8px, root.height - root.close-target-h - 8px));
+        root.close-anim-active = true;
+        root.home-settling = false;
+        root.home-settle-p = 0.0;
+        close-anim-kick-timer.restart();
+        close-anim-end-timer.restart();
+    }
+    public function debug-preview-close-anim(
+        icon: image,
+        thumbnail: image,
+        has-thumb: bool,
+        target-x: length,
+        target-y: length,
+        target-w: length,
+        target-h: length,
+    ) {
+        close-anim-kick-timer.stop();
+        close-anim-end-timer.stop();
+        home-settle-timer.stop();
+        root.close-anim-running = false;
+        root.close-anim-icon = icon;
+        root.close-anim-thumb = thumbnail;
+        root.close-anim-has-thumb = has-thumb;
+        root.close-target-w = clamp(target-w, 36px, 84px);
+        root.close-target-h = clamp(target-h, 36px, 84px);
+        root.close-target-x = clamp(target-x, 8px, max(8px, root.width - root.close-target-w - 8px));
+        root.close-target-y = clamp(target-y, 8px, max(8px, root.height - root.close-target-h - 8px));
+        root.close-anim-p = 0.48;
+        root.close-anim-active = true;
+        root.home-settling = false;
+        root.home-settle-p = 0.45;
+    }
+    changed recents-target => {
+        root.recents-progress = root.recents-target;
+        if root.recents-target > 0.01 {
+            home.cancel-drag();
+        }
+    }
+
+    public function close-transients() {
+        root.kb-visible = false;
+        root.kb-target = 0;
+        home.close-transients();
+    }
+
+    public function open-recents() {
+        root.recents-target = 1;
+    }
+
+    public function home-action() {
+        if (root.recents-target > 0.5) {
+            root.recents-target = 0;
+        } else {
+            home.home-action();
+        }
+    }
+
+    // Debug state hooks for PLASMA_MOBILE_DEBUG_FOLIO.
+    public function debug-open-drawer(tab: int) {
+        home.debug-open-drawer(tab);
+    }
+    public function debug-open-expanded-category(index: int) {
+        home.debug-open-expanded-category(index);
+    }
+    public function debug-open-folder(index: int) {
+        home.debug-open-folder(index);
+    }
+    public function debug-open-search(initial-query: string) {
+        home.debug-open-search(initial-query);
+    }
+    public function debug-open-settings() {
+        home.debug-open-settings();
+    }
+    public function debug-open-settings-dialog() {
+        home.debug-open-settings-dialog();
+    }
+    public function debug-open-about-dialog() {
+        home.debug-open-about-dialog();
+    }
+    public function debug-open-search-kb(initial-query: string) {
+        home.debug-open-search(initial-query);
+        root.kb-target = 1;
+        root.kb-visible = true;
+    }
+    public function debug-preview-launch-anim() {
+        home.debug-preview-launch-anim();
+    }
+
+    init => {
+        focus-holder.focus();
+        root.initialize();
+    }
+
+    // Wallpaper + blur + dim scrims (matching main.qml lines 46-143).
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #101114;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.wallpaper-image;
+            image-fit: cover;
+        }
+
+        // Blurred wallpaper fades in with overlays when wallpaper-blur-effect > 0.
+        if root.wallpaper-blur-effect > 0 : Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.wallpaper-blur-image;
+            image-fit: cover;
+            opacity: min(1.0, max(
+                home.drawer-progress * 2.0,
+                max(home.search-progress * 1.5, max(home.folder-progress, home.settings-progress))
+            ));
+        }
+
+        // appDrawerBackground in main.qml: black at 20% scaled by progress.
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+            opacity: 0.2 * home.drawer-progress;
+        }
+
+        // searchWidgetBackground in main.qml: black at 20% scaled by progress.
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+            opacity: 0.2 * home.search-progress;
+        }
+
+        // settingsViewBackground in main.qml: black at 20% scaled by progress.
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+            opacity: 0.2 * home.settings-progress;
+        }
+    }
+
+    focus-holder := FocusScope {
+        private property <length> settle-inset: (1.0 - root.home-settle-p) * 12px;
+        x: self.settle-inset;
+        y: self.settle-inset;
+        width: parent.width - self.settle-inset * 2;
+        height: parent.height - self.settle-inset * 2;
+        opacity: (1.0 - root.recents-progress * 0.35) * (0.88 + 0.12 * root.home-settle-p);
+
+        home := FolioHomeScreen {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            top-margin: root.top-margin;
+            bottom-margin: root.bottom-margin;
+            left-margin: root.left-margin;
+            right-margin: root.right-margin;
+            placed: root.placed;
+            favorites: root.favorite-apps;
+            drawer-apps: root.drawer-apps;
+            categories: root.categories;
+            search-results: root.search-results;
+            page-count: root.page-count;
+            columns <=> root.columns;
+            rows <=> root.rows;
+            icon-size-px <=> root.icon-size-px;
+            show-pages-labels <=> root.show-pages-labels;
+            show-favourites-labels <=> root.show-favourites-labels;
+            show-favourites-background <=> root.show-favourites-background;
+            lock-layout <=> root.lock-layout;
+            page-transition-effect <=> root.page-transition-effect;
+            wallpaper-blur-effect <=> root.wallpaper-blur-effect;
+            double-tap-to-lock <=> root.double-tap-to-lock;
+            icon-search: root.icon-search;
+            icon-clear: root.icon-clear;
+            icon-arrow-up: root.icon-arrow-up;
+            icon-remove: root.icon-remove;
+            icon-info: root.icon-info;
+            icon-wallpaper: root.icon-wallpaper;
+            icon-settings: root.icon-settings;
+            icon-widgets: root.icon-widgets;
+            icon-close: root.icon-close;
+            icon-back: root.icon-back;
+            themes: root.themes;
+            active-theme-id <=> root.active-theme-id;
+            sys-distro-logo: root.sys-distro-logo;
+            sys-has-distro-logo: root.sys-has-distro-logo;
+            sys-os-name: root.sys-os-name;
+            sys-os-version: root.sys-os-version;
+            sys-window-system: root.sys-window-system;
+            sys-kernel: root.sys-kernel;
+            sys-hostname: root.sys-hostname;
+            sys-uptime: root.sys-uptime;
+            sys-cpu-model: root.sys-cpu-model;
+            sys-cpu-cores: root.sys-cpu-cores;
+            sys-memory: root.sys-memory;
+            sys-memory-detail: root.sys-memory-detail;
+            sys-gpu: root.sys-gpu;
+            sys-storage: root.sys-storage;
+            sys-storage-pct: root.sys-storage-pct;
+            sys-cameras: root.sys-cameras;
+            search-text <=> root.drawer-search-text;
+            krunner-query <=> root.krunner-query;
+            active-folder-name <=> root.active-folder-name;
+
+            launch(storage-id) => { root.launch-app(storage-id); }
+            search-changed(text) => { root.search-changed(text); }
+            krunner-query-changed(text) => { root.krunner-query-changed(text); }
+            place-app(storage-id, page, row, column, src-kind, src-index) => {
+                root.place-app(storage-id, page, row, column, src-kind, src-index);
+            }
+            fav-app(storage-id, index, src-kind, src-index) => {
+                root.fav-app(storage-id, index, src-kind, src-index);
+            }
+            remove-delegate(kind, index) => { root.remove-delegate(kind, index); }
+            merge-app(storage-id, page, row, column, src-kind, src-index) => {
+                root.merge-app(storage-id, page, row, column, src-kind, src-index);
+            }
+            rename-folder(index, name) => { root.rename-folder(index, name); }
+            resize-folder(index, sc, sr) => { root.resize-folder(index, sc, sr); }
+            folder-closed() => { root.folder-closed(); }
+            setting-changed() => { root.setting-changed(); }
+            theme-selected(id) => { root.theme-selected(id); }
+            trigger-device-lock() => { root.trigger-device-lock(); }
+            open-wallpaper-selector() => { root.open-wallpaper-selector(); }
+            open-about-system() => { root.open-about-system(); }
+            request-keyboard(target) => {
+                if (target == 0) {
+                    root.kb-visible = false;
+                    root.kb-target = 0;
+                    root.text-input-requested(0);
+                } else if (root.use-embedded-kb) {
+                    root.kb-target = target;
+                    root.kb-visible = true;
+                } else {
+                    root.text-input-requested(target);
+                }
+            }
+            cell-occupied(page, row, column) => { return root.cell-occupied(page, row, column); }
+        }
+    }
+
+    // Recent apps carousel.
+    RecentsView {
+        width: parent.width;
+        height: parent.height;
+        windows: root.recent-windows;
+        progress: root.recents-progress;
+        icon-close: root.recents-icon-close;
+        icon-clear: root.recents-icon-clear;
+        icon-none: root.recents-icon-none;
+        activate(id) => {
+            root.recents-target = 0;
+            root.recent-activate(id);
+        }
+        close-window(id) => { root.recent-close(id); }
+        close-all() => {
+            root.recents-target = 0;
+            root.recent-close-all();
+        }
+        dismiss => { root.recents-target = 0; }
+    }
+
+    // Navigation gesture handle. Swipe up and hold -> recent apps; flick up ->
+    // home; swipe down / tap while recents are open -> close them.
+    nav-zone := TouchArea {
+        x: 0px;
+        y: parent.height - 30px;
+        width: parent.width;
+        height: 30px;
+        enabled: !root.kb-visible;
+
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.pill-live = true;
+                root.pill-vel = 0;
+                root.pill-last-y = self.mouse-y;
+                root.pill-was-open = root.recents-target > 0.5 && root.recents-progress > 0.95;
+                if (root.recents-target < 0.5) {
+                    root.recents-target = root.recents-progress;
+                }
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                root.pill-live = false;
+                if (root.pill-was-open) {
+                    root.recents-target = 0;
+                } else if (root.pill-vel < -12 && root.recents-progress < 0.6) {
+                    root.recents-target = 0;
+                    home.go-home();
+                    root.home-gesture-triggered();
+                } else if (root.recents-progress > 0.35) {
+                    root.recents-target = 1;
+                } else {
+                    root.recents-target = 0;
+                }
+            }
+        }
+
+        moved => {
+            root.pill-vel = root.pill-vel * 0.5 + (self.mouse-y - root.pill-last-y) / 1px * 0.5;
+            root.pill-last-y = self.mouse-y;
+            if (!root.pill-was-open) {
+                root.recents-progress = clamp((self.pressed-y - self.mouse-y) / (root.height * 0.3), 0.0, 1.0);
+                root.recents-target = root.recents-progress;
+            }
+        }
+    }
+
+    Rectangle {
+        visible: !root.kb-visible;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 9px;
+        width: 110px;
+        height: 4px;
+        border-radius: 2px;
+        background: #ffffff;
+        opacity: nav-zone.pressed ? 1.0 : 0.85;
+        drop-shadow-blur: 3px;
+        drop-shadow-color: #00000066;
+    }
+
+    // iOS / HyperOS reverse app close/minimize morph overlay:
+    // Starts fullscreen (0, 0, width, height, radius 0px, opacity 1.0) and smoothly
+    // shrinks into the app's icon rect (target-x/y/w/h, radius 16px) over 280ms.
+    // Animates ONLY x/y/width/height/border-radius/opacity (no transform-scale + clip).
+    if root.close-anim-active : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        Rectangle {
+            private property <float> p: root.close-anim-p;
+            x: root.close-target-x * self.p;
+            y: root.close-target-y * self.p;
+            width: parent.width + (root.close-target-w - parent.width) * self.p;
+            height: parent.height + (root.close-target-h - parent.height) * self.p;
+            border-radius: 16px * self.p;
+            background: Theme.card-bg;
+            border-width: self.p > 0.04 ? 1px : 0px;
+            border-color: Theme.border.transparentize(0.25);
+            clip: true;
+            opacity: clamp(1.0 - max(0.0, self.p - 0.82) / 0.18, 0.0, 1.0);
+            drop-shadow-blur: self.p * 20px;
+            drop-shadow-color: #00000088;
+
+            if root.close-anim-has-thumb : Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.close-anim-thumb;
+                image-fit: cover;
+                opacity: clamp(1.0 - max(0.0, root.close-anim-p - 0.48) / 0.36, 0.0, 1.0);
+            }
+
+            Image {
+                private property <length> end-sz: min(root.close-target-w, root.close-target-h) * 0.86;
+                private property <length> sz: 72px + (self.end-sz - 72px) * root.close-anim-p;
+                x: (parent.width - self.sz) / 2;
+                y: (parent.height - self.sz) / 2;
+                width: self.sz;
+                height: self.sz;
+                source: root.close-anim-icon;
+                image-fit: contain;
+                opacity: root.close-anim-has-thumb
+                    ? clamp((root.close-anim-p - 0.44) / 0.34, 0.0, 1.0)
+                    : 1.0;
+            }
+        }
+    }
+
+    // Embedded Maliit-style Breeze Dark on-screen keyboard (always active on
+    // text inputs so mouse & touch both work reliably).
+    if root.use-embedded-kb : VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.kb-visible ? parent.height - self.height : parent.height;
+        visible: root.kb-visible || self.y < parent.height - 1px;
+        show-gesture-pill: true;
+        animate y { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => {
+            root.kb-key-pressed(root.kb-target, k);
+        }
+        hide-requested => {
+            root.kb-visible = false;
+            root.kb-target = 0;
+            focus-holder.focus();
+        }
+    }
+}

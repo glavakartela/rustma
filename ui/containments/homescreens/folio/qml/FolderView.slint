@@ -1,0 +1,181 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct FolderDelegate {
+    columnIndex: int,
+    rowIndex: int,
+    pageIndex: int,
+    isApplication: bool,
+    icon: image,
+    name: string,
+}
+
+export component FolderView inherits Rectangle {
+    in property <length> folderPositionX: 0px;
+    in property <length> folderPositionY: 0px;
+    in property <length> delegateIconSize: 48px;
+    in property <int> folderGridLength: 1;
+    in property <float> folderOpenProgress: 0;
+    in property <length> folderViewX: 0px;
+    in property <int> currentFolderPage: 0;
+    in property <int> folderPageCount: 0;
+    in property <[FolderDelegate]> delegates: [];
+    in property <string> folderTitle: "";
+    in property <float> rootOpacity: 1;
+    in property <bool> lockLayout: false;
+
+    in-out property <length> folderPageWidth: 0px;
+    in-out property <length> folderPageHeight: 0px;
+    in-out property <length> folderPageContentWidth: 0px;
+    in-out property <length> folderPageContentHeight: 0px;
+
+    out property <int> gridLength: root.folderGridLength;
+    out property <length> margin: Theme.large-spacing;
+    out property <length> maxLength: min(root.width - Theme.grid-unit * 4, root.height - Theme.grid-unit * 2);
+    out property <length> pageSize: min(root.maxLength,
+        (root.delegateIconSize + Theme.grid-unit * 3) * root.gridLength + Theme.grid-unit * 2);
+
+    callback closeFolder();
+    callback updateContentWidth();
+    callback updateContentHeight();
+    callback keyboardNavigateForDelegate(key: int, column: int, row: int, page: int);
+    callback folderAboutToOpen(x: length, y: length);
+    callback pageCellWidthChanged();
+    callback pageCellHeightChanged();
+    callback delegatePressed(index: int);
+    callback delegateLongPressed(index: int);
+    callback delegateRightPressed(index: int);
+    callback removeDelegate(index: int);
+    callback showAppInfo(index: int);
+    callback focusDelegate(index: int);
+    callback pageChanged(index: int);
+
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    opacity: root.rootOpacity;
+
+    folderBackground := Rectangle {
+        width: root.pageSize - root.margin * 2;
+        height: root.pageSize;
+        background: #ffffff;
+        opacity: 0.3;
+        border-radius: Theme.grid-unit;
+        clip: true;
+
+        x: round((root.folderPositionX
+            + ((root.width - self.width) / 2 - root.folderPositionX) * root.folderOpenProgress) / 1px) * 1px;
+        y: round((root.folderPositionY
+            + ((root.height - self.height) / 2 - root.folderPositionY) * root.folderOpenProgress) / 1px) * 1px;
+
+        transform-scale: max(0, min(1,
+            (root.delegateIconSize + (self.width - root.delegateIconSize)
+                * root.folderOpenProgress) / max(self.width, 1px)));
+
+        in property <length> contentCellWidth: root.folderPageContentWidth / max(root.gridLength, 1);
+        in property <length> contentCellHeight: root.folderPageContentHeight / max(root.gridLength, 1);
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+
+            Rectangle {
+                x: root.folderViewX;
+                y: 0px;
+                width: root.folderPageWidth;
+                height: root.folderPageHeight;
+                background: transparent;
+                clip: true;
+
+                for delegate[index] in root.delegates: Rectangle {
+                    x: root.margin + delegate.pageIndex * folderBackground.width
+                        + delegate.columnIndex * folderBackground.contentCellWidth;
+                    y: root.margin + delegate.rowIndex * folderBackground.contentCellHeight;
+                    width: folderBackground.contentCellWidth;
+                    height: folderBackground.contentCellHeight;
+                    background: transparent;
+                    visible: delegate.isApplication;
+
+                    Image {
+                        source: delegate.icon;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+
+                        clicked => {
+                            root.delegatePressed(index);
+                        }
+
+                        pointer-event(e) => {
+                            if (e.button == right) {
+                                root.delegateRightPressed(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (root.folderPageCount > 1): HorizontalLayout {
+            x: 0px;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: 24px;
+            alignment: center;
+            spacing: 6px;
+
+            for page[index] in root.folderPageCount: Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: index == root.currentFolderPage ? Theme.highlighted-text : Theme.disabled-text;
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.pageChanged(index);
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        x: 0px;
+        y: round((((root.height / 2 - folderBackground.height / 2) * 0.9) - self.height) / 1px) * 1px;
+        width: root.width;
+        text: root.folderTitle;
+        color: Theme.text;
+        horizontal-alignment: center;
+        opacity: root.rootOpacity == 1 ? 1 : 0;
+        animate opacity {
+            duration: Theme.short-duration;
+        }
+    }
+
+    TouchArea {
+        width: root.width;
+        height: root.height;
+
+        clicked => {
+            root.closeFolder();
+        }
+    }
+
+    changed folderPageWidth => {
+        root.updateContentWidth();
+        root.updateContentHeight();
+    }
+
+    changed folderPageHeight => {
+        root.updateContentWidth();
+        root.updateContentHeight();
+    }
+}

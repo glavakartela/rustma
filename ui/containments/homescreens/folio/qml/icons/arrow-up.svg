@@ -1,0 +1,4 @@
+<!-- file: icons/arrow-up.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <path fill="#000" d="M12 4 3 13h5v7h8v-7h5L12 4zm2 14h-4v-7H8.83L12 7.83 15.17 11H14v7z"/>
+</svg>

@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { TextEdit } from "std-widgets.slint";
+
+export component FolderViewTitle inherits Rectangle {
+    in-out property <string> folder-name: "";
+    in-out property <bool> in-folder-title-edit-mode: false;
+
+    callback close_requested();
+    callback title_edited(string);
+    callback left_current_folder();
+
+    background: transparent;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.close_requested();
+        }
+    }
+
+    if root.in-folder-title-edit-mode : TextEdit {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
+        text: root.folder-name;
+        text-color: #ffffff;
+        font-size: 24px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+
+        edited => {
+            if self.text.contains("\n") {
+                root.in-folder-title-edit-mode = false;
+            } else {
+                root.title_edited(self.text);
+            }
+        }
+    }
+
+    if !root.in-folder-title-edit-mode : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        Text {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            text: root.folder-name;
+            color: #ffffff;
+            font-size: 24px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+            max-lines: 2;
+        }
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.in-folder-title-edit-mode = true;
+            }
+        }
+    }
+}

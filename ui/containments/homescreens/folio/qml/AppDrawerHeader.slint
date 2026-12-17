@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AppDrawerHeader inherits Rectangle {
+    in-out property<int> currentCategoryIndex: 0;
+    in-out property<string> searchText: "";
+    out property<bool> searchHovered: search-area.has-hover;
+    in-out property<bool> searchFocused: false;
+
+    callback searchTextEdited(string);
+    callback searchEditingFinished();
+    callback goToAppDrawerPage(int);
+    callback closeAppDrawer();
+    callback releaseFocusRequested();
+    callback focusGridRequested();
+    callback focusSearchBarRequested();
+    callback focusTabBarRequested();
+
+    private property<length> field-height: 20px + 2 * (Theme.large-spacing + Theme.small-spacing);
+    private property<length> row-side-margin: Theme.grid-unit + Theme.large-spacing;
+    private property<length> tabbar-height: Theme.grid-unit * 1.5;
+    private property<length> tabbar-width: min(Theme.grid-unit * 12, search-field.width);
+
+    background: transparent;
+    width: 100%;
+    height: Theme.large-spacing + field-height + Theme.small-spacing * 0.5
+        + tabbar-height + Theme.large-spacing;
+
+    search-field := Rectangle {
+        x: root.row-side-margin;
+        y: Theme.large-spacing;
+        width: min(Theme.grid-unit * 26, root.width - 2 * root.row-side-margin);
+        height: root.field-height;
+        border-radius: Theme.corner-radius;
+        background: (root.searchHovered || root.searchFocused) ? #33ffffff : #26ffffff;
+        animate background { duration: 200ms; }
+
+        search-area := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.searchFocused = true; root.focusSearchBarRequested(); }
+        }
+
+        Text {
+            x: Theme.small-spacing;
+            y: 0;
+            width: parent.width - 2 * Theme.small-spacing;
+            height: parent.height;
+            text: root.searchText == "" ? "Search applications…" : root.searchText;
+            color: root.searchText == "" ? #ccffffff : #ffffff;
+            font-size: 14px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.searchFocused = true; root.focusSearchBarRequested(); }
+        }
+    }
+
+    Rectangle {
+        x: (root.width - root.tabbar-width) / 2;
+        y: Theme.large-spacing + root.field-height + Theme.small-spacing * 0.5;
+        width: root.tabbar-width;
+        height: root.tabbar-height;
+        background: transparent;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width / 2;
+            height: parent.height;
+            border-radius: parent.height / 2;
+            background: root.currentCategoryIndex == 0 ? Theme.highlight : transparent;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "All Apps";
+                color: root.currentCategoryIndex == 0 ? Theme.highlighted-text : Theme.text;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.currentCategoryIndex = 0;
+                    root.goToAppDrawerPage(0);
+                }
+            }
+        }
+
+        Rectangle {
+            x: parent.width / 2;
+            y: 0;
+            width: parent.width / 2;
+            height: parent.height;
+            border-radius: parent.height / 2;
+            background: root.currentCategoryIndex == 1 ? Theme.highlight : transparent;
+
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: "Categories";
+                color: root.currentCategoryIndex == 1 ? Theme.highlighted-text : Theme.text;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.currentCategoryIndex = 1;
+                    root.goToAppDrawerPage(1);
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component PillTabBar inherits Rectangle {
+    preferred-width: Theme.grid-unit * 12;
+    preferred-height: Theme.grid-unit;
+
+    in property <[string]> model: [];
+    in-out property <int> current-index: 0;
+    out property <int> count: root.model.length;
+
+    in property <color> background-color: rgba(255, 255, 255, 0.15);
+    in property <color> highlight-color: rgba(255, 255, 255, 0.2);
+    in property <color> active-highlight-color: rgba(255, 255, 255, 0.3);
+    in property <color> text-color: rgba(255, 255, 255, 0.9);
+    in property <color> active-text-color: white;
+    in property <string> font-family;
+    in property <length> font-size;
+    in property <int> font-weight;
+    in property <bool> font-italic;
+    in property <length> pill-padding: Theme.small-spacing * 0.5;
+
+    in-out property <bool> keyboard-focus: false;
+
+    callback focus-up-requested();
+    callback focus-down-requested();
+    callback focus-next-requested();
+    callback focus-previous-requested();
+
+    forward-focus: focus-scope;
+
+    focus-scope := FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.keyboard-focus = false;
+            }
+        }
+
+        key-pressed(event) => {
+            if (event.text == Key.UpArrow) {
+                root.focus-up-requested();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.focus-down-requested();
+                return accept;
+            }
+            if (event.text == Key.Tab) {
+                root.focus-next-requested();
+                return accept;
+            }
+            if (event.text == Key.Backtab) {
+                root.focus-previous-requested();
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                root.keyboard-focus = true;
+                if (root.current-index > 0) {
+                    root.current-index -= 1;
+                }
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                root.keyboard-focus = true;
+                if (root.current-index < root.count - 1) {
+                    root.current-index += 1;
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        // tabbar main background
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: root.background-color;
+            border-radius: self.height / 2;
+        }
+
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+            padding: 0px;
+            alignment: start;
+
+            for label-text[idx] in root.model : tab-button := Rectangle {
+                private property <bool> is-current: idx == root.current-index;
+
+                width: root.count > 0 ? floor(root.width / 1px / root.count) * 1px : 0px;
+                height: root.height;
+
+                // active tab highlight pill
+                Rectangle {
+                    x: root.pill-padding;
+                    y: root.pill-padding;
+                    width: max(0px, parent.width - root.pill-padding * 2);
+                    height: max(0px, parent.height - root.pill-padding * 2);
+
+                    background: tab-button.is-current ? ((focus-scope.has-focus && root.keyboard-focus) ? root.active-highlight-color : root.highlight-color) : transparent;
+                    border-radius: self.height / 2;
+
+                    animate background {
+                        duration: Theme.short-duration;
+                    }
+                }
+
+                // tab text
+                Text {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: max(0px, parent.width - (root.pill-padding * 4));
+
+                    text: label-text;
+
+                    color: tab-button.is-current ? root.active-text-color : root.text-color;
+                    font-family: root.font-family;
+                    font-size: root.font-size;
+                    font-weight: root.font-weight;
+                    font-italic: root.font-italic;
+
+                    overflow: elide;
+                    horizontal-alignment: center;
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.keyboard-focus = false;
+                        root.current-index = idx;
+                        focus-scope.focus();
+                    }
+                }
+            }
+        }
+    }
+}

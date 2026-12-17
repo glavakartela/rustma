@@ -1,0 +1,181 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2024 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ConfirmDeleteFolderDialogLoader inherits Rectangle {
+    width: 100%;
+    height: 100%;
+    visible: root.active || overlay.opacity > 0;
+
+    in-out property <bool> active: false;
+    in property <string> title: "Confirm Folder Deletion";
+    in property <string> subtitle: "Are you sure you want to delete this folder?";
+    in property <string> yes-text: "Yes";
+    in property <string> cancel-text: "Cancel";
+
+    callback accepted();
+    callback closed();
+
+    public function open() {
+        root.active = true;
+    }
+
+    public function close() {
+        if (root.active) {
+            root.active = false;
+            root.closed();
+        }
+    }
+
+    overlay := Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #00000080;
+        opacity: root.active ? 1.0 : 0.0;
+
+        animate opacity {
+            duration: Theme.short-duration;
+            easing: ease-out;
+        }
+
+        backdrop-ta := TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.close();
+            }
+        }
+
+        card := Rectangle {
+            width: min(parent.width - Theme.large-spacing * 2, Theme.grid-unit * 22);
+            height: content-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            drop-shadow-blur: Theme.grid-unit;
+            drop-shadow-color: #00000059;
+            drop-shadow-offset-y: Theme.small-spacing;
+            transform-scale: root.active ? 1.0 : 0.95;
+
+            animate transform-scale {
+                duration: Theme.short-duration;
+                easing: ease-out;
+            }
+
+            // Swallow pointer events so clicks inside the card do not dismiss the backdrop.
+            TouchArea {
+                width: 100%;
+                height: 100%;
+            }
+
+            content-layout := VerticalLayout {
+                width: parent.width;
+                padding: Theme.large-spacing;
+                spacing: Theme.large-spacing;
+
+                Text {
+                    text: root.title;
+                    color: Theme.text;
+                    font-size: Theme.grid-unit * 1.15;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: root.subtitle;
+                    color: Theme.text;
+                    opacity: 0.85;
+                    font-size: Theme.grid-unit * 0.9;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Theme.small-spacing;
+
+                    yes-btn := Rectangle {
+                        min-width: Theme.grid-unit * 4.5;
+                        min-height: Theme.grid-unit * 2;
+                        border-radius: Theme.corner-radius;
+                        border-width: 1px;
+                        border-color: yes-ta.has-hover ? Theme.highlight : Theme.disabled-text;
+                        background: yes-ta.pressed ? Theme.highlight : (yes-ta.has-hover ? Theme.background-alt : Theme.background);
+
+                        animate background {
+                            duration: Theme.very-short-duration;
+                            easing: ease-in-out;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            padding-top: Theme.small-spacing;
+                            padding-bottom: Theme.small-spacing;
+                            alignment: center;
+
+                            Text {
+                                text: root.yes-text;
+                                color: yes-ta.pressed ? Theme.highlighted-text : Theme.text;
+                                font-size: Theme.grid-unit * 0.9;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        yes-ta := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            clicked => {
+                                root.accepted();
+                                root.close();
+                            }
+                        }
+                    }
+
+                    cancel-btn := Rectangle {
+                        min-width: Theme.grid-unit * 4.5;
+                        min-height: Theme.grid-unit * 2;
+                        border-radius: Theme.corner-radius;
+                        border-width: 1px;
+                        border-color: cancel-ta.has-hover ? Theme.highlight : Theme.disabled-text;
+                        background: cancel-ta.pressed ? Theme.highlight : (cancel-ta.has-hover ? Theme.background-alt : Theme.background);
+
+                        animate background {
+                            duration: Theme.very-short-duration;
+                            easing: ease-in-out;
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            padding-top: Theme.small-spacing;
+                            padding-bottom: Theme.small-spacing;
+                            alignment: center;
+
+                            Text {
+                                text: root.cancel-text;
+                                color: cancel-ta.pressed ? Theme.highlighted-text : Theme.text;
+                                font-size: Theme.grid-unit * 0.9;
+                                vertical-alignment: center;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        cancel-ta := TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            clicked => {
+                                root.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

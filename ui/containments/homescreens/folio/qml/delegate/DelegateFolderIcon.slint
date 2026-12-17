@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct FolderAppPreview {
+    icon: image,
+}
+
+export component DelegateFolderIcon inherits Rectangle {
+    in property <length> delegate-icon-size: 0px;
+    in property <bool> expand-background: false;
+    in property <[FolderAppPreview]> previews: [];
+
+    callback assign-to-mask();
+
+    width: root.delegate-icon-size;
+    height: root.delegate-icon-size;
+
+    rect := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        background: #ffffff4d;
+
+        private property <float> scale-amount: root.expand-background ? 1.2 : 1.0;
+
+        animate scale-amount {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+
+        transform-scale: self.scale-amount;
+    }
+
+    preview-grid := Rectangle {
+        private property <length> spacing: Theme.small-spacing;
+        private property <[FolderAppPreview]> previews: root.previews;
+        private property <length> cell-size: max(0px, round(((self.width - self.spacing) / 2.0) / 1px) * 1px);
+
+        x: Theme.small-spacing * 2;
+        y: Theme.small-spacing * 2;
+        width: max(0px, parent.width - Theme.small-spacing * 4);
+        height: max(0px, parent.height - Theme.small-spacing * 4);
+
+        for preview[i] in self.previews : Image {
+            x: mod(i, 2) * (preview-grid.cell-size + preview-grid.spacing);
+            y: floor(i / 2.0) * (preview-grid.cell-size + preview-grid.spacing);
+            width: preview-grid.cell-size;
+            height: preview-grid.cell-size;
+            source: preview.icon;
+        }
+    }
+}

@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct FolioApplication {
+    name: string,
+    icon-name: string,
+    storage-id: string,
+    running: bool,
+}
+
+export component AppDelegate inherits Rectangle {
+    in property <bool> shadow: true;
+    in property <FolioApplication> application;
+    in property <bool> has-application: false;
+    in property <image> icon-source;
+    in property <length> delegate-icon-size: Theme.icon-large;
+
+    out property <string> application-name: root.has-application ? root.application.name : "";
+    out property <string> name: root.application-name;
+
+    in-out property <bool> turn-to-folder: false;
+    in-out property <bool> turn-to-folder-anim-enabled: false;
+
+    callback after-click-animation();
+    callback open-app-launch-animation-with-position(
+        icon: string,
+        name: string,
+        storage-id: string,
+        center-x: length,
+        center-y: length,
+        size: length,
+    );
+    callback set-minimized-delegate();
+    callback launch-or-activate-app(storage-id: string);
+
+    public function launch-app() {
+        if (root.has-application) {
+            if (root.application.icon-name != "" && !root.application.running) {
+                root.open-app-launch-animation-with-position(
+                    root.application.icon-name,
+                    root.application.name,
+                    root.application.storage-id,
+                    icon.absolute-position.x + icon.width / 2,
+                    icon.absolute-position.y + icon.height / 2,
+                    min(icon.width, icon.height),
+                );
+            }
+            root.set-minimized-delegate();
+            root.launch-or-activate-app(root.application.storage-id);
+        }
+    }
+
+    after-click-animation => {
+        root.launch-app();
+    }
+
+    accessible-role: button;
+    accessible-label: root.application-name;
+
+    width: root.delegate-icon-size;
+    height: root.delegate-icon-size;
+
+    touch-area := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.after-click-animation();
+        }
+    }
+
+    content-item := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.delegate-icon-size;
+        height: root.delegate-icon-size;
+
+        // Background for folder creation animation
+        rect := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            border-radius: Theme.corner-radius;
+            background: rgba(255, 255, 255, 0.3);
+            opacity: root.turn-to-folder ? 1.0 : 0.0;
+            transform-scale: root.turn-to-folder ? 1.2 : 1.0;
+
+            animate opacity {
+                duration: root.turn-to-folder-anim-enabled ? Theme.long-duration : 0ms;
+                easing: ease-in-out-quad;
+            }
+            animate transform-scale {
+                duration: root.turn-to-folder-anim-enabled ? Theme.long-duration : 0ms;
+                easing: ease-in-out-quad;
+            }
+        }
+
+        // Application icon
+        icon := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            transform-scale: root.turn-to-folder ? 0.3 : 1.0;
+
+            animate transform-scale {
+                duration: root.turn-to-folder-anim-enabled ? Theme.long-duration : 0ms;
+                easing: ease-in-out-quad;
+            }
+
+            Image {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                source: root.icon-source;
+                image-fit: contain;
+            }
+
+            // Running indicator
+            Rectangle {
+                visible: root.has-application && root.application.running;
+                width: Theme.small-spacing;
+                height: self.width;
+                x: (parent.width - self.width) / 2;
+                y: parent.height + Theme.small-spacing - self.height;
+                border-radius: self.width / 2;
+                background: Theme.highlight;
+            }
+        }
+    }
+}

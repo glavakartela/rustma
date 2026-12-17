@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component KeyboardHighlight inherits Rectangle {
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.highlight;
+    background: Theme.highlight.with-alpha(0.2);
+}

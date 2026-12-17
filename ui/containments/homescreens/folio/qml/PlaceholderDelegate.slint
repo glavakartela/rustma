@@ -1,0 +1,38 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component PlaceholderDelegate inherits Rectangle {
+    in property <length> page_cell_width: 0px;
+    in property <length> page_cell_height: 0px;
+    in property <length> delegate_icon_size: 0px;
+    in property <length> delegate_label_height: 0px;
+    in property <length> delegate_label_spacing: 0px;
+    in property <bool> label_visible: false;
+
+    private property <length> content_height: label_visible
+        ? delegate_icon_size + delegate_label_spacing + delegate_label_height
+        : delegate_icon_size;
+
+    width: page_cell_width;
+    height: page_cell_height;
+    background: transparent;
+
+    Rectangle {
+        x: (parent.width - delegate_icon_size) / 2;
+        y: (parent.height - content_height) / 2;
+        width: delegate_icon_size;
+        height: delegate_icon_size;
+        background: #ffffff4d;
+        border-radius: Theme.corner-radius;
+    }
+
+    if label_visible : Rectangle {
+        x: (parent.width - delegate_icon_size) / 2;
+        y: (parent.height - content_height) / 2 + delegate_icon_size + delegate_label_spacing;
+        width: delegate_icon_size;
+        height: delegate_label_height;
+        background: transparent;
+    }
+}

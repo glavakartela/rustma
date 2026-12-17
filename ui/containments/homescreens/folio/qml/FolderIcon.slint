@@ -1,0 +1,304 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2026 KDE Community
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp } from "AppData.slint";
+
+/// Resizable folder tile supporting:
+///  * 1x1: Classic compact rounded translucent tile with 2x2 mini-icon preview.
+///  * 2x1: Wide HyperOS pill folder spanning 2 cols x 1 row with up to 3 directly-tappable
+///         app icons + right-side 2x2 overflow mini-cluster.
+///  * 2x2: Large iOS / HyperOS folder spanning 2 cols x 2 rows with 3 large directly-tappable
+///         app icons + bottom-right 2x2 mini-icon overflow button (or 4 large icons when <= 4 apps).
+export component FolderIcon inherits Rectangle {
+    in property <[FolioApp]> apps: [];
+    in property <string> name: "";
+    in property <length> icon-size: 48px;
+    in property <length> label-height: 15px;
+    in property <length> label-spacing: Theme.small-spacing;
+    in property <bool> show-label: true;
+    in property <bool> pressed: false;
+    in property <bool> expand-background: false;
+    in property <int> span-cols: 1;
+    in property <int> span-rows: 1;
+    in property <bool> direct-interactive: true;
+
+    callback direct-app-tapped(app: FolioApp, ox: length, oy: length, ow: length, oh: length);
+    callback overflow-tapped();
+
+    background: transparent;
+
+    private property <int> eff-sc: clamp(root.span-cols, 1, 2);
+    private property <int> eff-sr: clamp(root.span-rows, 1, 2);
+    private property <bool> is-wide: root.eff-sc == 2 && root.eff-sr == 1;
+    private property <bool> is-large: root.eff-sc == 2 && root.eff-sr == 2;
+
+    private property <length> label-block: root.show-label ? (root.label-spacing + root.label-height) : 0px;
+    private property <length> content-height: root.icon-size + root.label-block;
+
+    // 1x1 box dimensions
+    private property <length> box1-w: root.icon-size;
+    private property <length> box1-h: root.icon-size;
+    private property <length> box1-y: (root.height - root.content-height) / 2;
+
+    // 2x1 wide pill dimensions
+    private property <length> wide-w: max(root.icon-size * 2, root.width - 14px);
+    private property <length> wide-h: clamp(root.icon-size + 10px, 46px, max(46px, root.height - root.label-block - 6px));
+    private property <length> wide-y: max(2px, (root.height - root.wide-h - root.label-block) / 2);
+
+    // 2x2 large square dimensions
+    private property <length> large-w: max(root.icon-size * 2, root.width - 16px);
+    private property <length> large-h: max(root.icon-size * 2, root.height - root.label-block - 12px);
+    private property <length> large-side: min(root.large-w, root.large-h);
+    private property <length> large-y: max(2px, (root.height - root.large-side - root.label-block) / 2);
+
+    private property <length> card-w: root.is-large ? root.large-side : (root.is-wide ? root.wide-w : root.box1-w);
+    private property <length> card-h: root.is-large ? root.large-side : (root.is-wide ? root.wide-h : root.box1-h);
+    private property <length> card-y: root.is-large ? root.large-y : (root.is-wide ? root.wide-y : root.box1-y);
+    private property <length> card-radius: root.is-large ? 22px : (root.is-wide ? 16px : 12px);
+
+    private property <color> card-fill: Theme.dark ? #ffffff36 : #ffffff6e;
+    private property <color> card-border: Theme.dark ? #ffffff38 : #ffffff99;
+
+    content := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        transform-scale: root.pressed ? 0.94 : 1.0;
+        animate transform-scale { duration: 100ms; easing: ease-out; }
+
+        box := Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.card-y;
+            width: root.card-w;
+            height: root.card-h;
+            border-radius: root.card-radius;
+            background: root.expand-background ? Theme.accent.transparentize(0.55) : root.card-fill;
+            border-width: 1px;
+            border-color: root.expand-background ? Theme.accent : root.card-border;
+            drop-shadow-blur: root.is-large ? 12px : 7px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000055;
+
+            animate width, height, border-radius {
+                duration: 220ms;
+                easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+            }
+            animate background, border-color { duration: 140ms; }
+
+            // ---- 1x1 Classic compact 2x2 mini-icon folder ----
+            if !root.is-wide && !root.is-large : Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: transparent;
+
+                for preview[j] in root.apps : Image {
+                    private property <length> margin: Theme.small-spacing * 1.5;
+                    private property <length> gap: Theme.small-spacing;
+                    private property <length> pv: (parent.width - 2 * self.margin - self.gap) / 2;
+                    visible: j < 4;
+                    x: self.margin + mod(j, 2) * (self.pv + self.gap);
+                    y: self.margin + floor(j / 2) * (self.pv + self.gap);
+                    width: self.pv;
+                    height: self.pv;
+                    source: preview.mini-icon.width > 0 ? preview.mini-icon : preview.icon;
+                    image-fit: contain;
+                }
+            }
+
+            // ---- 2x1 Wide HyperOS pill folder (3 direct apps + overflow mini-cluster) ----
+            if root.is-wide : wide-grid := Rectangle {
+                private property <bool> has-overflow: root.apps.length > 3;
+                private property <length> pad-x: 8px;
+                private property <length> gap: 6px;
+                private property <int> slot-count: 4;
+                private property <length> slot-w: (parent.width - 2 * self.pad-x - (self.slot-count - 1) * self.gap) / self.slot-count;
+                private property <length> slot-sz: min(self.slot-w, parent.height - 10px);
+                private property <length> slot-y: (parent.height - self.slot-sz) / 2;
+
+                width: parent.width;
+                height: parent.height;
+                background: transparent;
+
+                // Up to 3 directly-tappable app icons on the left
+                for app[j] in root.apps : wide-slot := Rectangle {
+                    visible: j < 3;
+                    x: wide-grid.pad-x + j * (wide-grid.slot-w + wide-grid.gap) + (wide-grid.slot-w - wide-grid.slot-sz) / 2;
+                    y: wide-grid.slot-y;
+                    width: wide-grid.slot-sz;
+                    height: wide-grid.slot-sz;
+                    border-radius: 9px;
+                    background: wta.pressed ? #ffffff33 : transparent;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: app.icon;
+                        image-fit: contain;
+                    }
+
+                    wta := TouchArea {
+                        enabled: root.direct-interactive && j < 3;
+                        clicked => {
+                            root.direct-app-tapped(
+                                app,
+                                wide-slot.absolute-position.x,
+                                wide-slot.absolute-position.y,
+                                wide-slot.width,
+                                wide-slot.height,
+                            );
+                        }
+                    }
+                }
+
+                // 4th slot: 2x2 overflow mini-cluster (or open-folder button)
+                wide-overflow := Rectangle {
+                    private property <length> mgap: 2.5px;
+                    private property <length> msz: (self.width - 6px - self.mgap) / 2;
+                    x: wide-grid.pad-x + 3 * (wide-grid.slot-w + wide-grid.gap) + (wide-grid.slot-w - wide-grid.slot-sz) / 2;
+                    y: wide-grid.slot-y;
+                    width: wide-grid.slot-sz;
+                    height: wide-grid.slot-sz;
+                    border-radius: 9px;
+                    background: wov-ta.pressed ? #ffffff44 : #ffffff24;
+                    border-width: 1px;
+                    border-color: #ffffff28;
+
+                    if wide-grid.has-overflow : Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: transparent;
+
+                        for mini[k] in root.apps : Image {
+                            visible: k >= 3 && k < 7;
+                            x: 3px + mod(k - 3, 2) * (wide-overflow.msz + wide-overflow.mgap);
+                            y: 3px + floor((k - 3) / 2) * (wide-overflow.msz + wide-overflow.mgap);
+                            width: wide-overflow.msz;
+                            height: wide-overflow.msz;
+                            source: mini.mini-icon.width > 0 ? mini.mini-icon : mini.icon;
+                            image-fit: contain;
+                        }
+                    }
+
+                    if !wide-grid.has-overflow : Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "···";
+                        color: #ffffff;
+                        font-size: 16px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    wov-ta := TouchArea {
+                        enabled: root.direct-interactive;
+                        clicked => { root.overflow-tapped(); }
+                    }
+                }
+            }
+
+            // ---- 2x2 Large iOS / HyperOS folder (3 large apps + 2x2 overflow, or 4 large apps if <=4) ----
+            if root.is-large : large-grid := Rectangle {
+                private property <bool> has-overflow: root.apps.length > 4;
+                private property <length> pad: 12px;
+                private property <length> gap: 10px;
+                private property <length> slot: (parent.width - 2 * self.pad - self.gap) / 2;
+
+                width: parent.width;
+                height: parent.height;
+                background: transparent;
+
+                for app[j] in root.apps : lg-slot := Rectangle {
+                    visible: large-grid.has-overflow ? j < 3 : j < 4;
+                    x: large-grid.pad + mod(j, 2) * (large-grid.slot + large-grid.gap);
+                    y: large-grid.pad + floor(j / 2) * (large-grid.slot + large-grid.gap);
+                    width: large-grid.slot;
+                    height: large-grid.slot;
+                    border-radius: 13px;
+                    background: lta.pressed ? #ffffff33 : transparent;
+
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: app.icon;
+                        image-fit: contain;
+                    }
+
+                    lta := TouchArea {
+                        enabled: root.direct-interactive && (large-grid.has-overflow ? j < 3 : j < 4);
+                        clicked => {
+                            root.direct-app-tapped(
+                                app,
+                                lg-slot.absolute-position.x,
+                                lg-slot.absolute-position.y,
+                                lg-slot.width,
+                                lg-slot.height,
+                            );
+                        }
+                    }
+                }
+
+                // Bottom-right 2x2 mini-icon overflow cluster when > 4 apps
+                if self.has-overflow : lg-overflow := Rectangle {
+                    private property <length> mpad: 4px;
+                    private property <length> mgap: 3px;
+                    private property <length> msz: (self.width - 2 * self.mpad - self.mgap) / 2;
+
+                    x: large-grid.pad + large-grid.slot + large-grid.gap;
+                    y: large-grid.pad + large-grid.slot + large-grid.gap;
+                    width: large-grid.slot;
+                    height: large-grid.slot;
+                    border-radius: 13px;
+                    background: lov-ta.pressed ? #ffffff44 : #ffffff24;
+                    border-width: 1px;
+                    border-color: #ffffff28;
+
+                    for mini[k] in root.apps : Image {
+                        visible: k >= 3 && k < 7;
+                        x: lg-overflow.mpad + mod(k - 3, 2) * (lg-overflow.msz + lg-overflow.mgap);
+                        y: lg-overflow.mpad + floor((k - 3) / 2) * (lg-overflow.msz + lg-overflow.mgap);
+                        width: lg-overflow.msz;
+                        height: lg-overflow.msz;
+                        source: mini.mini-icon.width > 0 ? mini.mini-icon : mini.icon;
+                        image-fit: contain;
+                    }
+
+                    lov-ta := TouchArea {
+                        enabled: root.direct-interactive;
+                        clicked => { root.overflow-tapped(); }
+                    }
+                }
+            }
+        }
+
+        if root.show-label : Text {
+            x: 2px;
+            y: box.y + box.height + root.label-spacing + 1px;
+            width: parent.width - 4px;
+            height: root.label-height;
+            text: root.name;
+            color: #00000080;
+            font-size: 10.5px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+
+        if root.show-label : Text {
+            x: 2px;
+            y: box.y + box.height + root.label-spacing;
+            width: parent.width - 4px;
+            height: root.label-height;
+            text: root.name;
+            color: #ffffff;
+            font-size: 10.5px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
+}

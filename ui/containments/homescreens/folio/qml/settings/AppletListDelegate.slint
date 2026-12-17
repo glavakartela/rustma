@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AppletListDelegate inherits Rectangle {
+    in property <string> plugin-name;
+    in property <string> name;
+    in property <string> description;
+    in property <string> unsupported-message;
+    in property <bool> is-supported;
+    in property <image> decoration;
+    in property <image> screenshot;
+
+    in property <length> icon-enormous: 128px;
+    in property <length> icon-huge: 64px;
+    in property <length> small-font-size: 11px;
+
+    in-out property <float> zoom-scale: (root.is-supported && mouse-area.pressed) ? 0.8 : 1.0;
+    private property <bool> hold-triggered: false;
+
+    callback button-vibrate();
+    callback close-settings-view();
+    callback start-drag(plugin-name: string);
+    callback request-close();
+
+    animate zoom-scale { duration: 80ms; }
+    transform-scale: root.zoom-scale;
+
+    press-hold-timer := Timer {
+        interval: 800ms;
+        running: root.is-supported && mouse-area.pressed && !root.hold-triggered;
+        triggered => {
+            root.hold-triggered = true;
+            root.button-vibrate();
+            root.close-settings-view();
+            root.start-drag(root.plugin-name);
+            root.request-close();
+        }
+    }
+
+    mouse-area := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: root.is-supported ? MouseCursor.pointer : MouseCursor.default;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                root.hold-triggered = false;
+            }
+        }
+    }
+
+    background-rect := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: rgba(255, 255, 255, 0.3);
+        border-radius: Theme.corner-radius;
+        visible: root.is-supported && mouse-area.has-hover;
+    }
+
+    VerticalLayout {
+        padding: Theme.large-spacing;
+        spacing: 5px;
+
+        HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 0;
+
+            icon-widget := Rectangle {
+                width: root.icon-enormous;
+                height: root.icon-enormous;
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: root.icon-huge;
+                    height: root.icon-huge;
+                    image-fit: contain;
+                    source: root.decoration;
+                    visible: root.screenshot.width == 0;
+                }
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: root.icon-huge;
+                    height: root.icon-huge;
+                    image-fit: contain;
+                    source: root.screenshot;
+                    visible: root.screenshot.width > 0;
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                spacing: 5px;
+
+                heading := Text {
+                    horizontal-stretch: 1;
+                    text: root.name;
+                    color: Theme.text;
+                    overflow: elide;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    font-weight: 700;
+                }
+
+                description-label := Text {
+                    horizontal-stretch: 1;
+                    text: root.is-supported ? root.description : root.unsupported-message;
+                    color: Theme.text;
+                    font-size: root.small-font-size;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    horizontal-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                }
+            }
+        }
+    }
+}

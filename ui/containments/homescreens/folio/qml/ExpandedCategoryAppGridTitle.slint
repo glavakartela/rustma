@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct CategoryAppGridData {
+    width: length,
+    contentX: length,
+    contentY: length,
+    originX: length,
+    originY: length,
+    animationProgress: float,
+    __category: string,
+}
+
+export component ExpandedCategoryAppGridTitle inherits Rectangle {
+    in property <CategoryAppGridData> categoryAppGrid: {
+        width: 0px,
+        contentX: 0px,
+        contentY: 0px,
+        originX: 0px,
+        originY: 0px,
+        animationProgress: 0,
+        __category: "",
+    };
+
+    private property <length> startX: categoryAppGrid.originX + categoryAppGrid.contentX;
+    private property <length> startY: categoryAppGrid.originY + categoryAppGrid.contentY + Theme.grid-unit * 3;
+    private property <length> endX: (categoryAppGrid.width * 0.5) + categoryAppGrid.contentX;
+    private property <length> endY: Theme.grid-unit * 3;
+    private property <length> lerpX: startX + (endX - startX) * categoryAppGrid.animationProgress;
+    private property <length> lerpY: startY + (endY - startY) * categoryAppGrid.animationProgress;
+
+    x: lerpX - categoryAppGrid.contentX + categoryAppGrid.originX;
+    y: max(lerpY - categoryAppGrid.contentY + categoryAppGrid.originY, Theme.grid-unit * 3);
+    width: 0px;
+    height: 0px;
+    background: transparent;
+    z: 9999;
+    opacity: categoryAppGrid.animationProgress;
+    visible: self.opacity > 0 && categoryAppGrid.__category != "";
+    transform-scale: 0.5 + (0.5 * categoryAppGrid.animationProgress);
+
+    Text {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: categoryAppGrid.width - (Theme.large-spacing * 2);
+        text: categoryAppGrid.__category;
+        color: #ffffff;
+        font-size: 24px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}

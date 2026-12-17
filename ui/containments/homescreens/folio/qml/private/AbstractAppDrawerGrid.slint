@@ -1,0 +1,168 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AbstractAppDrawerGrid inherits Rectangle {
+    // Rust-backed Folio / HomeScreenState bindings
+    in property <int> home-screen-columns: 4;
+    in property <length> delegate-icon-size: Theme.icon-large;
+    in property <bool> is-swiping-app-drawer-grid: false;
+
+    // Whether to enable the global swipeArea for this grid view;
+    // disabling prevents swiping away the app drawer when at the top of the list
+    in property <bool> swipe-area-enabled: true;
+    // Whether this is the currently active grid view page
+    in property <bool> is-currently-active-page: false;
+
+    // Top and bottom container margins so other margin values can be added on top
+    in property <length> container-top-margin: 0px;
+    in property <length> container-bottom-margin: 0px;
+
+    in property <length> top-margin: root.container-top-margin;
+    in property <length> bottom-margin: root.container-bottom-margin;
+    in property <length> left-margin: root.horizontal-margin;
+    in property <length> right-margin: root.horizontal-margin;
+
+    in property <length> cell-width: 0px;
+    in property <length> cell-height: 0px;
+    in property <length> content-width: root.effective-content-width;
+    in property <length> content-height: 0px;
+
+    in property <bool> key-navigation-enabled: true;
+    in property <duration> highlight-move-duration: 0ms;
+    in-out property <int> current-index: -1;
+    in-out property <bool> dragging: false;
+    in-out property <length> viewport-y <=> flickable.viewport-y;
+
+    out property <length> content-y: -flickable.viewport-y - root.top-margin;
+    out property <bool> at-y-beginning: flickable.viewport-y >= 0px;
+
+    private property <length> icon-cell-padding: Theme.large-spacing * 5;
+    private property <length> horizontal-margin-lower-limit: Theme.large-spacing;
+    private property <length> horizontal-margin-upper-limit: Theme.grid-unit * 26;
+
+    out property <length> base-horizontal-margin: max(
+        round((root.width * 0.125) / 1px) * 1px - Theme.grid-unit * 2.25,
+        root.horizontal-margin-lower-limit
+    );
+    out property <length> horizontal-margin: min(
+        max((root.width - root.horizontal-margin-upper-limit) * 0.5, root.horizontal-margin-lower-limit),
+        root.base-horizontal-margin
+    );
+    out property <int> base-columns: min(
+        max(
+            round(root.width / max(1px, root.delegate-icon-size + root.icon-cell-padding + root.horizontal-margin * 0.5)),
+            root.home-screen-columns
+        ),
+        8
+    );
+    out property <length> effective-content-width: root.width - root.left-margin - root.right-margin;
+
+    private property <bool> scroll-bar-active: false;
+    private property <length> max-scroll: max(0px, flickable.viewport-height - flickable.height);
+    private property <length> scroll-handle-height: min(
+        root.height,
+        max(Theme.small-spacing * 2, root.height * (root.height / max(1px, flickable.viewport-height)))
+    );
+    private property <float> scroll-ratio: root.max-scroll > 0px
+        ? min(1.0, max(0.0, -flickable.viewport-y / root.max-scroll))
+        : 0.0;
+
+    // Callbacks implemented by the Rust backend for HomeScreenState, VelocityCalculator, and focus
+    callback swipe-state-changed();
+    callback app-drawer-grid-y-changed(delta-y: length);
+    callback app-drawer-grid-flick-requested();
+    callback velocity-start-measure();
+    callback velocity-change-position(y: length);
+    callback flick-requested(vx: float, vy: float);
+    callback current-item-keyboard-focus(index: int);
+    callback key-navigation-requested(key: string);
+    callback flicked();
+
+    forward-focus: key-scope;
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+        enabled: root.key-navigation-enabled;
+
+        key-pressed(event) => {
+            root.key-navigation-requested(event.text);
+            return reject;
+        }
+    }
+
+    flickable := Flickable {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        viewport-width: root.left-margin + root.content-width + root.right-margin;
+        viewport-height: root.top-margin + root.content-height + root.bottom-margin;
+        interactive: (root.dragging || !root.at-y-beginning || !root.swipe-area-enabled) && !root.is-swiping-app-drawer-grid;
+
+        flicked => {
+            root.scroll-bar-active = true;
+            root.flicked();
+        }
+
+        Rectangle {
+            x: root.left-margin;
+            y: root.top-margin;
+            width: root.effective-content-width;
+            height: root.content-height;
+
+            @children
+        }
+    }
+
+    scroll-bar-hide-timer := Timer {
+        interval: 800ms;
+        running: root.scroll-bar-active && !scroll-bar-touch.pressed && !scroll-bar-touch.has-hover && !root.dragging;
+        triggered => {
+            root.scroll-bar-active = false;
+        }
+    }
+
+    scroll-bar := Rectangle {
+        x: root.width - self.width;
+        y: 0px;
+        width: Theme.small-spacing;
+        height: root.height;
+        opacity: (flickable.viewport-height > flickable.height
+            && (root.scroll-bar-active || scroll-bar-touch.has-hover || scroll-bar-touch.pressed || root.dragging))
+            ? 1.0
+            : 0.0;
+
+        animate opacity {
+            duration: Theme.long-duration * 2;
+            easing: ease-in-out;
+        }
+
+        scroll-bar-touch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            enabled: true;
+
+            moved => {
+                if self.pressed && root.max-scroll > 0px {
+                    flickable.viewport-y = -min(
+                        1.0,
+                        max(0.0, (self.mouse-y - root.scroll-handle-height / 2) / max(1px, root.height - root.scroll-handle-height))
+                    ) * root.max-scroll;
+                }
+            }
+        }
+
+        Rectangle {
+            x: 0px;
+            y: root.scroll-ratio * max(0px, root.height - root.scroll-handle-height);
+            width: parent.width;
+            height: root.scroll-handle-height;
+            border-radius: self.width / 2;
+            background: rgba(255, 255, 255, 0.3);
+        }
+    }
+}

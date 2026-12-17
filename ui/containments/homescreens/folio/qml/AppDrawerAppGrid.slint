@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { FolioApp } from "AppData.slint";
+import { AppIconItem } from "AppIconItem.slint";
+
+export component AppDrawerAppGrid inherits Rectangle {
+    background: transparent;
+
+    in property <int> baseColumns: 4;
+    out property <int> columns: baseColumns;
+
+    in property <[FolioApp]> apps: [];
+    in property <length> effectiveContentWidth: 0px;
+    in property <length> horizontalMargin: 0px;
+    in property <length> containerTopMargin: 0px;
+    in property <length> containerBottomMargin: 0px;
+
+    in property <length> delegateIconSize: Theme.icon-large;
+    in property <length> pageDelegateLabelHeight: 14px;
+    in property <length> pageDelegateLabelSpacing: Theme.small-spacing;
+
+    in property <length> screenWidth: 0px;
+    in property <length> screenHeight: 0px;
+
+    in property <int> count: root.apps.length;
+    in property <int> currentIndex: -1;
+
+    in property <bool> lockLayout: false;
+    in property <length> pageCellWidth: 0px;
+    in property <length> pageCellHeight: 0px;
+
+    out property <length> cellWidth:
+        columns > 0 ? floor(effectiveContentWidth / 1px / columns) * 1px : 0px;
+    out property <length> cellHeight:
+        max(delegateIconSize + pageDelegateLabelHeight + Theme.grid-unit * 2,
+            cellWidth * 0.75);
+
+    out property <length> portraitHorizontalMargin:
+        max(Theme.large-spacing, horizontalMargin * 0.25);
+    out property <length> appDelegateTopMargin:
+        (cellHeight - (delegateIconSize + pageDelegateLabelSpacing + pageDelegateLabelHeight)) * 0.5;
+
+    out property <length> topMargin:
+        containerTopMargin + Theme.large-spacing - appDelegateTopMargin;
+    out property <length> bottomMargin: containerBottomMargin;
+    out property <length> leftMargin:
+        screenHeight > screenWidth ? portraitHorizontalMargin : horizontalMargin;
+    out property <length> rightMargin: leftMargin;
+
+    callback launch(storageId: string);
+    callback pageRightRequested();
+    callback rightKeyPressed();
+    callback delegatePressAndHold(index: int, pressX: length, pressY: length);
+
+    for app[i] in root.apps : AppIconItem {
+        x: root.leftMargin + mod(i, root.columns) * root.cellWidth;
+        y: root.topMargin + floor(i / root.columns) * root.cellHeight;
+        width: root.cellWidth;
+        height: root.cellHeight;
+        app: app;
+        icon-size: root.delegateIconSize;
+        label-height: root.pageDelegateLabelHeight;
+        label-spacing: root.pageDelegateLabelSpacing;
+
+        activated => {
+            root.launch(app.storage-id);
+        }
+
+        long-pressed => {
+            root.delegatePressAndHold(i, self.x, self.y);
+        }
+    }
+}

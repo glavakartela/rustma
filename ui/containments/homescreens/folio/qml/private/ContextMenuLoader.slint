@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ContextMenuAction {
+    text: string,
+    icon: image,
+    enabled: bool,
+}
+
+export component ContextMenuLoader inherits Rectangle {
+    in-out property <bool> active: false;
+    in property <[ContextMenuAction]> actions: [];
+    in property <string> title: "Context Menu";
+    in property <length> menu-x: 0px;
+    in property <length> menu-y: 0px;
+
+    callback action-triggered(index: int);
+    callback closed();
+
+    public function open() {
+        root.active = true;
+        focus-scope.focus();
+    }
+
+    public function close() {
+        if (root.active) {
+            root.active = false;
+            root.closed();
+        }
+    }
+
+    focus-scope := FocusScope {
+        width: root.active ? root.width : 0px;
+        height: root.active ? root.height : 0px;
+        visible: root.active;
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close();
+                return accept;
+            }
+            return reject;
+        }
+
+        if root.active : backdrop-ta := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.close();
+            }
+
+            menu-panel := Rectangle {
+                x: root.menu-x;
+                y: root.menu-y;
+                width: max(Theme.grid-unit * 10, menu-layout.preferred-width);
+                height: menu-layout.preferred-height;
+                background: Theme.background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.disabled-text;
+                drop-shadow-blur: 12px;
+                drop-shadow-color: #00000040;
+                drop-shadow-offset-y: 4px;
+
+                TouchArea { }
+
+                menu-layout := VerticalLayout {
+                    padding: Theme.small-spacing;
+                    spacing: 2px;
+
+                    for action[i] in root.actions : Rectangle {
+                        min-height: Theme.grid-unit * 1.8;
+                        border-radius: Theme.corner-radius;
+                        background: !action.enabled ? transparent
+                            : (item-ta.pressed || item-ta.has-hover) ? Theme.highlight
+                            : transparent;
+                        opacity: !action.enabled ? 0.5 : (item-ta.pressed ? 0.85 : 1.0);
+
+                        item-ta := TouchArea {
+                            enabled: action.enabled;
+                            clicked => {
+                                root.action-triggered(i);
+                                root.close();
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.small-spacing * 2;
+                            padding-right: Theme.small-spacing * 2;
+                            padding-top: Theme.small-spacing;
+                            padding-bottom: Theme.small-spacing;
+                            spacing: Theme.small-spacing * 2;
+                            alignment: start;
+
+                            if action.icon.width > 0 : VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: Theme.icon-small;
+                                    height: Theme.icon-small;
+                                    source: action.icon;
+                                    image-fit: contain;
+                                    colorize: !action.enabled ? Theme.disabled-text
+                                        : (item-ta.has-hover || item-ta.pressed) ? Theme.highlighted-text
+                                        : Theme.text;
+                                }
+                            }
+
+                            Text {
+                                text: action.text;
+                                vertical-alignment: center;
+                                color: !action.enabled ? Theme.disabled-text
+                                    : (item-ta.has-hover || item-ta.pressed) ? Theme.highlighted-text
+                                    : Theme.text;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

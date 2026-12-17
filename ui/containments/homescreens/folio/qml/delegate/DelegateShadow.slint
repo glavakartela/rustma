@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2023 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DelegateShadow inherits Rectangle {
+    in property <bool> shadow-enabled: true;
+    in property <length> shadow-vertical-offset: 1px;
+    in property <length> shadow-horizontal-offset: 0px;
+    in property <length> blur-max: 16px;
+    in property <color> shadow-color: rgba(0, 0, 0, 0.5);
+
+    background: transparent;
+    drop-shadow-blur: root.shadow-enabled ? root.blur-max : 0px;
+    drop-shadow-offset-x: root.shadow-horizontal-offset;
+    drop-shadow-offset-y: root.shadow-vertical-offset;
+    drop-shadow-color: root.shadow-enabled ? root.shadow-color : transparent;
+
+    @children
+}

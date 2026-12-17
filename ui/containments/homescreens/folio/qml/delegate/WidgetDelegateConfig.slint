@@ -1,0 +1,382 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct WidgetActionItem {
+    text: string,
+    icon: image,
+    action-id: string,
+}
+
+component MenuItemDelegate inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+
+    height: Theme.grid-unit * 2;
+    background: transparent;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.highlight;
+        opacity: ta.pressed ? 0.3 : (ta.has-hover ? 0.15 : 0.0);
+        animate opacity { duration: Theme.very-short-duration; }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing + Theme.small-spacing;
+        padding-right: Theme.large-spacing + Theme.small-spacing;
+        spacing: Theme.large-spacing;
+        alignment: start;
+
+        Rectangle {
+            width: Theme.grid-unit;
+            height: root.height;
+            Image {
+                width: Theme.grid-unit;
+                height: Theme.grid-unit;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component WidgetDelegateConfig inherits Rectangle {
+    in property <bool> lock-layout: false;
+    in property <length> home-screen-width: 0px;
+    in property <length> home-screen-height: 0px;
+
+    in property <int> page-num: 0;
+    in property <int> widget-row: 0;
+    in property <int> column: 0;
+
+    in property <length> widget-width: 0px;
+    in property <length> widget-height: 0px;
+    in property <length> widget-x: 0px;
+    in property <length> widget-y: 0px;
+
+    in property <length> top-widget-background-padding: 0px;
+    in property <length> bottom-widget-background-padding: 0px;
+    in property <length> left-widget-background-padding: 0px;
+    in property <length> right-widget-background-padding: 0px;
+
+    in property <int> widget-grid-width: 1;
+    in property <int> widget-grid-height: 1;
+    in property <bool> has-applet: true;
+    in property <[WidgetActionItem]> contextual-actions: [];
+
+    in property <image> configure-icon: @image-url("icons/settings-configure.png");
+    in property <image> remove-icon: @image-url("icons/edit-delete-remove.png");
+
+    in-out property <bool> lock-drag: false;
+    in-out property <length> handle-x: root.widget-x + root.left-widget-background-padding;
+    in-out property <length> handle-y: root.widget-y + root.top-widget-background-padding;
+    in-out property <length> handle-width: root.widget-width;
+    in-out property <length> handle-height: root.widget-height;
+
+    out property <length> bar-width: Theme.grid-unit * 3.5;
+    out property <length> bar-spacing: Theme.large-spacing;
+    out property <length> minimum-bar-length: Theme.grid-unit * 8;
+
+    private property <bool> overlay-open: false;
+    private property <bool> overlay-closing: false;
+    private property <bool> popup-open: false;
+    private property <bool> context-menu-open: false;
+
+    private property <length> effective-width: root.home-screen-width > 0px ? root.home-screen-width : root.width;
+    private property <length> effective-height: root.home-screen-height > 0px ? root.home-screen-height : root.height;
+
+    callback remove-requested();
+    callback configure-requested();
+    callback closed();
+    callback move-and-resize-widget-delegate(int, int, int, int);
+    callback widget-change-after-drag(int, int, int, int);
+    callback contextual-action-triggered(int, string);
+
+    callback start-open();
+    callback fully-open();
+    callback open-overlay();
+    callback anim-close-overlay();
+    callback close-overlay();
+    callback delegate-drag-started();
+    callback current-page-changed();
+
+    function finish-popup-close() {
+        root.context-menu-open = false;
+        root.popup-open = false;
+        root.overlay-closing = false;
+        root.overlay-open = false;
+        root.closed();
+    }
+
+    start-open => {
+        if (!root.lock-layout) {
+            root.open-overlay();
+        }
+    }
+
+    fully-open => {
+        root.popup-open = true;
+        root.close-overlay();
+        key-handler.focus();
+    }
+
+    open-overlay => {
+        root.overlay-closing = false;
+        root.overlay-open = true;
+    }
+
+    anim-close-overlay => {
+        if (config-overlay.opacity > 0) {
+            root.overlay-open = false;
+            root.overlay-closing = true;
+        }
+    }
+
+    close-overlay => {
+        root.overlay-closing = false;
+        root.overlay-open = false;
+    }
+
+    delegate-drag-started => {
+        root.anim-close-overlay();
+        root.closed();
+    }
+
+    current-page-changed => {
+        if (root.popup-open) {
+            root.finish-popup-close();
+        }
+    }
+
+    widget-change-after-drag(widget-row, widget-column, grid-w, grid-h) => {
+        if (root.lock-drag) {
+            root.move-and-resize-widget-delegate(widget-row, widget-column, grid-w, grid-h);
+        }
+    }
+
+    states [
+        overlay-opened when root.overlay-open : {
+            config-overlay.opacity: 1.0;
+            in {
+                animate config-overlay.opacity { duration: Theme.long-duration; }
+            }
+        }
+        overlay-closed-anim when root.overlay-closing : {
+            config-overlay.opacity: 0.0;
+            in {
+                animate config-overlay.opacity { duration: Theme.long-duration; }
+            }
+        }
+    ]
+
+    config-overlay := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.effective-width;
+        height: root.effective-height;
+        opacity: 0.0;
+        visible: self.opacity > 0;
+        background: transparent;
+
+        TouchArea {
+            clicked => {
+                root.close-overlay();
+            }
+        }
+    }
+
+    config-popup := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.effective-width;
+        height: root.effective-height;
+        opacity: 0.0;
+        visible: self.opacity > 0;
+        background: transparent;
+
+        states [
+            popup-opened when root.popup-open : {
+                config-popup.opacity: 1.0;
+                out {
+                    animate config-popup.opacity { duration: Theme.long-duration; }
+                }
+            }
+        ]
+
+        key-handler := FocusScope {
+            width: parent.width;
+            height: parent.height;
+            enabled: root.popup-open;
+
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.finish-popup-close();
+                    return accept;
+                }
+                return reject;
+            }
+        }
+
+        config-item := Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+
+            TouchArea {
+                clicked => {
+                    root.finish-popup-close();
+                }
+            }
+
+            resize-frame := Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: transparent;
+
+                handle-container := Rectangle {
+                    x: root.handle-x;
+                    y: root.handle-y;
+                    width: root.handle-width;
+                    height: root.handle-height;
+                    background: transparent;
+                }
+            }
+
+            options-button := Rectangle {
+                private property <bool> show-label: handle-container.width > Theme.grid-unit * 7;
+
+                x: round((handle-container.x + handle-container.width / 2 - self.width / 2) / 1px) * 1px;
+                y: round((handle-container.y + handle-container.height / 2 - self.height / 2) / 1px) * 1px;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: options-ta.has-hover ? Theme.highlight : Theme.disabled-text;
+                background: options-ta.pressed ? Theme.background-alt : Theme.background;
+                drop-shadow-blur: 6px;
+                drop-shadow-color: #30000000;
+                drop-shadow-offset-y: 1px;
+
+                animate border-color { duration: Theme.very-short-duration; }
+
+                options-ta := TouchArea {
+                    clicked => {
+                        root.context-menu-open = true;
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: options-button.show-label ? Theme.large-spacing : Theme.small-spacing;
+                    padding-right: options-button.show-label ? Theme.large-spacing : Theme.small-spacing;
+                    padding-top: Theme.small-spacing;
+                    padding-bottom: Theme.small-spacing;
+                    spacing: options-button.show-label ? Theme.small-spacing : 0px;
+                    alignment: center;
+
+                    Image {
+                        width: Theme.icon-small;
+                        height: Theme.icon-small;
+                        source: root.configure-icon;
+                        colorize: Theme.text;
+                    }
+
+                    if options-button.show-label : Text {
+                        text: "Options";
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            if root.context-menu-open : context-menu-dialog := Rectangle {
+                width: min(Theme.grid-unit * 20, parent.width - Theme.large-spacing * 2);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.disabled-text;
+                drop-shadow-blur: 16px;
+                drop-shadow-color: #50000000;
+                drop-shadow-offset-y: 3px;
+                clip: true;
+
+                TouchArea { }
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: Theme.grid-unit * 2.5;
+                        background: Theme.background;
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing + Theme.small-spacing;
+                            padding-right: Theme.large-spacing + Theme.small-spacing;
+                            alignment: start;
+
+                            Text {
+                                text: "Widget Options";
+                                color: Theme.text;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.disabled-text;
+                        opacity: 0.3;
+                    }
+
+                    if root.has-applet : VerticalLayout {
+                        spacing: 0px;
+
+                        for action[idx] in root.contextual-actions : MenuItemDelegate {
+                            text: action.text;
+                            icon: action.icon;
+                            clicked => {
+                                root.contextual-action-triggered(idx, action.action-id);
+                                root.finish-popup-close();
+                            }
+                        }
+
+                        MenuItemDelegate {
+                            text: "Configure widget";
+                            icon: root.configure-icon;
+                            clicked => {
+                                root.configure-requested();
+                                root.finish-popup-close();
+                            }
+                        }
+                    }
+
+                    MenuItemDelegate {
+                        text: "Remove widget";
+                        icon: root.remove-icon;
+                        clicked => {
+                            root.remove-requested();
+                            root.finish-popup-close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

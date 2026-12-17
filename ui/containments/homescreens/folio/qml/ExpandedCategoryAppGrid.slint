@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ExpandedCategoryAppGrid inherits Rectangle {
+    in property <string> category: "";
+    in property <bool> opened: false;
+    in property <bool> keep-visible-for-drag: false;
+    in property <int> count: 0;
+    in property <int> columns: 1;
+    in property <[image]> app-icons: [];
+    in property <[float]> app-scales: [];
+    in property <[length]> app-x-positions: [];
+    in property <[length]> app-y-positions: [];
+    in property <[length]> left-interpolated-x-positions: [];
+    in property <[length]> right-interpolated-x-positions: [];
+    in property <[length]> top-interpolated-y-positions: [];
+    in property <[length]> bottom-interpolated-y-positions: [];
+    in property <length> cell-width: 0px;
+    in property <length> cell-height: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> folder-icon-size: 0px;
+    in property <length> mini-spacing: 0px;
+    in property <length> half-mini-icon: 0px;
+    in property <length> origin-x: self.width * 0.5;
+    in property <length> origin-y: self.height * 0.5;
+    in-out property <length> content-y: 0px;
+    in property <length> grid-origin-y: 0px;
+    in property <float> category-folder-icon-scale: 1;
+    in-out property <float> animation-progress: 0;
+    in property <length> content-height: 0px;
+    in property <length> container-top-margin: 0px;
+    in property <length> container-bottom-margin: 0px;
+    in property <length> app-delegate-top-margin: 0px;
+    in property <length> page-label-height: 0px;
+    in property <length> page-label-spacing: 0px;
+    in property <int> top-left-column: 0;
+    in property <int> top-left-row: 0;
+    in property <int> top-right-column: 0;
+    in property <int> top-right-row: 0;
+    in property <int> bottom-left-column: 0;
+    in property <int> bottom-left-row: 0;
+    in property <int> bottom-right-column: 0;
+    in property <int> bottom-right-row: 0;
+    in property <bool> interactive: opened;
+
+    out property <float> base-visual-scale: category-folder-icon-scale + ((1 - category-folder-icon-scale) * animation-progress);
+    out property <length> vertical-center-offset: content-height > 0px && content-height < self.height ? (self.height - content-height - (Theme.grid-unit * 3)) * 0.5 : 0px;
+    out property <length> center-offset: folder-icon-size * 0.25;
+    out property <length> top-margin: max(vertical-center-offset - container-top-margin + Theme.large-spacing - app-delegate-top-margin, Theme.grid-unit * 3);
+    out property <length> bottom-margin: max(vertical-center-offset - container-bottom-margin, Theme.grid-unit * 2);
+
+    callback get-interpolated-x(is-left: bool, target-column: int) -> length;
+    callback get-interpolated-y(is-top: bool, target-row: int) -> length;
+    callback get-app-x(index: int) -> length;
+    callback get-app-y(index: int) -> length;
+    callback update-target-position();
+    callback expand-category(category: string);
+    callback close-category();
+    callback content-y-changed();
+    callback app-drawer-opened();
+    callback app-drawer-closed();
+    callback swipe-state-changed(is-dragging-delegate: bool);
+    callback app-drawer-page-x-changed();
+    callback start-delegate-drag(index: int, press-x: length, press-y: length);
+    callback haptic-button-vibrate();
+    callback return-to-bounds();
+    callback force-active-focus();
+    callback focus-category-grid();
+    callback tapped();
+
+    background: transparent;
+    visible: opened || animation-progress > 0 || keep-visible-for-drag;
+
+    states [
+        opened when opened : {
+            animation-progress: 1;
+            in {
+                animate animation-progress {
+                    duration: Theme.very-long-duration * 1.25;
+                    easing: ease-out;
+                }
+            }
+        }
+        closed when !opened : {
+            animation-progress: 0;
+            content-y: grid-origin-y - top-margin;
+            in {
+                animate animation-progress {
+                    duration: Theme.very-long-duration;
+                    easing: ease-out;
+                }
+                animate content-y {
+                    duration: Theme.very-long-duration;
+                    easing: ease-out;
+                }
+            }
+        }
+    ]
+
+    for app[index] in app-icons : Image {
+        x: index < root.app-x-positions.length ? root.app-x-positions[index] : 0px;
+        y: index < root.app-y-positions.length ? root.app-y-positions[index] : 0px;
+        width: root.cell-width;
+        height: root.cell-height;
+        source: app;
+        image-fit: contain;
+        opacity: root.animation-progress;
+        transform-scale: index < root.app-scales.length ? root.app-scales[index] : 1;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: -root.content-y + root.grid-origin-y - root.top-margin;
+        width: parent.width;
+        height: parent.height;
+        z: 9999;
+        opacity: 1 - root.animation-progress;
+        visible: self.opacity > 0;
+        background: transparent;
+
+        if root.count > 3 : Image {
+            x: root.top-left-column < root.left-interpolated-x-positions.length ? root.left-interpolated-x-positions[root.top-left-column] - root.center-offset : 0px;
+            y: root.top-left-row < root.top-interpolated-y-positions.length ? root.top-interpolated-y-positions[root.top-left-row] - root.center-offset : 0px;
+            width: root.folder-icon-size;
+            height: root.folder-icon-size;
+            source: root.app-icons[3];
+            image-fit: contain;
+            transform-scale: (0.5 + (0.5 * root.animation-progress)) * root.base-visual-scale;
+        }
+        if root.count > 4 : Image {
+            x: root.top-right-column < root.right-interpolated-x-positions.length ? root.right-interpolated-x-positions[root.top-right-column] - root.center-offset : 0px;
+            y: root.top-right-row < root.top-interpolated-y-positions.length ? root.top-interpolated-y-positions[root.top-right-row] - root.center-offset : 0px;
+            width: root.folder-icon-size;
+            height: root.folder-icon-size;
+            source: root.app-icons[4];
+            image-fit: contain;
+            transform-scale: (0.5 + (0.5 * root.animation-progress)) * root.base-visual-scale;
+        }
+        if root.count > 5 : Image {
+            x: root.bottom-left-column < root.left-interpolated-x-positions.length ? root.left-interpolated-x-positions[root.bottom-left-column] - root.center-offset : 0px;
+            y: root.bottom-left-row < root.bottom-interpolated-y-positions.length ? root.bottom-interpolated-y-positions[root.bottom-left-row] - root.center-offset : 0px;
+            width: root.folder-icon-size;
+            height: root.folder-icon-size;
+            source: root.app-icons[5];
+            image-fit: contain;
+            transform-scale: (0.5 + (0.5 * root.animation-progress)) * root.base-visual-scale;
+        }
+        if root.count > 6 : Image {
+            x: root.bottom-right-column < root.right-interpolated-x-positions.length ? root.right-interpolated-x-positions[root.bottom-right-column] - root.center-offset : 0px;
+            y: root.bottom-right-row < root.bottom-interpolated-y-positions.length ? root.bottom-interpolated-y-positions[root.bottom-right-row] - root.center-offset : 0px;
+            width: root.folder-icon-size;
+            height: root.folder-icon-size;
+            source: root.app-icons[6];
+            image-fit: contain;
+            transform-scale: (0.5 + (0.5 * root.animation-progress)) * root.base-visual-scale;
+        }
+    }
+
+    TouchArea {
+        enabled: root.interactive;
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.close-category();
+            root.tapped();
+        }
+    }
+}
