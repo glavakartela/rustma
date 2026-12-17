@@ -1,0 +1,11 @@
+[package]
+name = "rustma-kit"
+version.workspace = true
+edition.workspace = true
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+license = "GPL-2.0-or-later"
+description = "Shared Linux system helpers (time formatting, inotify watcher, NetworkManager D-Bus) for Rust Plasma Mobile"
+
+[dependencies]
+libc.workspace = true
+zbus.workspace = true
