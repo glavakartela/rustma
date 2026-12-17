@@ -163,6 +163,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ark-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-extra-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "arrayref"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -975,6 +984,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dolphin-rs"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "rustma-extra-common",
+ "rustma-kit",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1195,6 +1216,15 @@ checksum = "38e2275cc4e4fc009b0669731a1e5ab7ebf11f469eaede2bab9309a5b4d6057f"
 dependencies = [
  "memoffset",
  "rustc_version",
+]
+
+[[package]]
+name = "files-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-extra-common",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
@@ -2412,6 +2442,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "kcalc-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "kclock-rs"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rustma-utils-common",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "keyboard-types"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2428,6 +2479,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "koko-rs"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "rustma-extra-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "krecorder-rs"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustma-extra-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2437,6 +2508,18 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
+]
+
+[[package]]
+name = "kweather-rs"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "rustma-utils-common",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
@@ -2624,6 +2707,15 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
+]
+
+[[package]]
+name = "marknote-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-extra-common",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]
@@ -3492,12 +3584,45 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plasma-dialer-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "plasma-phonebook-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "plasma-settings"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "png",
+ "resvg",
+ "rustma-kit",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "zbus 4.4.0",
+]
+
+[[package]]
 name = "plasma_mobile"
 version = "0.1.0"
 dependencies = [
  "libc",
  "png",
  "resvg",
+ "rustma-kit",
  "serde",
  "serde_json",
  "slint",
@@ -3650,6 +3775,18 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qmlkonsole-rs"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustma-utils-common",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+]
 
 [[package]]
 name = "qoi"
@@ -4028,6 +4165,52 @@ dependencies = [
  "libc",
  "linux-raw-sys 0.12.1",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustma-common"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "png",
+ "resvg",
+ "rustma-kit",
+ "serde",
+ "serde_json",
+ "slint",
+ "zbus 4.4.0",
+]
+
+[[package]]
+name = "rustma-extra-common"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "png",
+ "resvg",
+ "rustma-kit",
+ "serde_json",
+ "slint",
+]
+
+[[package]]
+name = "rustma-kit"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "zbus 4.4.0",
+]
+
+[[package]]
+name = "rustma-utils-common"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "resvg",
+ "rustma-kit",
+ "serde",
+ "serde_json",
+ "slint",
 ]
 
 [[package]]
@@ -4451,6 +4634,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spacebar-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-common",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "spin_on"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4574,6 +4766,16 @@ dependencies = [
  "libc",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "sysmon-rs"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "rustma-extra-common",
+ "slint",
+ "slint-build",
 ]
 
 [[package]]

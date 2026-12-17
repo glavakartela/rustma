@@ -1,11 +1,60 @@
-[package]
-name = "plasma_mobile"
+[workspace]
+resolver = "2"
+members = [
+    ".",
+    "crates/rustma-kit",
+    "plasma-settings-rs",
+    "apps-comm/crates/rustma-common",
+    "apps-comm/crates/kcalc-rs",
+    "apps-comm/crates/plasma-dialer-rs",
+    "apps-comm/crates/plasma-phonebook-rs",
+    "apps-comm/crates/spacebar-rs",
+    "apps-utils/crates/rustma-utils-common",
+    "apps-utils/kclock-rs",
+    "apps-utils/kweather-rs",
+    "apps-utils/qmlkonsole-rs",
+    "apps-extra/crates/rustma-extra-common",
+    "apps-extra/crates/koko-rs",
+    "apps-extra/crates/krecorder-rs",
+    "apps-extra/crates/marknote-rs",
+    "apps-extra/crates/files-rs",
+    "apps-extra/crates/sysmon-rs",
+    "apps-extra/crates/ark-rs",
+    "apps-extra/crates/dolphin-rs",
+]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
+license = "GPL-2.0-or-later"
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+
+[workspace.dependencies]
+slint = { version = "1", default-features = false, features = ["backend-winit-wayland", "renderer-femtovg", "renderer-software", "compat-1-2", "image-default-formats"] }
+slint-build = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zbus = "4"
+libc = "0.2"
+png = "0.18"
+resvg = { version = "0.49", default-features = false }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+rustma-kit = { path = "crates/rustma-kit" }
+rustma-common = { path = "apps-comm/crates/rustma-common" }
+rustma-utils-common = { path = "apps-utils/crates/rustma-utils-common" }
+rustma-extra-common = { path = "apps-extra/crates/rustma-extra-common" }
+
+[package]
+name = "plasma_mobile"
+version.workspace = true
+edition.workspace = true
 default-run = "plasma_mobile"
 autobins = false
-authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
-license = "GPL-2.0-or-later"
+authors.workspace = true
+license.workspace = true
 
 [[bin]]
 name = "plasma_mobile"
@@ -24,15 +73,23 @@ name = "plasma-mobile-keyboard"
 path = "src/bin/keyboard.rs"
 
 [dependencies]
-zbus = "4"
-serde = "1"
-serde_json = "1"
-slint = { version = "1", default-features = false, features = ["backend-winit-wayland", "renderer-femtovg", "compat-1-2", "image-default-formats", "renderer-software"] }
-libc = "0.2"
-png = "0.18"
-resvg = { version = "0.49", default-features = false }
-wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+zbus.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+slint.workspace = true
+libc.workspace = true
+png.workspace = true
+resvg.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+rustma-kit.workspace = true
 
 [build-dependencies]
-slint-build = "1"
+slint-build.workspace = true
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
