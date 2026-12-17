@@ -1,0 +1,19 @@
+[package]
+name = "dolphin-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+
+[[bin]]
+name = "rustma-dolphin"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+rustma-extra-common.workspace = true
+image.workspace = true
+libc.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
