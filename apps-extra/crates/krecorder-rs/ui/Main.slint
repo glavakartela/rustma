@@ -1,0 +1,906 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// KRecorder — KDE Plasma Mobile Audio Recorder (Rust + Slint)
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    NavTabItem,
+    PlaceholderMessage,
+    SwitchIndicator,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct RecordingItem {
+    name: string,
+    path: string,
+    duration-text: string,
+    size-text: string,
+    modified-text: string,
+    duration-secs: float,
+}
+
+export component Main inherits Window {
+    title: "Recorder";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Breeze Icons
+    in property <image> icon-mic;
+    in property <image> icon-mic-large;
+    in property <image> icon-list;
+    in property <image> icon-settings;
+    in property <image> icon-play;
+    in property <image> icon-pause;
+    in property <image> icon-stop;
+    in property <image> icon-delete;
+    in property <image> icon-rename;
+    in property <image> icon-close;
+    in property <image> icon-warning;
+    in property <image> icon-refresh;
+
+    // Navigation & state
+    in-out property <int> active-tab: 0; // 0 = Record, 1 = Recordings
+    in-out property <bool> settings-open: false;
+    in property <string> status-error: "";
+
+    // Recording state
+    in property <bool> is-recording: false;
+    in property <bool> is-paused: false;
+    in property <string> timer-text: "00:00.0";
+    in property <string> format-source-label: "WAV · 44.1 kHz · PipeWire";
+    in property <[float]> level-bars: [0.12, 0.16, 0.14, 0.18, 0.22, 0.18, 0.14, 0.16, 0.12, 0.15, 0.19, 0.13];
+
+    // Settings
+    in-out property <int> format-index: 0; // 0 = WAV, 1 = OGG, 2 = FLAC
+    in-out property <int> sample-rate-index: 1; // 0 = 16000, 1 = 44100, 2 = 48000
+    in-out property <bool> keep-screen-awake: true;
+
+    // Recordings list & playback
+    in property <[RecordingItem]> recordings: [];
+    in property <int> playing-index: -1;
+    in property <bool> playing-paused: false;
+    in property <float> playing-progress: 0.0;
+    in property <string> playing-elapsed-text: "00:00";
+
+    // Dialogs
+    in-out property <bool> rename-dialog-open: false;
+    in-out property <string> rename-text: "";
+    in-out property <int> action-target-index: -1;
+    in-out property <bool> delete-confirm-open: false;
+    in-out property <string> delete-target-name: "";
+    in-out property <bool> keyboard-open: false;
+
+    // Callbacks
+    callback toggle-record();
+    callback toggle-pause-record();
+    callback discard-recording();
+    callback refresh-recordings();
+    callback play-toggle(int);
+    callback stop-playback();
+    callback confirm-rename(int, string);
+    callback confirm-delete(int);
+    callback format-changed(int);
+    callback sample-rate-changed(int);
+    callback dismiss-error();
+    callback kb-key-pressed(string);
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 6px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.active-tab == 0 ? "Record" : "Recordings";
+                    color: Theme.text;
+                    font-size: 17px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                if root.active-tab == 1 : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-refresh;
+                    clicked => { root.refresh-recordings(); }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-settings;
+                    active: root.settings-open;
+                    clicked => { root.settings-open = true; }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Inline error message (if audio tool missing / error)
+        InlineMessage {
+            text: root.status-error;
+            icon: root.icon-warning;
+            message-type: 2;
+            shown: root.status-error != "";
+            dismissed => { root.dismiss-error(); }
+        }
+
+        // Animated Main Content Area
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+            clip: true;
+
+            // Tab 0: Record Page
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 0 ? 0px : -28px;
+                opacity: root.active-tab == 0 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding: 20px;
+                    spacing: 16px;
+                    alignment: space-between;
+
+                    // Top status + centered Breeze timer
+                    VerticalLayout {
+                        spacing: 8px;
+                        padding-top: 16px;
+
+                        // Format & Backend Pill
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 26px;
+                                border-radius: 13px;
+                                background: Theme.card-bg;
+                                border-width: 1px;
+                                border-color: root.is-recording ? Theme.highlight : Theme.border;
+
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 6px;
+
+                                    Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: root.is-recording
+                                            ? (root.is-paused ? Theme.warning : Theme.negative)
+                                            : Theme.disabled-text;
+                                    }
+
+                                    Text {
+                                        text: root.format-source-label;
+                                        color: Theme.secondary-text;
+                                        font-size: 11.5px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: root.timer-text;
+                            color: root.is-recording ? Theme.text : #d5dce2;
+                            font-size: 48px;
+                            font-weight: 300;
+                            horizontal-alignment: center;
+                        }
+
+                        Text {
+                            text: !root.is-recording ? "Ready to record"
+                                : root.is-paused ? "Paused"
+                                : "Recording...";
+                            color: !root.is-recording ? Theme.disabled-text
+                                : root.is-paused ? Theme.warning
+                                : Theme.negative;
+                            font-size: 13px;
+                            font-weight: 500;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    // Center animated mic emblem + live level meter
+                    VerticalLayout {
+                        spacing: 22px;
+                        alignment: center;
+
+                        HorizontalLayout {
+                            alignment: center;
+
+                            Rectangle {
+                                width: 128px;
+                                height: 128px;
+                                border-radius: 64px;
+                                background: root.is-recording && !root.is-paused ? #3daee922 : #23262988;
+                                border-width: 1px;
+                                border-color: root.is-recording && !root.is-paused ? Theme.highlight : Theme.border;
+                                animate background, border-color { duration: 240ms; }
+
+                                Rectangle {
+                                    width: 92px;
+                                    height: 92px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 46px;
+                                    background: Theme.card-bg;
+                                    border-width: 1px;
+                                    border-color: root.is-recording ? Theme.highlight : Theme.border;
+
+                                    Image {
+                                        width: 44px;
+                                        height: 44px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        source: root.icon-mic-large;
+                                        colorize: root.is-recording
+                                            ? (root.is-paused ? Theme.warning : Theme.highlight)
+                                            : Theme.secondary-text;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Animated Recording Level Bar
+                        FormCard {
+                            height: 62px;
+                            background: #1b1e21;
+
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                padding-top: 10px;
+                                padding-bottom: 10px;
+                                spacing: 8px;
+                                alignment: center;
+
+                                for lvl in root.level-bars : Rectangle {
+                                    width: 12px;
+                                    height: 40px;
+                                    background: transparent;
+
+                                    Rectangle {
+                                        width: 8px;
+                                        x: 2px;
+                                        height: max(4px, 38px * lvl);
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: root.is-recording && !root.is-paused
+                                            ? (lvl > 0.78 ? Theme.negative : Theme.highlight)
+                                            : #3a4046;
+                                        animate height, background { duration: 110ms; easing: ease-out; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Record / Pause / Discard Controls
+                    HorizontalLayout {
+                        padding-bottom: 12px;
+                        spacing: 24px;
+                        alignment: center;
+
+                        // Discard button (enabled when recording)
+                        Rectangle {
+                            width: 48px;
+                            height: 48px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 24px;
+                            background: root.is-recording
+                                ? (disc-ta.pressed ? #5e242a : Theme.button-bg)
+                                : transparent;
+                            border-width: root.is-recording ? 1px : 0px;
+                            border-color: Theme.border;
+                            opacity: root.is-recording ? 1.0 : 0.0;
+                            animate opacity { duration: 180ms; }
+
+                            Image {
+                                width: 20px;
+                                height: 20px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: root.icon-delete;
+                                colorize: Theme.negative;
+                            }
+
+                            disc-ta := TouchArea {
+                                enabled: root.is-recording;
+                                clicked => { root.discard-recording(); }
+                            }
+                        }
+
+                        // Main Red Circular Record / Stop Button
+                        Rectangle {
+                            width: 72px;
+                            height: 72px;
+                            border-radius: 36px;
+                            background: rec-ta.pressed ? #b83240 : Theme.negative;
+                            border-width: 3px;
+                            border-color: #ffffff30;
+                            animate background { duration: Theme.press-duration; }
+
+                            Rectangle {
+                                width: root.is-recording ? 24px : 28px;
+                                height: root.is-recording ? 24px : 28px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: root.is-recording ? 4px : 14px;
+                                background: #ffffff;
+                                animate width, height, border-radius { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                            }
+
+                            rec-ta := TouchArea {
+                                clicked => { root.toggle-record(); }
+                            }
+                        }
+
+                        // Pause / Resume button (enabled when recording)
+                        Rectangle {
+                            width: 48px;
+                            height: 48px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 24px;
+                            background: root.is-recording
+                                ? (pause-ta.pressed ? Theme.button-pressed : Theme.button-bg)
+                                : transparent;
+                            border-width: root.is-recording ? 1px : 0px;
+                            border-color: root.is-paused ? Theme.highlight : Theme.border;
+                            opacity: root.is-recording ? 1.0 : 0.0;
+                            animate opacity { duration: 180ms; }
+
+                            Image {
+                                width: 20px;
+                                height: 20px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: root.is-paused ? root.icon-play : root.icon-pause;
+                                colorize: root.is-paused ? Theme.highlight : Theme.text;
+                            }
+
+                            pause-ta := TouchArea {
+                                enabled: root.is-recording;
+                                clicked => { root.toggle-pause-record(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tab 1: Recordings List
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 1 ? 0px : 28px;
+                opacity: root.active-tab == 1 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+                if root.recordings.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-mic;
+                    title: "No recordings yet";
+                    subtitle: "Record audio from the Record tab. Saved files are stored in ~/Recordings.";
+                    action-text: "Record Audio";
+                    action-icon: root.icon-mic;
+                    action-clicked => { root.active-tab = 0; }
+                }
+
+                if root.recordings.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: rec-list-col.preferred-height;
+
+                    rec-list-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 8px;
+
+                        for rec[idx] in root.recordings : FormCard {
+                            border-color: root.playing-index == idx ? Theme.highlight : Theme.border;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 10px;
+
+                                    // Play/Pause Circle Button
+                                    Rectangle {
+                                        width: 40px;
+                                        height: 40px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 20px;
+                                        background: root.playing-index == idx && !root.playing-paused
+                                            ? Theme.highlight
+                                            : Theme.button-bg;
+                                        border-width: 1px;
+                                        border-color: root.playing-index == idx ? Theme.highlight : Theme.border;
+
+                                        Image {
+                                            width: 18px;
+                                            height: 18px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            source: (root.playing-index == idx && !root.playing-paused)
+                                                ? root.icon-pause : root.icon-play;
+                                            colorize: (root.playing-index == idx && !root.playing-paused)
+                                                ? #ffffff : Theme.text;
+                                        }
+
+                                        TouchArea {
+                                            clicked => { root.play-toggle(idx); }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: rec.name;
+                                            color: Theme.text;
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: rec.duration-text + " · " + rec.size-text + " · " + rec.modified-text;
+                                            color: Theme.disabled-text;
+                                            font-size: 11px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    BreezeToolButton {
+                                        y: (parent.height - self.height) / 2;
+                                        icon: root.icon-rename;
+                                        icon-size: 16px;
+                                        clicked => {
+                                            root.action-target-index = idx;
+                                            root.rename-text = rec.name;
+                                            root.rename-dialog-open = true;
+                                            root.keyboard-open = true;
+                                        }
+                                    }
+
+                                    BreezeToolButton {
+                                        y: (parent.height - self.height) / 2;
+                                        icon: root.icon-delete;
+                                        icon-size: 16px;
+                                        destructive: true;
+                                        clicked => {
+                                            root.action-target-index = idx;
+                                            root.delete-target-name = rec.name;
+                                            root.delete-confirm-open = true;
+                                        }
+                                    }
+                                }
+
+                                // Active playback progress bar
+                                if root.playing-index == idx : VerticalLayout {
+                                    spacing: 4px;
+
+                                    Rectangle {
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: #363c42;
+
+                                        Rectangle {
+                                            x: 0px;
+                                            y: 0px;
+                                            height: parent.height;
+                                            width: parent.width * max(0.0, min(1.0, root.playing-progress));
+                                            border-radius: 2px;
+                                            background: Theme.highlight;
+                                            animate width { duration: 100ms; }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        Text {
+                                            text: root.playing-elapsed-text;
+                                            color: Theme.highlight;
+                                            font-size: 11px;
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text {
+                                            text: rec.duration-text;
+                                            color: Theme.disabled-text;
+                                            font-size: 11px;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Kirigami NavigationTabBar
+        Rectangle {
+            height: 54px;
+            background: Theme.window-bg;
+
+            Rectangle {
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+
+            HorizontalLayout {
+                NavTabItem {
+                    label: "Record";
+                    icon: root.icon-mic;
+                    selected: root.active-tab == 0;
+                    clicked => { root.active-tab = 0; }
+                }
+                NavTabItem {
+                    label: "Recordings";
+                    icon: root.icon-list;
+                    selected: root.active-tab == 1;
+                    clicked => {
+                        root.active-tab = 1;
+                        root.refresh-recordings();
+                    }
+                }
+            }
+        }
+    }
+
+    // Settings Sheet Overlay
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.settings-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+
+        TouchArea { clicked => { root.settings-open = false; } }
+
+        Rectangle {
+            x: 0px;
+            width: parent.width;
+            height: 318px;
+            y: root.settings-open ? parent.height - self.height : parent.height;
+            background: Theme.window-bg;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Recording Settings";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    BreezeToolButton {
+                        icon: root.icon-close;
+                        clicked => { root.settings-open = false; }
+                    }
+                }
+
+                FormCard {
+                    VerticalLayout {
+                        // Audio Format Row
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Audio Format";
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 500;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "WAV";
+                                    active: root.format-index == 0;
+                                    clicked => {
+                                        root.format-index = 0;
+                                        root.format-changed(0);
+                                    }
+                                }
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "OGG";
+                                    active: root.format-index == 1;
+                                    clicked => {
+                                        root.format-index = 1;
+                                        root.format-changed(1);
+                                    }
+                                }
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "FLAC";
+                                    active: root.format-index == 2;
+                                    clicked => {
+                                        root.format-index = 2;
+                                        root.format-changed(2);
+                                    }
+                                }
+                            }
+                        }
+
+                        FormSeparator {}
+
+                        // Sample Rate Row
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Sample Rate";
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 500;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "16 kHz";
+                                    active: root.sample-rate-index == 0;
+                                    clicked => {
+                                        root.sample-rate-index = 0;
+                                        root.sample-rate-changed(0);
+                                    }
+                                }
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "44.1 kHz";
+                                    active: root.sample-rate-index == 1;
+                                    clicked => {
+                                        root.sample-rate-index = 1;
+                                        root.sample-rate-changed(1);
+                                    }
+                                }
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "48 kHz";
+                                    active: root.sample-rate-index == 2;
+                                    clicked => {
+                                        root.sample-rate-index = 2;
+                                        root.sample-rate-changed(2);
+                                    }
+                                }
+                            }
+                        }
+
+                        FormSeparator {}
+
+                        // Plasma 6 SwitchIndicator row
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: "Keep Screen Awake";
+                                    color: Theme.text;
+                                    font-size: 13px;
+                                }
+                                Text {
+                                    text: "Prevent suspend while recording";
+                                    color: Theme.disabled-text;
+                                    font-size: 11px;
+                                }
+                            }
+
+                            SwitchIndicator {
+                                y: (parent.height - self.height) / 2;
+                                checked <=> root.keep-screen-awake;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rename Dialog (with embedded VirtualKeyboard)
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.rename-dialog-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea {
+            clicked => {
+                root.rename-dialog-open = false;
+                root.keyboard-open = false;
+            }
+        }
+
+        FormCard {
+            width: min(parent.width - 32px, 320px);
+            height: 162px;
+            x: (parent.width - self.width) / 2;
+            y: root.keyboard-open ? 120px : (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "Rename Recording";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                BreezeInputBox {
+                    text <=> root.rename-text;
+                    placeholder: "Recording name";
+                    active: root.keyboard-open;
+                    tapped => { root.keyboard-open = true; }
+                    accepted(t) => {
+                        root.rename-dialog-open = false;
+                        root.keyboard-open = false;
+                        root.confirm-rename(root.action-target-index, t);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.rename-dialog-open = false;
+                            root.keyboard-open = false;
+                        }
+                    }
+
+                    BreezeButton {
+                        text: "Rename";
+                        primary: true;
+                        clicked => {
+                            root.rename-dialog-open = false;
+                            root.keyboard-open = false;
+                            root.confirm-rename(root.action-target-index, root.rename-text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Delete Confirmation Dialog
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.delete-confirm-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea { clicked => { root.delete-confirm-open = false; } }
+
+        FormCard {
+            width: min(parent.width - 36px, 310px);
+            height: 152px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                Text {
+                    text: "Delete Recording?";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: "Permanently delete \"" + root.delete-target-name + "\"?";
+                    color: Theme.secondary-text;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => { root.delete-confirm-open = false; }
+                    }
+
+                    BreezeButton {
+                        text: "Delete";
+                        icon: root.icon-delete;
+                        destructive: true;
+                        clicked => {
+                            root.delete-confirm-open = false;
+                            root.confirm-delete(root.action-target-index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Embedded smoothly animated VirtualKeyboard
+    VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.keyboard-open ? parent.height - self.height : parent.height;
+        visible: self.y < parent.height;
+        animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => { root.kb-key-pressed(k); }
+        hide-requested => { root.keyboard-open = false; }
+    }
+}
