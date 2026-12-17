@@ -1,0 +1,1579 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Ark — KDE Archive Manager (Rust + Slint)
+import { Theme } from "Theme.slint";
+export { Theme }
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    PlaceholderMessage,
+    SwitchIndicator,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct DiscoveredArchiveItem {
+    name: string,
+    path: string,
+    parent-label: string,
+    format-label: string,
+    size-text: string,
+    modified-text: string,
+    icon: image,
+}
+
+export struct ArkBreadcrumb {
+    label: string,
+    vpath: string,
+    is-last: bool,
+}
+
+export struct ArkEntryItem {
+    full-path: string,
+    name: string,
+    subtitle: string,
+    is-dir: bool,
+    size-text: string,
+    compressed-text: string,
+    ratio-text: string,
+    modified-text: string,
+    selected: bool,
+    icon: image,
+}
+
+component ChoiceChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 30px;
+    border-radius: Theme.corner-radius;
+    background: root.selected ? Theme.highlight-soft
+        : ta.pressed ? Theme.button-pressed
+        : Theme.button-bg;
+    border-width: 1px;
+    border-color: root.selected ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.highlight : Theme.text;
+            font-size: 12px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component BreezeCheckbox inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled();
+
+    width: 28px;
+    height: 28px;
+    background: transparent;
+
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        background: root.checked ? Theme.highlight
+            : ta.pressed ? Theme.button-pressed
+            : Theme.input-bg;
+        border-width: 1px;
+        border-color: (root.checked || ta.has-hover) ? Theme.highlight : Theme.border;
+        animate background, border-color { duration: 120ms; }
+
+        if root.checked : Text {
+            text: "✓";
+            color: Theme.highlighted-text;
+            font-size: 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+component PropRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    spacing: 10px;
+
+    Text {
+        text: root.label;
+        color: Theme.secondary-text;
+        font-size: 12.5px;
+        width: 112px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Theme.text;
+        font-size: 12.5px;
+        font-weight: 500;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component Main inherits Window {
+    title: "Ark";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.window-bg;
+
+    // Icons
+    in property <image> ic-ark;
+    in property <image> ic-back;
+    in property <image> ic-up;
+    in property <image> ic-extract;
+    in property <image> ic-extract-16;
+    in property <image> ic-create;
+    in property <image> ic-create-16;
+    in property <image> ic-add;
+    in property <image> ic-add-16;
+    in property <image> ic-test;
+    in property <image> ic-test-16;
+    in property <image> ic-properties;
+    in property <image> ic-search;
+    in property <image> ic-folder;
+    in property <image> ic-archive;
+    in property <image> ic-archive-16;
+    in property <image> ic-ok;
+    in property <image> ic-warn;
+    in property <image> ic-error;
+    in property <image> ic-close;
+    in property <image> ic-refresh;
+
+    // Core view state
+    in-out property <bool> archive-open: false;
+    in-out property <string> archive-name: "";
+    in-out property <string> archive-path: "";
+    in-out property <string> archive-format-label: "";
+    in-out property <string> archive-subtitle: "";
+    in-out property <bool> archive-supports-add: false;
+    in-out property <string> current-vdir: "";
+
+    // Properties data
+    in-out property <string> prop-archive-size: "";
+    in-out property <string> prop-uncompressed-size: "";
+    in-out property <string> prop-ratio: "";
+    in-out property <string> prop-counts: "";
+    in-out property <image> prop-icon;
+
+    // Landing view state
+    in-out property <string> open-path-input: "";
+    in property <[DiscoveredArchiveItem]> discovered-archives: [];
+
+    // Archive browsing state
+    in property <[ArkBreadcrumb]> breadcrumbs: [];
+    in property <[ArkEntryItem]> entries: [];
+    in-out property <string> filter-query: "";
+    in-out property <int> selected-count: 0;
+    in-out property <bool> all-selected: false;
+
+    // Async status / busy banner
+    in-out property <bool> busy: false;
+    in-out property <string> busy-text: "";
+    in-out property <bool> banner-shown: false;
+    in-out property <int> banner-type: 0; // 0 = info/ok, 1 = warning, 2 = error
+    in-out property <string> banner-text: "";
+
+    // Sheet overlays: 0 = none, 1 = extract, 2 = create, 3 = add files, 4 = properties
+    in-out property <int> active-sheet: 0;
+
+    // Extract sheet inputs
+    in-out property <string> extract-dest-input: "";
+    in-out property <bool> extract-into-subfolder: true;
+    in-out property <bool> extract-selected-only: false;
+
+    // Create archive sheet inputs
+    in-out property <string> create-source-input: "";
+    in-out property <string> create-name-input: "";
+    in-out property <string> create-dest-input: "";
+    in-out property <int> create-format-idx: 0; // 0=.tar.gz, 1=.tar.xz, 2=.tar.zst, 3=.zip, 4=.7z
+    in-out property <int> create-level-idx: 1;  // 0=Fast, 1=Normal, 2=Ultra
+
+    // Add files sheet input
+    in-out property <string> add-source-input: "";
+
+    // Virtual keyboard state
+    // active-input: 0=none, 1=open-path, 2=filter, 3=extract-dest, 4=create-source, 5=create-name, 6=create-dest, 7=add-source
+    in-out property <bool> keyboard-visible: false;
+    in-out property <int> active-input: 0;
+
+    // Callbacks
+    callback open-archive-path(string);
+    callback close-archive();
+    callback refresh-discovered();
+    callback navigate-vdir(string);
+    callback navigate-up();
+    callback filter-changed(string);
+    callback entry-clicked(int);
+    callback entry-toggled(int);
+    callback toggle-select-all();
+    callback open-extract-sheet(bool);
+    callback confirm-extract();
+    callback quick-extract-dest(int);
+    callback open-create-sheet();
+    callback confirm-create();
+    callback quick-create-source(int);
+    callback open-add-sheet();
+    callback confirm-add();
+    callback test-integrity();
+    callback open-properties-sheet();
+    callback dismiss-banner();
+    callback virtual-key(string);
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // ============================================================
+        // Header bar (authentic Kirigami 6 / Breeze 48px)
+        // ============================================================
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 6px;
+                spacing: 4px;
+
+                if root.archive-open : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-back;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.close-archive();
+                    }
+                }
+
+                if !root.archive-open : Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 26px;
+                    height: 26px;
+                    source: root.ic-ark;
+                    image-fit: contain;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    padding-left: 4px;
+
+                    Text {
+                        text: root.archive-open ? root.archive-name : "Ark";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.archive-open ? root.archive-subtitle : "Archive Manager";
+                        color: Theme.secondary-text;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                if !root.archive-open : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-refresh;
+                    clicked => { root.refresh-discovered(); }
+                }
+
+                if !root.archive-open : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-create;
+                    active: root.active-sheet == 2;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.open-create-sheet();
+                    }
+                }
+
+                if root.archive-open : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-extract;
+                    enabled: !root.busy;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.open-extract-sheet(root.selected-count > 0);
+                    }
+                }
+
+                if root.archive-open && root.archive-supports-add : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-add;
+                    enabled: !root.busy;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.open-add-sheet();
+                    }
+                }
+
+                if root.archive-open : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-test;
+                    enabled: !root.busy;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.test-integrity();
+                    }
+                }
+
+                if root.archive-open : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-properties;
+                    active: root.active-sheet == 4;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.open-properties-sheet();
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // ============================================================
+        // Busy progress bar & status InlineMessage
+        // ============================================================
+        Rectangle {
+            height: root.busy ? 34px : 0px;
+            opacity: root.busy ? 1.0 : 0.0;
+            visible: self.height > 1px;
+            clip: true;
+            background: Theme.highlight-soft;
+            animate height, opacity { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 8px;
+                alignment: start;
+
+                Rectangle {
+                    width: 10px;
+                    height: 10px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 5px;
+                    background: Theme.highlight;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.busy-text;
+                    color: Theme.text;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 2px;
+                width: parent.width;
+                height: 2px;
+                background: Theme.highlight;
+            }
+        }
+
+        InlineMessage {
+            shown: root.banner-shown;
+            message-type: root.banner-type;
+            text: root.banner-text;
+            icon: root.banner-type == 2 ? root.ic-error
+                : root.banner-type == 1 ? root.ic-warn
+                : root.ic-ok;
+            dismissed => { root.dismiss-banner(); }
+        }
+
+        // ============================================================
+        // Main Content Area (Landing OR Archive Browser)
+        // ============================================================
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+            clip: true;
+
+            // ---------------- LANDING VIEW ----------------
+            if !root.archive-open : VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                padding: 10px;
+                spacing: 10px;
+
+                // Open custom archive path card
+                FormCard {
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "Open Archive";
+                            color: Theme.secondary-text;
+                            font-size: 11.5px;
+                            font-weight: 600;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            BreezeInputBox {
+                                horizontal-stretch: 1;
+                                text <=> root.open-path-input;
+                                placeholder: "/path/to/archive.tar.gz or .zip";
+                                leading-icon: root.ic-archive-16;
+                                active: root.keyboard-visible && root.active-input == 1;
+                                tapped => {
+                                    root.active-input = 1;
+                                    root.keyboard-visible = true;
+                                }
+                                accepted(p) => {
+                                    root.keyboard-visible = false;
+                                    root.open-archive-path(p);
+                                }
+                            }
+
+                            BreezeButton {
+                                text: "Open";
+                                primary: true;
+                                clicked => {
+                                    root.keyboard-visible = false;
+                                    root.open-archive-path(root.open-path-input);
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Create New Archive";
+                                icon: root.ic-create-16;
+                                clicked => {
+                                    root.keyboard-visible = false;
+                                    root.open-create-sheet();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Discovered archives header
+                HorizontalLayout {
+                    padding-left: 2px;
+                    padding-right: 2px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "DISCOVERED ARCHIVES";
+                        color: Theme.secondary-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.discovered-archives.length + " found";
+                        color: Theme.disabled-text;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Discovered archives list or placeholder
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: transparent;
+
+                    if root.discovered-archives.length == 0 : PlaceholderMessage {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: root.ic-archive;
+                        title: "No archives found";
+                        subtitle: "Archives in ~/Downloads, ~/Documents, and ~ appear here. Enter a path above or create a new archive.";
+                        action-text: "Create Archive";
+                        action-icon: root.ic-create-16;
+                        action-clicked => { root.open-create-sheet(); }
+                    }
+
+                    if root.discovered-archives.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: disc-col.preferred-height;
+
+                        disc-col := VerticalLayout {
+                            width: parent.width;
+                            spacing: 6px;
+
+                            for item[idx] in root.discovered-archives : Rectangle {
+                                height: 60px;
+                                border-radius: Theme.corner-radius;
+                                background: dt.pressed ? Theme.button-pressed
+                                    : dt.has-hover ? Theme.button-hover
+                                    : Theme.card-bg;
+                                border-width: 1px;
+                                border-color: dt.pressed ? Theme.highlight : Theme.border;
+                                animate background, border-color { duration: Theme.press-duration; }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+
+                                    Image {
+                                        width: 28px;
+                                        height: 28px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: item.icon;
+                                        image-fit: contain;
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: item.name;
+                                            color: Theme.text;
+                                            font-size: 13.5px;
+                                            font-weight: 500;
+                                            overflow: elide;
+                                        }
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+
+                                            Text {
+                                                text: item.parent-label + " · " + item.size-text;
+                                                color: Theme.secondary-text;
+                                                font-size: 11.5px;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        spacing: 2px;
+
+                                        Rectangle {
+                                            height: 20px;
+                                            border-radius: 4px;
+                                            background: Theme.highlight-soft;
+
+                                            HorizontalLayout {
+                                                padding-left: 6px;
+                                                padding-right: 6px;
+                                                Text {
+                                                    text: item.format-label;
+                                                    color: Theme.highlight;
+                                                    font-size: 10.5px;
+                                                    font-weight: 600;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            text: item.modified-text;
+                                            color: Theme.disabled-text;
+                                            font-size: 10px;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+                                }
+
+                                dt := TouchArea {
+                                    clicked => {
+                                        root.keyboard-visible = false;
+                                        root.open-archive-path(item.path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------- ARCHIVE BROWSER VIEW ----------------
+            if root.archive-open : VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                // Breadcrumb bar inside archive
+                Rectangle {
+                    height: 36px;
+                    background: Theme.card-bg;
+
+                    HorizontalLayout {
+                        padding-left: 6px;
+                        padding-right: 8px;
+                        spacing: 4px;
+
+                        if root.current-vdir != "" : Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: Theme.corner-radius;
+                            background: up-ta.pressed ? Theme.button-pressed : transparent;
+
+                            Image {
+                                x: 6px;
+                                y: 6px;
+                                width: 16px;
+                                height: 16px;
+                                source: root.ic-up;
+                                colorize: Theme.text;
+                            }
+
+                            up-ta := TouchArea {
+                                clicked => { root.navigate-up(); }
+                            }
+                        }
+
+                        Flickable {
+                            horizontal-stretch: 1;
+                            content-width: crumb-row.preferred-width;
+                            interactive: true;
+
+                            crumb-row := HorizontalLayout {
+                                height: parent.height;
+                                spacing: 2px;
+                                alignment: start;
+
+                                for crumb in root.breadcrumbs : HorizontalLayout {
+                                    spacing: 2px;
+                                    alignment: center;
+
+                                    Rectangle {
+                                        height: 26px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: ct.pressed ? Theme.button-pressed
+                                            : crumb.is-last ? Theme.highlight-soft
+                                            : transparent;
+
+                                        HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: crumb.label;
+                                                color: crumb.is-last ? Theme.highlight : Theme.secondary-text;
+                                                font-size: 12px;
+                                                font-weight: crumb.is-last ? 600 : 400;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        ct := TouchArea {
+                                            clicked => { root.navigate-vdir(crumb.vpath); }
+                                        }
+                                    }
+
+                                    if !crumb.is-last : Text {
+                                        text: "›";
+                                        color: Theme.disabled-text;
+                                        font-size: 13px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Filter & selection toolbar
+                Rectangle {
+                    height: 48px;
+                    background: Theme.window-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 6px;
+
+                        BreezeCheckbox {
+                            y: (parent.height - self.height) / 2;
+                            checked: root.all-selected;
+                            toggled => { root.toggle-select-all(); }
+                        }
+
+                        BreezeInputBox {
+                            horizontal-stretch: 1;
+                            text <=> root.filter-query;
+                            placeholder: "Filter archive contents…";
+                            leading-icon: root.ic-search;
+                            active: root.keyboard-visible && root.active-input == 2;
+                            tapped => {
+                                root.active-input = 2;
+                                root.keyboard-visible = true;
+                            }
+                            edited(q) => { root.filter-changed(q); }
+                            cleared => { root.filter-changed(""); }
+                        }
+
+                        BreezeButton {
+                            text: root.selected-count > 0 ? "Extract (" + root.selected-count + ")" : "Extract";
+                            icon: root.ic-extract-16;
+                            primary: root.selected-count > 0;
+                            enabled: !root.busy;
+                            clicked => {
+                                root.keyboard-visible = false;
+                                root.open-extract-sheet(root.selected-count > 0);
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Column header strip
+                Rectangle {
+                    height: 24px;
+                    background: Theme.card-bg;
+
+                    HorizontalLayout {
+                        padding-left: 42px;
+                        padding-right: 10px;
+                        spacing: 6px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Name";
+                            color: Theme.disabled-text;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            width: 64px;
+                            text: "Size";
+                            color: Theme.disabled-text;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            width: 64px;
+                            text: "Packed";
+                            color: Theme.disabled-text;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Archive entries list
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.view-bg;
+
+                    if root.entries.length == 0 : PlaceholderMessage {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: root.ic-folder;
+                        title: root.filter-query == "" ? "Empty folder" : "No matching files";
+                        subtitle: root.filter-query == ""
+                            ? "This archive folder has no entries."
+                            : "Try clearing the filter text.";
+                    }
+
+                    if root.entries.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: list-col.preferred-height;
+
+                        list-col := VerticalLayout {
+                            width: parent.width;
+                            spacing: 0px;
+
+                            for entry[idx] in root.entries : Rectangle {
+                                height: 50px;
+                                background: entry.selected ? Theme.highlight-soft
+                                    : row-ta.pressed ? Theme.button-pressed
+                                    : Math.mod(idx, 2) == 1 ? Theme.card-bg.transparentize(0.55)
+                                    : transparent;
+                                animate background { duration: Theme.press-duration; }
+
+                                row-ta := TouchArea {
+                                    clicked => {
+                                        root.keyboard-visible = false;
+                                        root.entry-clicked(idx);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 10px;
+                                    spacing: 6px;
+
+                                    BreezeCheckbox {
+                                        y: (parent.height - self.height) / 2;
+                                        checked: entry.selected;
+                                        toggled => { root.entry-toggled(idx); }
+                                    }
+
+                                    Image {
+                                        width: 24px;
+                                        height: 24px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: entry.icon;
+                                        image-fit: contain;
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 1px;
+
+                                        Text {
+                                            text: entry.name;
+                                            color: Theme.text;
+                                            font-size: 13px;
+                                            font-weight: entry.is-dir ? 600 : 400;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: entry.subtitle != "" ? entry.subtitle : entry.modified-text;
+                                            color: Theme.secondary-text;
+                                            font-size: 10.5px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        width: 64px;
+                                        alignment: center;
+                                        Text {
+                                            text: entry.size-text;
+                                            color: Theme.text;
+                                            font-size: 11.5px;
+                                            horizontal-alignment: right;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        width: 64px;
+                                        alignment: center;
+                                        spacing: 1px;
+
+                                        Text {
+                                            text: entry.compressed-text;
+                                            color: Theme.secondary-text;
+                                            font-size: 11px;
+                                            horizontal-alignment: right;
+                                            overflow: elide;
+                                        }
+
+                                        if entry.ratio-text != "" : Text {
+                                            text: "-" + entry.ratio-text;
+                                            color: Theme.positive;
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            horizontal-alignment: right;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Theme.separator.transparentize(0.5);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // Embedded VirtualKeyboard (animated 240ms cubic-bezier)
+        // ============================================================
+        Rectangle {
+            height: root.keyboard-visible ? 242px : 0px;
+            opacity: root.keyboard-visible ? 1.0 : 0.0;
+            visible: self.height > 1px;
+            clip: true;
+            background: Theme.window-bg;
+            animate height, opacity { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            VirtualKeyboard {
+                width: parent.width;
+                height: 242px;
+                key-pressed(k) => { root.virtual-key(k); }
+                hide-requested => { root.keyboard-visible = false; }
+            }
+        }
+    }
+
+    // ============================================================
+    // Modal Sheet Scrim & Animated Sheet Container (240ms cubic-bezier)
+    // ============================================================
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.active-sheet != 0 ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea {
+            enabled: root.active-sheet != 0;
+            clicked => {
+                root.keyboard-visible = false;
+                root.active-sheet = 0;
+            }
+        }
+    }
+
+    // ---------------- SHEET 1: EXTRACT ----------------
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: min(parent.height - (root.keyboard-visible ? 268px : 40px), 340px);
+        y: root.active-sheet == 1 ? (parent.height - (root.keyboard-visible ? 248px : 12px) - self.height) : parent.height + 24px;
+        opacity: root.active-sheet == 1 ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        border-radius: 8px;
+        background: Theme.card-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        animate y, opacity { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    source: root.ic-extract;
+                    colorize: Theme.highlight;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.extract-selected-only
+                        ? "Extract Selected (" + root.selected-count + ")"
+                        : "Extract All";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                BreezeToolButton {
+                    icon: root.ic-close;
+                    icon-size: 16px;
+                    width: 28px;
+                    height: 28px;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.active-sheet = 0;
+                    }
+                }
+            }
+
+            FormSeparator {}
+
+            Text {
+                text: "Destination Folder";
+                color: Theme.secondary-text;
+                font-size: 12px;
+                font-weight: 500;
+            }
+
+            BreezeInputBox {
+                text <=> root.extract-dest-input;
+                placeholder: "/path/to/destination";
+                leading-icon: root.ic-folder;
+                active: root.keyboard-visible && root.active-input == 3;
+                tapped => {
+                    root.active-input = 3;
+                    root.keyboard-visible = true;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                ChoiceChip {
+                    horizontal-stretch: 1;
+                    label: "Same Folder";
+                    clicked => { root.quick-extract-dest(0); }
+                }
+                ChoiceChip {
+                    horizontal-stretch: 1;
+                    label: "Downloads";
+                    clicked => { root.quick-extract-dest(1); }
+                }
+                ChoiceChip {
+                    horizontal-stretch: 1;
+                    label: "Documents";
+                    clicked => { root.quick-extract-dest(2); }
+                }
+            }
+
+            Rectangle {
+                height: 44px;
+                border-radius: Theme.corner-radius;
+                background: Theme.window-bg;
+                border-width: 1px;
+                border-color: Theme.separator;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: "Extract into subfolder";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 500;
+                        }
+                        Text {
+                            text: "Named after archive";
+                            color: Theme.secondary-text;
+                            font-size: 11px;
+                        }
+                    }
+
+                    SwitchIndicator {
+                        y: (parent.height - self.height) / 2;
+                        checked <=> root.extract-into-subfolder;
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Cancel";
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.active-sheet = 0;
+                    }
+                }
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Extract";
+                    icon: root.ic-extract-16;
+                    primary: true;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.confirm-extract();
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- SHEET 2: CREATE NEW ARCHIVE ----------------
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: min(parent.height - (root.keyboard-visible ? 260px : 32px), 520px);
+        y: root.active-sheet == 2 ? (parent.height - (root.keyboard-visible ? 248px : 12px) - self.height) : parent.height + 24px;
+        opacity: root.active-sheet == 2 ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        border-radius: 8px;
+        background: Theme.card-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        animate y, opacity { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    source: root.ic-create;
+                    colorize: Theme.highlight;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Create New Archive";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                BreezeToolButton {
+                    icon: root.ic-close;
+                    icon-size: 16px;
+                    width: 28px;
+                    height: 28px;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.active-sheet = 0;
+                    }
+                }
+            }
+
+            FormSeparator {}
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: create-inner.preferred-height;
+
+                create-inner := VerticalLayout {
+                    width: parent.width;
+                    spacing: 8px;
+
+                    Text {
+                        text: "Source Folder or File";
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+
+                    BreezeInputBox {
+                        text <=> root.create-source-input;
+                        placeholder: "/path/to/folder-or-file";
+                        leading-icon: root.ic-folder;
+                        active: root.keyboard-visible && root.active-input == 4;
+                        tapped => {
+                            root.active-input = 4;
+                            root.keyboard-visible = true;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: "Documents";
+                            clicked => { root.quick-create-source(0); }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: "Downloads";
+                            clicked => { root.quick-create-source(1); }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: "Pictures";
+                            clicked => { root.quick-create-source(2); }
+                        }
+                    }
+
+                    Text {
+                        text: "Archive Name";
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+
+                    BreezeInputBox {
+                        text <=> root.create-name-input;
+                        placeholder: "backup-archive";
+                        leading-icon: root.ic-archive-16;
+                        active: root.keyboard-visible && root.active-input == 5;
+                        tapped => {
+                            root.active-input = 5;
+                            root.keyboard-visible = true;
+                        }
+                    }
+
+                    Text {
+                        text: "Save In Folder";
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+
+                    BreezeInputBox {
+                        text <=> root.create-dest-input;
+                        placeholder: "/home/user/Downloads";
+                        leading-icon: root.ic-folder;
+                        active: root.keyboard-visible && root.active-input == 6;
+                        tapped => {
+                            root.active-input = 6;
+                            root.keyboard-visible = true;
+                        }
+                    }
+
+                    Text {
+                        text: "Archive Format";
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 5px;
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: ".tar.gz";
+                            selected: root.create-format-idx == 0;
+                            clicked => { root.create-format-idx = 0; }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: ".tar.xz";
+                            selected: root.create-format-idx == 1;
+                            clicked => { root.create-format-idx = 1; }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: ".tar.zst";
+                            selected: root.create-format-idx == 2;
+                            clicked => { root.create-format-idx = 2; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 5px;
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: ".zip";
+                            selected: root.create-format-idx == 3;
+                            clicked => { root.create-format-idx = 3; }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: ".7z";
+                            selected: root.create-format-idx == 4;
+                            clicked => { root.create-format-idx = 4; }
+                        }
+                    }
+
+                    Text {
+                        text: "Compression Level";
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 500;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: "Fast";
+                            selected: root.create-level-idx == 0;
+                            clicked => { root.create-level-idx = 0; }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: "Normal";
+                            selected: root.create-level-idx == 1;
+                            clicked => { root.create-level-idx = 1; }
+                        }
+                        ChoiceChip {
+                            horizontal-stretch: 1;
+                            label: "Ultra";
+                            selected: root.create-level-idx == 2;
+                            clicked => { root.create-level-idx = 2; }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Cancel";
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.active-sheet = 0;
+                    }
+                }
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Create Archive";
+                    icon: root.ic-create-16;
+                    primary: true;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.confirm-create();
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- SHEET 3: ADD FILES ----------------
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 215px;
+        y: root.active-sheet == 3 ? (parent.height - (root.keyboard-visible ? 248px : 12px) - self.height) : parent.height + 24px;
+        opacity: root.active-sheet == 3 ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        border-radius: 8px;
+        background: Theme.card-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        animate y, opacity { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    y: (parent.height - self.height) / 2;
+                    source: root.ic-add;
+                    colorize: Theme.highlight;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Add File or Folder";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                BreezeToolButton {
+                    icon: root.ic-close;
+                    icon-size: 16px;
+                    width: 28px;
+                    height: 28px;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.active-sheet = 0;
+                    }
+                }
+            }
+
+            FormSeparator {}
+
+            Text {
+                text: "Path to add into " + root.archive-name;
+                color: Theme.secondary-text;
+                font-size: 12px;
+                overflow: elide;
+            }
+
+            BreezeInputBox {
+                text <=> root.add-source-input;
+                placeholder: "/path/to/file-or-folder";
+                leading-icon: root.ic-folder;
+                active: root.keyboard-visible && root.active-input == 7;
+                tapped => {
+                    root.active-input = 7;
+                    root.keyboard-visible = true;
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Cancel";
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.active-sheet = 0;
+                    }
+                }
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Add";
+                    icon: root.ic-add-16;
+                    primary: true;
+                    clicked => {
+                        root.keyboard-visible = false;
+                        root.confirm-add();
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------- SHEET 4: ARCHIVE PROPERTIES ----------------
+    Rectangle {
+        x: 10px;
+        width: parent.width - 20px;
+        height: min(parent.height - 40px, 415px);
+        y: root.active-sheet == 4 ? (parent.height - 12px - self.height) : parent.height + 24px;
+        opacity: root.active-sheet == 4 ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        border-radius: 8px;
+        background: Theme.card-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+        animate y, opacity { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                Image {
+                    width: 32px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    source: root.prop-icon;
+                    image-fit: contain;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.archive-name;
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: "Archive Properties";
+                        color: Theme.secondary-text;
+                        font-size: 11.5px;
+                    }
+                }
+                BreezeToolButton {
+                    icon: root.ic-close;
+                    icon-size: 16px;
+                    width: 28px;
+                    height: 28px;
+                    clicked => { root.active-sheet = 0; }
+                }
+            }
+
+            FormCard {
+                VerticalLayout {
+                    spacing: 0px;
+                    PropRow { label: "Format"; value: root.archive-format-label; }
+                    FormSeparator {}
+                    PropRow { label: "Archive Size"; value: root.prop-archive-size; }
+                    FormSeparator {}
+                    PropRow { label: "Uncompressed"; value: root.prop-uncompressed-size; }
+                    FormSeparator {}
+                    PropRow { label: "Compression"; value: root.prop-ratio; }
+                    FormSeparator {}
+                    PropRow { label: "Contents"; value: root.prop-counts; }
+                    FormSeparator {}
+                    PropRow { label: "Location"; value: root.archive-path; }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; }
+
+            HorizontalLayout {
+                spacing: 8px;
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Test Integrity";
+                    icon: root.ic-test-16;
+                    clicked => {
+                        root.active-sheet = 0;
+                        root.test-integrity();
+                    }
+                }
+                BreezeButton {
+                    horizontal-stretch: 1;
+                    text: "Extract All";
+                    icon: root.ic-extract-16;
+                    primary: true;
+                    clicked => { root.open-extract-sheet(false); }
+                }
+            }
+        }
+    }
+}
