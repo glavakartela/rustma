@@ -1,0 +1,1350 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Files — KDE Plasma Mobile File Manager (Rust + Slint)
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    PlaceholderMessage,
+    SwitchIndicator,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct PlaceEntry {
+    label: string,
+    path: string,
+    icon: image,
+    selected: bool,
+}
+
+export struct BreadcrumbItem {
+    label: string,
+    path: string,
+    is-last: bool,
+}
+
+export struct FileListItem {
+    name: string,
+    path: string,
+    is-dir: bool,
+    is-hidden: bool,
+    size-text: string,
+    modified-text: string,
+    mime-label: string,
+    permissions: string,
+    icon: image,
+}
+
+export struct FileGridRow {
+    c0-valid: bool,
+    c0-idx: int,
+    c0-name: string,
+    c0-icon: image,
+    c0-is-dir: bool,
+    c0-hidden: bool,
+    c1-valid: bool,
+    c1-idx: int,
+    c1-name: string,
+    c1-icon: image,
+    c1-is-dir: bool,
+    c1-hidden: bool,
+    c2-valid: bool,
+    c2-idx: int,
+    c2-name: string,
+    c2-icon: image,
+    c2-is-dir: bool,
+    c2-hidden: bool,
+}
+
+component FileGridTile inherits Rectangle {
+    in property <bool> valid: false;
+    in property <string> name: "";
+    in property <image> icon;
+    in property <bool> is-hidden: false;
+    callback clicked();
+    callback options-clicked();
+
+    horizontal-stretch: 1;
+    height: 108px;
+    border-radius: Theme.corner-radius;
+    background: !root.valid ? transparent
+        : ta.pressed ? Theme.button-pressed
+        : Theme.card-bg;
+    border-width: root.valid ? 1px : 0px;
+    border-color: ta.pressed ? Theme.highlight : Theme.border;
+    opacity: root.is-hidden ? 0.68 : 1.0;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    if root.valid : VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: 8px;
+        spacing: 6px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 40px;
+                height: 40px;
+                source: root.icon;
+                image-fit: contain;
+            }
+        }
+
+        Text {
+            text: root.name;
+            color: Theme.text;
+            font-size: 11.5px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            max-height: 32px;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.valid;
+        clicked => { root.clicked(); }
+    }
+
+    if root.valid : Rectangle {
+        x: parent.width - 24px;
+        y: 3px;
+        width: 22px;
+        height: 22px;
+        border-radius: 4px;
+        background: opt-ta.pressed ? Theme.button-pressed : transparent;
+
+        Text {
+            text: "⋮";
+            color: Theme.disabled-text;
+            font-size: 13px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        opt-ta := TouchArea {
+            clicked => { root.options-clicked(); }
+        }
+    }
+}
+
+export component Main inherits Window {
+    title: "Files";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Breeze Icons
+    in property <image> icon-menu;
+    in property <image> icon-search;
+    in property <image> icon-list;
+    in property <image> icon-grid;
+    in property <image> icon-folder-new;
+    in property <image> icon-sort;
+    in property <image> icon-up;
+    in property <image> icon-overflow;
+    in property <image> icon-open;
+    in property <image> icon-properties;
+    in property <image> icon-rename;
+    in property <image> icon-delete;
+    in property <image> icon-close;
+    in property <image> icon-folder-empty;
+    in property <image> icon-warning;
+
+    // Navigation & View State
+    in property <string> current-dir-name: "Home";
+    in property <string> current-path: "/";
+    in property <string> item-count-text: "0 items";
+    in property <bool> can-go-up: false;
+    in property <[PlaceEntry]> places: [];
+    in property <[BreadcrumbItem]> breadcrumbs: [];
+    in property <[FileListItem]> entries: [];
+    in property <[FileGridRow]> grid-rows: [];
+
+    in-out property <bool> grid-mode: false;
+    in-out property <bool> show-hidden: false;
+    in-out property <int> sort-mode: 0; // 0 = Name, 1 = Size, 2 = Modified
+    in-out property <bool> search-open: false;
+    in-out property <string> search-query: "";
+    in property <string> status-error: "";
+
+    // Overlays & Sheets
+    in-out property <bool> drawer-open: false;
+    in-out property <bool> view-options-open: false;
+    in-out property <bool> action-sheet-open: false;
+    in-out property <bool> properties-open: false;
+    in-out property <bool> new-folder-open: false;
+    in-out property <string> new-folder-name: "";
+    in-out property <bool> rename-open: false;
+    in-out property <string> rename-text: "";
+    in-out property <bool> delete-confirm-open: false;
+
+    // Selected entry for sheets/dialogs
+    in-out property <int> selected-index: -1;
+    in property <string> selected-name: "";
+    in property <string> selected-path: "";
+    in property <string> selected-mime: "";
+    in property <string> selected-size: "";
+    in property <string> selected-modified: "";
+    in property <string> selected-permissions: "";
+    in property <bool> selected-is-dir: false;
+    in property <image> selected-icon;
+
+    // VirtualKeyboard state
+    in-out property <bool> keyboard-open: false;
+    // 0 = none, 1 = search, 2 = new folder, 3 = rename
+    in-out property <int> kb-target: 0;
+
+    // Callbacks
+    callback navigate-to(string);
+    callback go-up();
+    callback open-entry(int);
+    callback select-entry-actions(int);
+    callback open-selected-entry();
+    callback toggle-show-hidden(bool);
+    callback sort-changed(int);
+    callback search-changed(string);
+    callback create-folder(string);
+    callback rename-selected(string);
+    callback delete-selected();
+    callback dismiss-error();
+    callback kb-key-pressed(string);
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 2px;
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-menu;
+                    active: root.drawer-open;
+                    clicked => {
+                        root.keyboard-open = false;
+                        root.drawer-open = true;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 0px;
+
+                    Text {
+                        text: root.current-dir-name;
+                        color: Theme.text;
+                        font-size: 15.5px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.item-count-text;
+                        color: Theme.disabled-text;
+                        font-size: 10.5px;
+                        overflow: elide;
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-search;
+                    active: root.search-open;
+                    clicked => {
+                        root.search-open = !root.search-open;
+                        if (root.search-open) {
+                            root.kb-target = 1;
+                            root.keyboard-open = true;
+                        } else {
+                            root.search-query = "";
+                            root.search-changed("");
+                            root.keyboard-open = false;
+                        }
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.grid-mode ? root.icon-list : root.icon-grid;
+                    clicked => { root.grid-mode = !root.grid-mode; }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-folder-new;
+                    clicked => {
+                        root.new-folder-name = "";
+                        root.new-folder-open = true;
+                        root.kb-target = 2;
+                        root.keyboard-open = true;
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-sort;
+                    active: root.view-options-open;
+                    clicked => {
+                        root.keyboard-open = false;
+                        root.view-options-open = true;
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Interactive Breadcrumb Path Bar
+        Rectangle {
+            height: 36px;
+            background: #1b1e21;
+
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                spacing: 4px;
+
+                if root.can-go-up : Rectangle {
+                    width: 28px;
+                    height: 26px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.corner-radius;
+                    background: up-ta.pressed ? Theme.button-pressed : Theme.button-bg;
+                    border-width: 1px;
+                    border-color: up-ta.pressed ? Theme.highlight : Theme.border;
+
+                    Image {
+                        width: 14px;
+                        height: 14px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: root.icon-up;
+                        colorize: Theme.text;
+                    }
+
+                    up-ta := TouchArea {
+                        clicked => { root.go-up(); }
+                    }
+                }
+
+                Flickable {
+                    horizontal-stretch: 1;
+                    height: parent.height;
+                    content-width: crumbs-row.preferred-width;
+
+                    crumbs-row := HorizontalLayout {
+                        height: parent.height;
+                        spacing: 2px;
+                        padding-top: 5px;
+                        padding-bottom: 5px;
+
+                        for seg in root.breadcrumbs : HorizontalLayout {
+                            spacing: 2px;
+
+                            Rectangle {
+                                height: 26px;
+                                border-radius: 4px;
+                                background: seg.is-last ? #3daee926
+                                    : crumb-ta.pressed ? Theme.button-pressed
+                                    : transparent;
+                                border-width: 1px;
+                                border-color: seg.is-last ? #3daee966 : transparent;
+
+                                HorizontalLayout {
+                                    padding-left: 7px;
+                                    padding-right: 7px;
+                                    Text {
+                                        text: seg.label;
+                                        color: seg.is-last ? Theme.highlight : Theme.secondary-text;
+                                        font-size: 12px;
+                                        font-weight: seg.is-last ? 600 : 400;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                crumb-ta := TouchArea {
+                                    clicked => { root.navigate-to(seg.path); }
+                                }
+                            }
+
+                            if !seg.is-last : Text {
+                                text: "›";
+                                color: Theme.disabled-text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Collapsible Search Bar
+        Rectangle {
+            height: root.search-open ? 50px : 0px;
+            opacity: root.search-open ? 1.0 : 0.0;
+            visible: self.height > 1px;
+            clip: true;
+            background: Theme.window-bg;
+            animate height, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 7px;
+                padding-bottom: 7px;
+
+                BreezeInputBox {
+                    horizontal-stretch: 1;
+                    text <=> root.search-query;
+                    placeholder: "Filter files in folder...";
+                    leading-icon: root.icon-search;
+                    active: root.keyboard-open && root.kb-target == 1;
+                    tapped => {
+                        root.kb-target = 1;
+                        root.keyboard-open = true;
+                    }
+                    edited(q) => { root.search-changed(q); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Inline Error Banner
+        InlineMessage {
+            text: root.status-error;
+            icon: root.icon-warning;
+            message-type: 2;
+            shown: root.status-error != "";
+            dismissed => { root.dismiss-error(); }
+        }
+
+        // Main File List / Grid Canvas
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+            clip: true;
+
+            if root.entries.length == 0 : PlaceholderMessage {
+                width: parent.width;
+                height: parent.height;
+                icon: root.icon-folder-empty;
+                title: root.search-query == "" ? "Folder is empty" : "No matching files";
+                subtitle: root.search-query == ""
+                    ? "Create a new folder or navigate to another location from Places."
+                    : "Try clearing the filter or showing hidden files.";
+                action-text: root.search-query == "" ? "New Folder" : "";
+                action-icon: root.icon-folder-new;
+                action-clicked => {
+                    root.new-folder-name = "";
+                    root.new-folder-open = true;
+                    root.kb-target = 2;
+                    root.keyboard-open = true;
+                }
+            }
+
+            // List View
+            if root.entries.length > 0 && !root.grid-mode : Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: list-col.preferred-height + (root.keyboard-open ? 242px : 8px);
+
+                list-col := VerticalLayout {
+                    width: parent.width;
+                    padding: 8px;
+                    spacing: 4px;
+
+                    for item[idx] in root.entries : Rectangle {
+                        height: 58px;
+                        border-radius: Theme.corner-radius;
+                        background: row-ta.pressed ? Theme.button-pressed : Theme.card-bg;
+                        border-width: 1px;
+                        border-color: row-ta.pressed ? Theme.highlight : #2c3035;
+                        opacity: item.is-hidden ? 0.68 : 1.0;
+                        animate background, border-color { duration: Theme.press-duration; }
+
+                        row-ta := TouchArea {
+                            clicked => {
+                                root.keyboard-open = false;
+                                root.open-entry(idx);
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 6px;
+                            spacing: 10px;
+
+                            Image {
+                                width: 32px;
+                                height: 32px;
+                                y: (parent.height - self.height) / 2;
+                                source: item.icon;
+                                image-fit: contain;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: item.name;
+                                    color: Theme.text;
+                                    font-size: 13.5px;
+                                    font-weight: item.is-dir ? 500 : 400;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: item.size-text + " · " + item.modified-text;
+                                    color: Theme.disabled-text;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            BreezeToolButton {
+                                y: (parent.height - self.height) / 2;
+                                icon: root.icon-overflow;
+                                icon-size: 18px;
+                                icon-color: Theme.secondary-text;
+                                clicked => {
+                                    root.keyboard-open = false;
+                                    root.select-entry-actions(idx);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Grid View (3 columns)
+            if root.entries.length > 0 && root.grid-mode : Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: grid-col.preferred-height + (root.keyboard-open ? 242px : 8px);
+
+                grid-col := VerticalLayout {
+                    width: parent.width;
+                    padding: 8px;
+                    spacing: 8px;
+
+                    for row in root.grid-rows : HorizontalLayout {
+                        spacing: 8px;
+
+                        FileGridTile {
+                            valid: row.c0-valid;
+                            name: row.c0-name;
+                            icon: row.c0-icon;
+                            is-hidden: row.c0-hidden;
+                            clicked => { root.open-entry(row.c0-idx); }
+                            options-clicked => { root.select-entry-actions(row.c0-idx); }
+                        }
+                        FileGridTile {
+                            valid: row.c1-valid;
+                            name: row.c1-name;
+                            icon: row.c1-icon;
+                            is-hidden: row.c1-hidden;
+                            clicked => { root.open-entry(row.c1-idx); }
+                            options-clicked => { root.select-entry-actions(row.c1-idx); }
+                        }
+                        FileGridTile {
+                            valid: row.c2-valid;
+                            name: row.c2-name;
+                            icon: row.c2-icon;
+                            is-hidden: row.c2-hidden;
+                            clicked => { root.open-entry(row.c2-idx); }
+                            options-clicked => { root.select-entry-actions(row.c2-idx); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Places Slide-Over Drawer (smooth 240ms cubic-bezier(0.22, 1.0, 0.36, 1.0))
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.drawer-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 220ms; }
+
+        TouchArea { clicked => { root.drawer-open = false; } }
+
+        Rectangle {
+            y: 0px;
+            width: 274px;
+            height: parent.height;
+            x: root.drawer-open ? 0px : -274px;
+            background: Theme.window-bg;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate x { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 8px;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Places";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        BreezeToolButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: root.icon-close;
+                            clicked => { root.drawer-open = false; }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+                }
+
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: places-col.preferred-height;
+
+                    places-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 8px;
+                        spacing: 4px;
+
+                        for place in root.places : Rectangle {
+                            height: 44px;
+                            border-radius: Theme.corner-radius;
+                            background: place.selected ? #3daee926
+                                : p-ta.pressed ? Theme.button-pressed : transparent;
+                            border-width: 1px;
+                            border-color: place.selected ? Theme.highlight : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 12px;
+
+                                Image {
+                                    width: 20px;
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    source: place.icon;
+                                    colorize: place.selected ? Theme.highlight : Theme.secondary-text;
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: place.label;
+                                    color: place.selected ? Theme.highlight : Theme.text;
+                                    font-size: 13.5px;
+                                    font-weight: place.selected ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+
+                            p-ta := TouchArea {
+                                clicked => {
+                                    root.drawer-open = false;
+                                    root.navigate-to(place.path);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Drawer Footer: Show Hidden Files (exact Plasma 6 SwitchIndicator)
+                Rectangle {
+                    height: 60px;
+                    background: Theme.card-bg;
+
+                    Rectangle {
+                        y: 0px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.separator;
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+
+                            Text {
+                                text: "Show Hidden Files";
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 500;
+                            }
+                            Text {
+                                text: "Display dotfiles";
+                                color: Theme.disabled-text;
+                                font-size: 11px;
+                            }
+                        }
+
+                        SwitchIndicator {
+                            y: (parent.height - self.height) / 2;
+                            checked <=> root.show-hidden;
+                            toggled(v) => { root.toggle-show-hidden(v); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // View & Sort Options Sheet
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.view-options-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+
+        TouchArea { clicked => { root.view-options-open = false; } }
+
+        Rectangle {
+            x: 0px;
+            width: parent.width;
+            height: 292px;
+            y: root.view-options-open ? parent.height - self.height : parent.height;
+            background: Theme.window-bg;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "View & Sort";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    BreezeToolButton {
+                        icon: root.icon-close;
+                        clicked => { root.view-options-open = false; }
+                    }
+                }
+
+                FormCard {
+                    VerticalLayout {
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+
+                            Text {
+                                text: "Sort By";
+                                color: Theme.text;
+                                font-size: 13px;
+                                font-weight: 500;
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Name";
+                                    active: root.sort-mode == 0;
+                                    clicked => {
+                                        root.sort-mode = 0;
+                                        root.sort-changed(0);
+                                    }
+                                }
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Size";
+                                    active: root.sort-mode == 1;
+                                    clicked => {
+                                        root.sort-mode = 1;
+                                        root.sort-changed(1);
+                                    }
+                                }
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Modified";
+                                    active: root.sort-mode == 2;
+                                    clicked => {
+                                        root.sort-mode = 2;
+                                        root.sort-changed(2);
+                                    }
+                                }
+                            }
+                        }
+
+                        FormSeparator {}
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: "Grid View";
+                                    color: Theme.text;
+                                    font-size: 13px;
+                                }
+                                Text {
+                                    text: "Show files as 3-column icon grid";
+                                    color: Theme.disabled-text;
+                                    font-size: 11px;
+                                }
+                            }
+
+                            SwitchIndicator {
+                                y: (parent.height - self.height) / 2;
+                                checked <=> root.grid-mode;
+                            }
+                        }
+
+                        FormSeparator {}
+
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: "Show Hidden Files";
+                                    color: Theme.text;
+                                    font-size: 13px;
+                                }
+                                Text {
+                                    text: "Include files starting with '.'";
+                                    color: Theme.disabled-text;
+                                    font-size: 11px;
+                                }
+                            }
+
+                            SwitchIndicator {
+                                y: (parent.height - self.height) / 2;
+                                checked <=> root.show-hidden;
+                                toggled(v) => { root.toggle-show-hidden(v); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // File Action Sheet (Open / Properties / Rename / Delete)
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.action-sheet-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+
+        TouchArea { clicked => { root.action-sheet-open = false; } }
+
+        Rectangle {
+            x: 0px;
+            width: parent.width;
+            height: 274px;
+            y: root.action-sheet-open ? parent.height - self.height : parent.height;
+            background: Theme.window-bg;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Image {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        source: root.selected-icon;
+                        image-fit: contain;
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: root.selected-name;
+                            color: Theme.text;
+                            font-size: 14.5px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.selected-mime + " · " + root.selected-size;
+                            color: Theme.disabled-text;
+                            font-size: 11px;
+                        }
+                    }
+
+                    BreezeToolButton {
+                        icon: root.icon-close;
+                        clicked => { root.action-sheet-open = false; }
+                    }
+                }
+
+                FormCard {
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+
+                        BreezeButton {
+                            text: root.selected-is-dir ? "Open Folder" : "Open with Default App";
+                            icon: root.icon-open;
+                            clicked => {
+                                root.action-sheet-open = false;
+                                root.open-selected-entry();
+                            }
+                        }
+
+                        BreezeButton {
+                            text: "Properties";
+                            icon: root.icon-properties;
+                            clicked => {
+                                root.action-sheet-open = false;
+                                root.properties-open = true;
+                            }
+                        }
+
+                        BreezeButton {
+                            text: "Rename";
+                            icon: root.icon-rename;
+                            clicked => {
+                                root.action-sheet-open = false;
+                                root.rename-text = root.selected-name;
+                                root.rename-open = true;
+                                root.kb-target = 3;
+                                root.keyboard-open = true;
+                            }
+                        }
+
+                        BreezeButton {
+                            text: "Delete";
+                            icon: root.icon-delete;
+                            destructive: true;
+                            clicked => {
+                                root.action-sheet-open = false;
+                                root.delete-confirm-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Properties Bottom Sheet
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+        opacity: root.properties-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; }
+
+        TouchArea { clicked => { root.properties-open = false; } }
+
+        Rectangle {
+            x: 0px;
+            width: parent.width;
+            height: 308px;
+            y: root.properties-open ? parent.height - self.height : parent.height;
+            background: Theme.window-bg;
+            border-top-left-radius: 10px;
+            border-top-right-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Image {
+                        width: 24px;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        source: root.selected-icon;
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Properties";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    BreezeToolButton {
+                        icon: root.icon-close;
+                        clicked => { root.properties-open = false; }
+                    }
+                }
+
+                FormCard {
+                    VerticalLayout {
+                        HorizontalLayout {
+                            padding: 9px;
+                            Text { text: "Name"; color: Theme.disabled-text; font-size: 12px; width: 92px; }
+                            Text { horizontal-stretch: 1; text: root.selected-name; color: Theme.text; font-size: 12px; overflow: elide; }
+                        }
+                        FormSeparator {}
+                        HorizontalLayout {
+                            padding: 9px;
+                            Text { text: "Type"; color: Theme.disabled-text; font-size: 12px; width: 92px; }
+                            Text { horizontal-stretch: 1; text: root.selected-mime; color: Theme.text; font-size: 12px; }
+                        }
+                        FormSeparator {}
+                        HorizontalLayout {
+                            padding: 9px;
+                            Text { text: "Size"; color: Theme.disabled-text; font-size: 12px; width: 92px; }
+                            Text { horizontal-stretch: 1; text: root.selected-size; color: Theme.text; font-size: 12px; }
+                        }
+                        FormSeparator {}
+                        HorizontalLayout {
+                            padding: 9px;
+                            Text { text: "Permissions"; color: Theme.disabled-text; font-size: 12px; width: 92px; }
+                            Text { horizontal-stretch: 1; text: root.selected-permissions; color: Theme.text; font-family: "monospace"; font-size: 12px; }
+                        }
+                        FormSeparator {}
+                        HorizontalLayout {
+                            padding: 9px;
+                            Text { text: "Modified"; color: Theme.disabled-text; font-size: 12px; width: 92px; }
+                            Text { horizontal-stretch: 1; text: root.selected-modified; color: Theme.text; font-size: 12px; }
+                        }
+                        FormSeparator {}
+                        HorizontalLayout {
+                            padding: 9px;
+                            Text { text: "Location"; color: Theme.disabled-text; font-size: 12px; width: 92px; }
+                            Text { horizontal-stretch: 1; text: root.selected-path; color: Theme.secondary-text; font-size: 11px; overflow: elide; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Create Folder Dialog
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.new-folder-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea {
+            clicked => {
+                root.new-folder-open = false;
+                root.keyboard-open = false;
+            }
+        }
+
+        FormCard {
+            width: min(parent.width - 32px, 320px);
+            height: 162px;
+            x: (parent.width - self.width) / 2;
+            y: root.keyboard-open ? 120px : (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "Create Folder";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                BreezeInputBox {
+                    text <=> root.new-folder-name;
+                    placeholder: "Folder name";
+                    active: root.keyboard-open && root.kb-target == 2;
+                    tapped => {
+                        root.kb-target = 2;
+                        root.keyboard-open = true;
+                    }
+                    accepted(name) => {
+                        root.new-folder-open = false;
+                        root.keyboard-open = false;
+                        root.create-folder(name);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.new-folder-open = false;
+                            root.keyboard-open = false;
+                        }
+                    }
+
+                    BreezeButton {
+                        text: "Create";
+                        primary: true;
+                        clicked => {
+                            root.new-folder-open = false;
+                            root.keyboard-open = false;
+                            root.create-folder(root.new-folder-name);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Rename Dialog
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.rename-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea {
+            clicked => {
+                root.rename-open = false;
+                root.keyboard-open = false;
+            }
+        }
+
+        FormCard {
+            width: min(parent.width - 32px, 320px);
+            height: 162px;
+            x: (parent.width - self.width) / 2;
+            y: root.keyboard-open ? 120px : (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+            animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "Rename";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                BreezeInputBox {
+                    text <=> root.rename-text;
+                    placeholder: "New name";
+                    active: root.keyboard-open && root.kb-target == 3;
+                    tapped => {
+                        root.kb-target = 3;
+                        root.keyboard-open = true;
+                    }
+                    accepted(name) => {
+                        root.rename-open = false;
+                        root.keyboard-open = false;
+                        root.rename-selected(name);
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.rename-open = false;
+                            root.keyboard-open = false;
+                        }
+                    }
+
+                    BreezeButton {
+                        text: "Rename";
+                        primary: true;
+                        clicked => {
+                            root.rename-open = false;
+                            root.keyboard-open = false;
+                            root.rename-selected(root.rename-text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Delete Confirmation Sheet
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+        opacity: root.delete-confirm-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 180ms; }
+
+        TouchArea { clicked => { root.delete-confirm-open = false; } }
+
+        FormCard {
+            width: min(parent.width - 36px, 310px);
+            height: 160px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+
+                Text {
+                    text: root.selected-is-dir ? "Delete Folder?" : "Delete File?";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: root.selected-is-dir
+                        ? "Permanently delete folder \"" + root.selected-name + "\" and all its contents?"
+                        : "Permanently delete \"" + root.selected-name + "\"?";
+                    color: Theme.secondary-text;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => { root.delete-confirm-open = false; }
+                    }
+
+                    BreezeButton {
+                        text: "Delete";
+                        icon: root.icon-delete;
+                        destructive: true;
+                        clicked => {
+                            root.delete-confirm-open = false;
+                            root.delete-selected();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Embedded smoothly animated VirtualKeyboard
+    VirtualKeyboard {
+        x: 0px;
+        width: parent.width;
+        height: 242px;
+        y: root.keyboard-open ? parent.height - self.height : parent.height;
+        visible: self.y < parent.height;
+        animate y { duration: Theme.page-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+        key-pressed(k) => { root.kb-key-pressed(k); }
+        hide-requested => { root.keyboard-open = false; }
+    }
+}
