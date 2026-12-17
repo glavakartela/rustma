@@ -57,12 +57,14 @@ fn matches_filter(name: &str, allowed: &[String]) -> bool {
 fn buffer_has_matching_event(bytes: &[u8], filters: &HashMap<libc::c_int, Vec<String>>) -> bool {
     let hdr_size = std::mem::size_of::<libc::inotify_event>();
     let mut offset = 0usize;
-    while offset + hdr_size <= bytes.len() {
+    while let Some(name_start) = offset.checked_add(hdr_size) {
+        if name_start > bytes.len() {
+            break;
+        }
         let ev = unsafe {
             std::ptr::read_unaligned(bytes.as_ptr().add(offset) as *const libc::inotify_event)
         };
-        let name_start = offset + hdr_size;
-        let name_end = (name_start + ev.len as usize).min(bytes.len());
+        let name_end = name_start.saturating_add(ev.len as usize).min(bytes.len());
         offset = name_end;
 
         if (ev.mask & libc::IN_Q_OVERFLOW) != 0 {
@@ -356,5 +358,65 @@ mod tests {
         assert_eq!(hits.load(Ordering::SeqCst), 2);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn make_raw_event(wd: libc::c_int, mask: u32, len: u32, tail: &[u8]) -> Vec<u8> {
+        let hdr = libc::inotify_event {
+            wd,
+            mask,
+            cookie: 0,
+            len,
+        };
+        let hdr_bytes = unsafe {
+            std::slice::from_raw_parts(
+                (&hdr as *const libc::inotify_event) as *const u8,
+                std::mem::size_of::<libc::inotify_event>(),
+            )
+        };
+        let mut buf = Vec::with_capacity(hdr_bytes.len() + tail.len());
+        buf.extend_from_slice(hdr_bytes);
+        buf.extend_from_slice(tail);
+        buf
+    }
+
+    #[test]
+    fn buffer_has_matching_event_handles_truncated_buffer() {
+        let hdr_size = std::mem::size_of::<libc::inotify_event>();
+        let mut filters = HashMap::new();
+        filters.insert(1, vec!["plasmamobilerc".to_string()]);
+
+        assert!(!buffer_has_matching_event(&[], &filters));
+        let truncated = vec![0xAAu8; hdr_size.saturating_sub(1)];
+        assert!(!buffer_has_matching_event(&truncated, &filters));
+    }
+
+    #[test]
+    fn buffer_has_matching_event_clamps_ev_len_exceeding_buffer() {
+        let mut filters = HashMap::new();
+        filters.insert(7, vec!["plasmamobilerc".to_string()]);
+
+        // ev.len claims 4096 bytes of filename, but buffer only contains "other\0".
+        let buf_miss = make_raw_event(7, libc::IN_CLOSE_WRITE, 4096, b"other\0");
+        assert!(!buffer_has_matching_event(&buf_miss, &filters));
+
+        // ev.len claims 4096 bytes, buffer contains truncated valid matching name without NUL.
+        let buf_hit = make_raw_event(7, libc::IN_CLOSE_WRITE, 4096, b"plasmamobilerc");
+        assert!(buffer_has_matching_event(&buf_hit, &filters));
+    }
+
+    #[test]
+    fn buffer_has_matching_event_handles_u32_max_ev_len() {
+        let mut filters = HashMap::new();
+        filters.insert(3, vec!["*.json".to_string()]);
+
+        // Must never overflow usize or read out of bounds when ev.len == u32::MAX.
+        let buf_empty_tail = make_raw_event(3, libc::IN_CLOSE_WRITE, u32::MAX, &[]);
+        assert!(!buffer_has_matching_event(&buf_empty_tail, &filters));
+
+        let buf_non_match = make_raw_event(3, libc::IN_CLOSE_WRITE, u32::MAX, b"theme.toml\0");
+        assert!(!buffer_has_matching_event(&buf_non_match, &filters));
+
+        let buf_match = make_raw_event(3, libc::IN_CLOSE_WRITE, u32::MAX, b"custom.json\0");
+        assert!(buffer_has_matching_event(&buf_match, &filters));
     }
 }

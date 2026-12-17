@@ -83,7 +83,7 @@ png.workspace = true
 resvg.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
-rustma-kit.workspace = true
+rustma-kit = { workspace = true, features = ["ui"] }
 
 [build-dependencies]
 slint-build.workspace = true

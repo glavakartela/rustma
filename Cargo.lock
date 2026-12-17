@@ -4211,6 +4211,9 @@ name = "rustma-kit"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "png",
+ "resvg",
+ "slint",
  "zbus 4.4.0",
 ]
 

@@ -17,7 +17,7 @@ libc.workspace = true
 png.workspace = true
 resvg.workspace = true
 zbus.workspace = true
-rustma-kit.workspace = true
+rustma-kit = { workspace = true, features = ["ui"] }
 
 [build-dependencies]
 slint-build.workspace = true

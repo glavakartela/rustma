@@ -4,8 +4,15 @@ version.workspace = true
 edition.workspace = true
 authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
 license = "GPL-2.0-or-later"
-description = "Shared Linux system helpers (time formatting, inotify watcher, NetworkManager D-Bus) for Rust Plasma Mobile"
+description = "Shared Linux system & UI helpers (time formatting, inotify watcher, NetworkManager D-Bus, Slint snapshot & Breeze SVG icons) for Rust Plasma Mobile"
+
+[features]
+default = []
+ui = ["dep:slint", "dep:png", "dep:resvg"]
 
 [dependencies]
 libc.workspace = true
 zbus.workspace = true
+slint = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
+resvg = { workspace = true, optional = true }
