@@ -1,0 +1,105 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct BluetoothDevice {
+    name: string,
+    connected: bool,
+    has-battery: bool,
+    battery-percentage: int,
+}
+
+export component BluetoothQuickSetting inherits Rectangle {
+    in property <bool> bt-manager-available: false;
+    in-out property <bool> bluetooth-operational: false;
+    in-out property <bool> bluetooth-blocked: false;
+    in property <[BluetoothDevice]> devices: [];
+    in-out property <[BluetoothDevice]> connected-devices: [];
+
+    in-out property <string> text: "Bluetooth";
+    in-out property <string> status: "";
+    in property <image> icon: @image-url("icons/network-bluetooth.svg");
+    in property <string> settings-command: "plasma-open-settings kcm_bluetooth";
+    in-out property <bool> enabled: root.bt-manager-available && root.bluetooth-operational;
+
+    callback toggle();
+    callback open-settings(command: string);
+    callback update-connected-devices();
+    callback format-device(device-index: int) -> string;
+    callback on-device-added();
+    callback on-device-removed();
+    callback on-device-changed();
+    callback on-bluetooth-blocked-changed();
+    callback on-bluetooth-operational-changed();
+
+    min-width: Theme.grid-unit * 8;
+    min-height: Theme.grid-unit * 3;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+
+    animate background {
+        duration: Theme.short-duration;
+        easing: ease-in-out;
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+
+        Rectangle {
+            width: Theme.icon-medium;
+
+            Image {
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing / 2;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            root.opacity: 0.85;
+            in {
+                animate root.opacity {
+                    duration: Theme.very-short-duration;
+                    easing: ease-in-out;
+                }
+            }
+        }
+    ]
+}

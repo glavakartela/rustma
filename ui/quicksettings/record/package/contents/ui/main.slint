@@ -1,0 +1,112 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022-2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component RecordQuickSetting inherits Rectangle {
+    // External module properties (RecordUtil, QtQuick.Window Screen, TaskManager.ScreencastingRequest)
+    in property <string> quick-setting-text;
+    in property <string> quick-setting-status;
+    in property <bool> is-recording: false;
+    in property <string> screen-name;
+    in-out property <string> wayland-output-name: "";
+    in-out property <int> wayland-node-id: 0;
+    in-out property <bool> start-recording-request: false;
+
+    // QS.QuickSetting properties
+    out property <string> text: root.quick-setting-text;
+    out property <string> status: root.quick-setting-status;
+    in-out property <image> icon: @image-url("icons/camera-video-symbolic.svg");
+    out property <bool> enabled: root.is-recording;
+    in property <bool> available: true;
+
+    // Backend callbacks (RecordUtil, MobileShellState.ShellDBusClient)
+    callback stop-recording();
+    callback start-recording(node-id: int) -> bool;
+    callback close-action-drawer();
+
+    callback toggle();
+    toggle => {
+        if (root.is-recording) {
+            root.stop-recording();
+            root.wayland-output-name = "";
+        } else {
+            // Start recording only when wayland-node-id updates
+            root.start-recording-request = true;
+            root.wayland-output-name = root.screen-name;
+        }
+    }
+
+    callback wayland-node-id-changed(node-id: int);
+    wayland-node-id-changed(node-id) => {
+        root.wayland-node-id = node-id;
+        if (root.start-recording-request) {
+            if (root.start-recording(node-id)) {
+                root.close-action-drawer();
+            } else {
+                root.wayland-output-name = "";
+            }
+            root.start-recording-request = false;
+        }
+    }
+
+    border-radius: Theme.corner-radius;
+    background: !root.available ? Theme.background : (root.enabled ? Theme.highlight : Theme.background-alt);
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        enabled: root.available;
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+        alignment: start;
+
+        Rectangle {
+            width: Theme.icon-small-medium;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: root.enabled ? Theme.highlighted-text : (root.available ? Theme.text : Theme.disabled-text);
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : (root.available ? Theme.text : Theme.disabled-text);
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed && root.available : {
+            root.opacity: 0.85;
+            in {
+                animate root.opacity { duration: Theme.very-short-duration; }
+            }
+        }
+    ]
+}

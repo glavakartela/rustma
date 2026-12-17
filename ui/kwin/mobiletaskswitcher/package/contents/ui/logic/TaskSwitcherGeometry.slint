@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct TaskSwitcherMetrics {
+    width: length,
+    height: length,
+    top-margin: length,
+    bottom-margin: length,
+    left-margin: length,
+    right-margin: length,
+    tasks-count: int,
+}
+
+export struct TaskLayout {
+    task-width: length,
+    task-height: length,
+}
+
+export struct Rect {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+/// Sizes and positions of the task switcher.
+export component TaskSwitcherGeometry inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    visible: false;
+
+    // We assume that the taskSwitcher is the size of the entire screen.
+    in property <TaskSwitcherMetrics> task-switcher;
+
+    // Kirigami.Units.iconSizes.huge is not present in Theme (default Breeze huge icon size: 64px).
+    in property <length> icon-huge: 64px;
+
+    // C++/Rust-backed TaskSwitcherPlugin.CarouselTaskLayout computation.
+    pure callback compute-carousel-layout(
+        count: int,
+        window-width: length,
+        window-height: length,
+        spacing: length,
+        header-height: length,
+    ) -> TaskLayout;
+
+    // ~~ screen ~~
+
+    // dimensions of a real window on the screen
+    out property <length> window-height: root.task-switcher.height - root.task-switcher.top-margin - root.task-switcher.bottom-margin;
+    out property <length> window-width: root.task-switcher.width - root.task-switcher.left-margin - root.task-switcher.right-margin;
+
+    // ~~ layout ~~
+
+    // where the tasks are placed
+    out property <TaskLayout> layout: root.compute-carousel-layout(
+        root.task-switcher.tasks-count,
+        root.window-width,
+        root.window-height,
+        root.task-spacing,
+        root.task-header-height,
+    );
+
+    // ~~ tasks ~~
+
+    // dimensions of the task previews
+    out property <length> task-width: root.layout.task-width;
+    out property <length> task-height: root.layout.task-height;
+    out property <length> preview-width: root.task-width;
+    out property <length> preview-height: root.task-height - root.task-header-height;
+
+    // spacing between each task preview
+    out property <length> task-spacing: Theme.grid-unit;
+
+    // height of the task preview header
+    out property <length> task-header-height: Theme.grid-unit * 2 + Theme.small-spacing * 2;
+
+    // the y position of a vertically centered task, centering the preview between the shell panels
+    out property <length> resting-task-y: ((root.task-switcher.height / 2) - (root.task-height / 2) - (root.task-header-height / 2))
+        + ((root.task-switcher.top-margin - root.task-switcher.bottom-margin) / 2)
+        - root.task-switcher.top-margin;
+
+    // the window area on the screen
+    out property <Rect> window-rect: {
+        x: root.task-switcher.left-margin,
+        y: root.task-switcher.top-margin,
+        width: root.window-width,
+        height: root.window-height,
+    };
+
+    // ~~ vertical position (yPosition) and thresholds ~~
+
+    // yPosition when the task switcher is completely open
+    out property <length> opened-y-position: Math.round(((root.task-switcher.height - root.task-height) / 2) / 1px) * 1px;
+
+    // yPosition threshold below which opening the task switcher should be undone and returned to the previously active task
+    out property <length> undo-y-threshold: root.opened-y-position / 2;
+
+    // the height threshold where if the yPosition is above this value the task switch will return home
+    out property <length> height-threshold: root.window-height * 0.55;
+
+    out property <length> scrub-mode-bottom-margin: Math.round((root.opened-y-position * 5 / 8) / 1px) * 1px;
+    // how far the tasks move up in scrub mode, to make space for the scrub icons
+    out property <length> scrub-mode-overrun: Math.max(
+        0px,
+        root.scrub-mode-bottom-margin + root.icon-huge + Theme.small-spacing - root.opened-y-position,
+    );
+
+    // horizontal distance to scrub through one task, so that 6 tasks can be scrubbed through in half the window width
+    out property <length> task-scrub-distance: root.window-width / (2 * 6);
+}

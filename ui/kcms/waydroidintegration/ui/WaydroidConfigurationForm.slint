@@ -1,0 +1,603 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component FormHeader inherits Rectangle {
+    in property <string> title;
+
+    VerticalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.small-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 15px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormCard inherits Rectangle {
+    in property <color> card-background: Theme.view-background;
+    in property <color> tint-color: transparent;
+    in property <float> tint-opacity: 0.0;
+
+    background: root.card-background;
+    border-radius: Theme.corner-radius;
+    clip: true;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.tint-color;
+        opacity: root.tint-opacity;
+    }
+
+    VerticalLayout {
+        @children
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: parent.border-radius;
+        border-width: 1px;
+        border-color: Theme.text;
+        opacity: 0.12;
+    }
+}
+
+component FormDelegateSeparator inherits Rectangle {
+    height: 1px;
+
+    Rectangle {
+        x: Theme.large-spacing;
+        width: parent.width - 2 * Theme.large-spacing;
+        height: 1px;
+        background: Theme.text;
+        opacity: 0.12;
+    }
+}
+
+component FormTextDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+    in property <image> icon-source;
+    in property <bool> has-icon: false;
+    in property <bool> wrap-text: false;
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        if root.has-icon : VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Image {
+                source: root.icon-source;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                colorize: Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: root.wrap-text ? word-wrap : no-wrap;
+                overflow: elide;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            @children
+        }
+    }
+}
+
+component FormButtonDelegate inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    bg := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.highlight;
+        opacity: 0;
+        animate opacity { duration: Theme.short-duration; easing: ease-in-out; }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Path {
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                stroke: Theme.disabled-text;
+                stroke-width: 1.5px;
+                fill: transparent;
+
+                MoveTo {
+                    x: 6;
+                    y: 4;
+                }
+                LineTo {
+                    x: 10;
+                    y: 8;
+                }
+                LineTo {
+                    x: 6;
+                    y: 12;
+                }
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            bg.opacity: 0.2;
+        }
+        hovered when ta.has-hover : {
+            bg.opacity: 0.1;
+        }
+    ]
+}
+
+component FormSwitchDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+    in-out property <bool> checked: false;
+    callback toggled(checked: bool);
+
+    bg := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.highlight;
+        opacity: 0;
+        animate opacity { duration: Theme.short-duration; easing: ease-in-out; }
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Rectangle {
+                width: 40px;
+                height: 22px;
+                border-radius: 11px;
+                border-width: 1px;
+                background: root.checked ? Theme.highlight : Theme.background;
+                border-color: root.checked ? Theme.highlight : Theme.disabled-text;
+                animate background { duration: Theme.short-duration; easing: ease-in-out; }
+                animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+                Rectangle {
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    y: (parent.height - self.height) / 2;
+                    x: root.checked ? parent.width - self.width - 3px : 3px;
+                    background: root.checked ? Theme.highlighted-text : Theme.text;
+                    animate x { duration: Theme.short-duration; easing: ease-in-out; }
+                }
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            bg.opacity: 0.2;
+        }
+        hovered when ta.has-hover : {
+            bg.opacity: 0.1;
+        }
+    ]
+}
+
+component KirigamiButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon-source;
+    in property <bool> has-icon: false;
+    callback clicked();
+
+    min-height: 32px;
+    border-radius: Theme.corner-radius;
+    background: Theme.background-alt;
+    border-width: 1px;
+    border-color: ta.has-hover || ta.pressed ? Theme.highlight : Theme.disabled-text;
+    clip: true;
+    animate border-color { duration: Theme.very-short-duration; }
+
+    overlay := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.highlight;
+        opacity: 0;
+        animate opacity { duration: Theme.very-short-duration; }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: center;
+
+        if root.has-icon : VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon-source;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                colorize: Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            overlay.opacity: 0.2;
+        }
+        hovered when ta.has-hover : {
+            overlay.opacity: 0.08;
+        }
+    ]
+}
+
+component BusySpinner inherits Rectangle {
+    in property <bool> running: false;
+    private property <angle> spin-angle: 0deg;
+
+    width: Theme.icon-medium;
+    height: Theme.icon-medium;
+
+    Timer {
+        interval: 16ms;
+        running: root.running;
+        triggered => {
+            root.spin-angle = root.spin-angle >= 360deg ? 0deg : root.spin-angle + 6deg;
+        }
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        transform-rotation: root.spin-angle;
+
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            stroke: Theme.highlight;
+            stroke-width: 2.5px;
+            fill: transparent;
+
+            MoveTo {
+                x: 12;
+                y: 3;
+            }
+            ArcTo {
+                x: 3;
+                y: 12;
+                radius-x: 9;
+                radius-y: 9;
+                x-rotation: 0;
+                large-arc: true;
+                sweep: true;
+            }
+        }
+    }
+}
+
+export component WaydroidConfigurationForm inherits Rectangle {
+    in property <bool> stopping: false;
+    in property <string> ip-address: "";
+    in property <bool> is-gapps: false;
+    in-out property <bool> multi-windows: false;
+    in-out property <bool> suspend: false;
+    in-out property <bool> uevent: false;
+    in-out property <bool> info-message-visible: false;
+    private property <bool> confirm-dialog-open: false;
+
+    callback copy-to-clipboard(text: string);
+    callback stop-session();
+    callback open-google-play-protect();
+    callback open-installed-applications();
+    callback reset-waydroid();
+    callback refresh-session-info();
+    callback multi-windows-toggled(checked: bool);
+    callback suspend-toggled(checked: bool);
+    callback uevent-toggled(checked: bool);
+
+    VerticalLayout {
+        width: 100%;
+        spacing: Theme.small-spacing;
+
+        FormHeader {
+            title: "General information";
+        }
+
+        FormCard {
+            FormTextDelegate {
+                text: "IP address";
+                description: root.ip-address;
+
+                if root.ip-address != "" : KirigamiButton {
+                    text: "Copy";
+                    has-icon: true;
+                    icon-source: @image-url("icons/edit-copy-symbolic.svg");
+                    clicked => {
+                        root.copy-to-clipboard(root.ip-address);
+                    }
+                }
+            }
+
+            waydroidStatusInfo := FormTextDelegate {
+                text: "Waydroid status";
+                description: root.stopping ? "Stopping..." : "Running";
+
+                HorizontalLayout {
+                    spacing: Theme.small-spacing;
+                    alignment: center;
+
+                    if root.stopping : BusySpinner {
+                        running: root.stopping;
+                    }
+
+                    if !root.stopping : KirigamiButton {
+                        text: "Stop session";
+                        clicked => {
+                            root.stop-session();
+                        }
+                    }
+                }
+            }
+
+            if root.is-gapps : FormButtonDelegate {
+                text: "Certify my device for Google Play Protect";
+                clicked => {
+                    root.open-google-play-protect();
+                }
+            }
+
+            FormButtonDelegate {
+                text: "Installed applications";
+                clicked => {
+                    root.open-installed-applications();
+                }
+            }
+
+            FormButtonDelegate {
+                text: "Reset Waydroid";
+                clicked => {
+                    root.confirm-dialog-open = true;
+                }
+            }
+        }
+
+        FormHeader {
+            title: "Waydroid properties";
+        }
+
+        if root.info-message-visible : infoMessage := FormCard {
+            card-background: Theme.view-background;
+            tint-color: Theme.neutral;
+            tint-opacity: 0.2;
+
+            FormTextDelegate {
+                text: "May require restarting the Waydroid session to apply";
+                wrap-text: true;
+                has-icon: true;
+                icon-source: @image-url("icons/dialog-warning.svg");
+            }
+        }
+
+        FormCard {
+            multiWindows := FormSwitchDelegate {
+                text: "Multi Windows";
+                description: "Enables/Disables window integration with the desktop";
+                checked: root.multi-windows;
+                toggled(checked) => {
+                    root.multi-windows = checked;
+                    root.info-message-visible = true;
+                    root.multi-windows-toggled(checked);
+                }
+            }
+
+            FormDelegateSeparator { }
+
+            suspend := FormSwitchDelegate {
+                text: "Suspend";
+                description: "Let the Waydroid container sleep (after the display timeout) when no apps are active";
+                checked: root.suspend;
+                toggled(checked) => {
+                    root.suspend = checked;
+                    root.info-message-visible = true;
+                    root.suspend-toggled(checked);
+                }
+            }
+
+            FormDelegateSeparator { }
+
+            uevent := FormSwitchDelegate {
+                text: "UEvent";
+                description: "Allow android direct access to hotplugged devices";
+                checked: root.uevent;
+                toggled(checked) => {
+                    root.uevent = checked;
+                    root.info-message-visible = true;
+                    root.uevent-toggled(checked);
+                }
+            }
+        }
+    }
+
+    autoRefreshSessionTimer := Timer {
+        interval: 2000ms;
+        running: root.visible;
+        triggered => {
+            root.refresh-session-info();
+        }
+    }
+
+    if root.confirm-dialog-open : confirmDialog := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        z: 100;
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: #000000;
+            opacity: 0.5;
+        }
+
+        TouchArea {
+            clicked => {
+                root.confirm-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width - 2 * Theme.large-spacing, Theme.grid-unit * 22);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.disabled-text;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000060;
+            drop-shadow-offset-y: 4px;
+
+            TouchArea { }
+
+            VerticalLayout {
+                padding: Theme.large-spacing;
+                spacing: Theme.large-spacing;
+
+                Text {
+                    text: "Confirm Waydroid Reset";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+
+                Text {
+                    text: "Are you sure you want to reset Waydroid? This is a destructive action, and will wipe all user data.";
+                    color: Theme.text;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: Theme.small-spacing;
+
+                    KirigamiButton {
+                        text: "OK";
+                        clicked => {
+                            root.confirm-dialog-open = false;
+                            root.reset-waydroid();
+                        }
+                    }
+
+                    KirigamiButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.confirm-dialog-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

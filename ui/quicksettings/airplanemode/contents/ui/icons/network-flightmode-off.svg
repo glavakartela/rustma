@@ -1,0 +1,4 @@
+<!-- file: icons/network-flightmode-off.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" d="M10 7.73V3.5c0-.83.67-1.5 1.5-1.5s1.5.67 1.5 1.5V9l8 5v2l-3.97-1.24L10 7.73zM3.27 2L2 3.27l6.98 6.98L2 14v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-4.73L20.73 22 22 20.73 3.27 2z"/>
+</svg>

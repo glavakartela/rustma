@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ConfigCategory {
+    name: string,
+    icon: image,
+    source: string,
+    visible: bool,
+}
+
+export component ContainmentConfiguration inherits Rectangle {
+    in property <bool> is-containment: true;
+    in property <bool> load-app: true;
+    in property <int> containment-plugins-count: 0;
+    in property <string> wallpaper-name: "Wallpaper";
+    in property <string> change-homescreen-name: "Change Homescreen";
+
+    in-out property <int> current-index: 0;
+    in-out property <string> active-source: "ChangeWallpaperModule.qml";
+
+    out property <[ConfigCategory]> global-config-model: [
+        {
+            name: root.wallpaper-name,
+            icon: @image-url("icons/viewimage-symbolic.svg"),
+            source: "ChangeWallpaperModule.qml",
+            visible: true,
+        },
+        {
+            name: root.change-homescreen-name,
+            icon: @image-url("icons/exchange-positions.svg"),
+            source: "ChangeContainmentModule.qml",
+            visible: root.containment-plugins-count > 1,
+        },
+    ];
+
+    callback category-selected(index: int, source: string);
+    callback load-module(source: string);
+
+    background: Theme.background;
+
+    VerticalLayout {
+        padding: Theme.small-spacing;
+        spacing: 0px;
+        alignment: start;
+
+        for category[idx] in root.global-config-model : VerticalLayout {
+            if category.visible : VerticalLayout {
+                padding-top: idx > 0 ? Theme.small-spacing : 0px;
+
+                Rectangle {
+                    height: Theme.icon-small-medium + Theme.large-spacing;
+                    border-radius: Theme.corner-radius;
+                    background: root.current-index == idx
+                        ? Theme.highlight
+                        : (ta.has-hover ? Theme.background-alt : transparent);
+
+                    animate background {
+                        duration: Theme.very-short-duration;
+                        easing: ease-in-out;
+                    }
+
+                    ta := TouchArea {
+                        clicked => {
+                            root.current-index = idx;
+                            root.active-source = category.source;
+                            root.category-selected(idx, category.source);
+                            root.load-module(category.source);
+                        }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        spacing: Theme.large-spacing;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            Image {
+                                source: category.icon;
+                                width: Theme.icon-small-medium;
+                                height: Theme.icon-small-medium;
+                                colorize: root.current-index == idx ? Theme.highlighted-text : Theme.text;
+                            }
+                        }
+
+                        Text {
+                            text: category.name;
+                            color: root.current-index == idx ? Theme.highlighted-text : Theme.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

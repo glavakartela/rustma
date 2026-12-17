@@ -1,0 +1,142 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component FlickContainer inherits Rectangle {
+    in property <length> keypad-height: 0px;
+    in property <duration> animation-duration: 0ms;
+    in property <bool> vertical-only: true;
+
+    out property <float> open-factor: root.keypad-height > 0px ? root.position / root.keypad-height : 0.0;
+    in-out property <length> position: 0px;
+    in-out property <bool> moving-up: false;
+
+    private property <length> old-position: 0px;
+    private property <bool> animating: false;
+    private property <bool> dragging: false;
+    private property <bool> scrolling: false;
+    private property <length> last-y: 0px;
+
+    callback opened();
+
+    animate position {
+        duration: root.animating ? root.animation-duration : 0ms;
+        easing: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+    }
+
+    changed position => {
+        root.moving-up = root.old-position <= root.position;
+        root.old-position = root.position;
+
+        if (root.position > root.keypad-height) {
+            root.position = root.keypad-height;
+        } else if (root.position < 0px) {
+            root.position = 0px;
+        }
+    }
+
+    public function cancel-animations() {
+        root.animating = false;
+    }
+
+    public function go-to-open-position() {
+        root.animating = true;
+        root.position = root.keypad-height;
+    }
+
+    public function go-to-close-position() {
+        root.animating = true;
+        root.position = 0px;
+    }
+
+    public function update-state() {
+        if (root.position <= 0px || root.position >= root.keypad-height) {
+            return;
+        }
+
+        if (root.moving-up) {
+            root.go-to-open-position();
+        } else {
+            root.go-to-close-position();
+        }
+    }
+
+    public function start-swipe() {
+        root.cancel-animations();
+    }
+
+    public function end-swipe() {
+        if (!root.animating) {
+            root.update-state();
+        }
+    }
+
+    public function move-swipe(total-delta-x: length, total-delta-y: length, delta-x: length, delta-y: length) {
+        root.position = max(0px, min(root.keypad-height, root.position - delta-y));
+    }
+
+    anim-timer := Timer {
+        interval: root.animation-duration;
+        running: root.animating;
+        triggered => {
+            root.animating = false;
+            if (root.position == root.keypad-height) {
+                root.opened();
+            }
+        }
+    }
+
+    scroll-end-timer := Timer {
+        interval: 150ms;
+        running: root.scrolling;
+        triggered => {
+            root.scrolling = false;
+            root.end-swipe();
+        }
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.last-y = self.mouse-y;
+                root.dragging = true;
+                root.start-swipe();
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                if (root.dragging) {
+                    root.dragging = false;
+                    root.end-swipe();
+                }
+            }
+        }
+
+        moved => {
+            if (root.dragging) {
+                root.move-swipe(
+                    self.mouse-x - self.pressed-x,
+                    self.mouse-y - self.pressed-y,
+                    root.vertical-only ? 0px : self.mouse-x - self.pressed-x,
+                    self.mouse-y - root.last-y,
+                );
+                root.last-y = self.mouse-y;
+            }
+        }
+
+        scroll-event(event) => {
+            if (event.delta-y != 0px) {
+                if (!root.scrolling) {
+                    root.scrolling = true;
+                    root.start-swipe();
+                }
+                root.move-swipe(0px, 0px, 0px, -event.delta-y);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    @children
+}

@@ -1,0 +1,151 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2024 Micah Stanley <stanleymicah@proton.me>
+// SPDX-FileCopyrightText: 2024-2025 Luis Büchi <luis.buechi@kdemail.net>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct TaskPlacementData {
+    scroll-position: length,
+    column: int,
+}
+
+export struct TaskSwitcherGeometryData {
+    task-width: length,
+    window-width: length,
+}
+
+export struct TaskNavigatorData {
+    displayed-task-index: int,
+    on-home-screen: bool,
+    started-in-app: bool,
+    x-position: length,
+    scale: float,
+}
+
+export struct TaskSwitcherGestureData {
+    touch-x: length,
+}
+
+export struct TaskDrawerOffsetData {
+    value: float,
+    duration-right: duration,
+    duration-left: duration,
+    home-touch-position-x: length,
+    peek-value: float,
+    home-value: float,
+}
+
+export struct TaskSwitcherStateData {
+    closing: bool,
+}
+
+export struct TaskSwitcherControllerData {
+    navigator: TaskNavigatorData,
+    gesture: TaskSwitcherGestureData,
+    drawer-offset: TaskDrawerOffsetData,
+    state: TaskSwitcherStateData,
+    task-drawer-opened: bool,
+    opened-with-button: bool,
+    opening: bool,
+    is-in-task-scrub-mode: bool,
+}
+
+export struct TaskSwitcherItemData {
+    height: length,
+}
+
+export struct TaskListData {
+    geometry: TaskSwitcherGeometryData,
+    controller: TaskSwitcherControllerData,
+    current-task-placement: TaskPlacementData,
+    task-switcher: TaskSwitcherItemData,
+    width: length,
+    task-y: length,
+}
+
+// Logic for positioning a task in a "carousel" (row) layout
+export component CarouselTaskMotion inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    visible: false;
+
+    in property <TaskListData> task-list;
+    in property <TaskPlacementData> placement;
+    in property <int> task-index;
+    in property <length> task-x;
+
+    out property <TaskSwitcherGeometryData> geometry: root.task-list.geometry;
+    out property <TaskSwitcherControllerData> controller: root.task-list.controller;
+    out property <TaskNavigatorData> navigator: root.controller.navigator;
+    out property <TaskSwitcherGestureData> gesture: root.controller.gesture;
+    out property <TaskPlacementData> current-placement: root.task-list.current-task-placement;
+    out property <TaskDrawerOffsetData> drawer-offset: root.controller.drawer-offset;
+
+    out property <bool> is-current-task: root.task-index == root.navigator.displayed-task-index;
+
+    // The current task stays in place when the gesture started in it, or in the opened task drawer
+    out property <bool> stays-in-place: root.is-current-task && !root.navigator.on-home-screen;
+
+    out property <length> x-offset: root.resistance-x-offset - root.slide-in-x-offset;
+    out property <length> y-offset: (root.navigator.started-in-app || root.controller.task-drawer-opened)
+        ? (root.task-list.task-switcher.height / 4.0 * root.resistance-factor)
+        // from the home screen: the tasks also move down while sliding in
+        : (root.task-list.task-y / (root.controller.opened-with-button ? 1.0 : root.slide-out-scale) - root.task-list.task-y);
+
+    out property <float> scale: (root.stays-in-place || root.controller.opened-with-button) ? 1.0 : (1.0 + root.resistance-factor) * root.slide-out-scale;
+
+    // darken the task as it gets away from the center of the screen
+    private property <length> centered-x: (root.task-list.width - root.geometry.task-width) / 2.0;
+    // in task widths, while opening and closing relative to where the current task is placed
+    private property <float> distance-from-center: abs(
+        root.task-x - root.centered-x - ((root.controller.opening || root.controller.state.closing) ? (root.current-placement.scroll-position - root.navigator.x-position) : 0px)
+    ) / root.geometry.task-width;
+    // starts darkening a fifth of a task width away, up to 0.05
+    out property <float> darken: max(0.0, min(0.25, root.distance-from-center) - 0.2);
+
+    // ~~ sliding in from the sides ~~
+
+    // the tasks are a bit larger while slid out, and move down from the home screen
+    out property <float> slide-out-scale: 1.0 + root.slide-out-progress * 0.075;
+
+    // how far the task is slid out of view, following the task drawer offset with an animation:
+    // 0 in place, see TaskDrawerOffset for the other values (always 0 for the current task in the opened task drawer)
+    in-out property <float> slide-out-progress: root.drawer-offset.value * ((root.controller.task-drawer-opened && root.is-current-task) ? 0.0 : 1.0);
+    animate slide-out-progress {
+        duration: root.slide-in-side < 0.0 ? root.drawer-offset.duration-right : root.drawer-offset.duration-left;
+        easing: cubic-bezier(0.34, 1.35, 0.64, 1.0);
+    }
+
+    // the side the task slides in from: the tasks after the current one (older) from the left (1),
+    // the ones before it from the right (-1)
+    out property <float> slide-in-side: root.navigator.displayed-task-index > root.task-index ? -1.0 : 1.0;
+
+    // whether the task slides in from the side: all except the one staying in place, and none when scrubbing from an app
+    out property <bool> slides-in: !root.stays-in-place && !(root.controller.is-in-task-scrub-mode && root.navigator.started-in-app && !root.controller.task-drawer-opened);
+
+    // when the gesture started in an app or the opened task drawer, the tasks follow the finger sideways
+    out property <bool> follows-finger-sideways: !root.navigator.on-home-screen && root.drawer-offset.home-touch-position-x == 0px;
+
+    // how far the task travels to get out of view: half the screen, plus how far the finger moved the list sideways
+    out property <length> distance-out-of-view: root.geometry.window-width / 2.0
+        + (root.follows-finger-sideways ? root.gesture.touch-x * root.slide-in-side : 0px)
+        + (!root.navigator.on-home-screen ? abs(root.current-placement.scroll-position - (root.navigator.x-position + root.gesture.touch-x / root.navigator.scale)) : 0px);
+
+    // from the home screen, the task drawer follows the finger sideways while it is out of view or peeking
+    private property <float> peek-to-hidden-progress: (root.slide-out-progress - root.drawer-offset.peek-value) / (root.drawer-offset.home-value - root.drawer-offset.peek-value);
+    out property <length> home-finger-offset: root.drawer-offset.home-touch-position-x * (1.0 - max(0.0, min(1.0, root.peek-to-hidden-progress)));
+
+    // the x offset of sliding in
+    out property <length> slide-in-x-offset: root.slides-in ? (root.distance-out-of-view / root.navigator.scale - root.home-finger-offset) * root.slide-out-progress * root.slide-in-side : 0px;
+
+    // ~~ resistance ~~
+    // the tasks other than the current one are larger and move more slowly, while the list is larger than in the opened task drawer
+
+    // how much larger the task is, and how much more slowly it moves: 0 at the opened scale, growing as the list grows
+    out property <float> resistance-factor: (root.stays-in-place || root.controller.opened-with-button) ? 0.0 : 1.0 - min(root.navigator.scale, 1.0);
+
+    // compensate for the larger size of the tasks around them, and move more slowly
+    out property <length> resistance-x-offset: root.geometry.task-width * (root.scale - 1.0)
+        * ((root.navigator.on-home-screen ? 1.0 : 0.25) * root.slide-in-side - (root.placement.column - root.current-placement.column));
+}

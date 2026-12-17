@@ -1,0 +1,185 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component LockScreenContent inherits Rectangle {
+    in property <bool> isVertical: true;
+    in-out property <int> lockScreenState: 0;
+    out property <bool> listOverflowing: false;
+    in-out property <[string]> notificationsModel: [];
+    in-out property <bool> notificationsShown: false;
+    in property <bool> scrollLock: false;
+    in property <string> flashlightText: "Flashlight";
+    in property <string> cameraText: "Camera";
+    in property <float> flickableOpenFactor: 0;
+
+    in property <length> clockHeight: 0px;
+    in property <length> mediaControlsHeight: 0px;
+    in property <length> actionButtonsHeight: 0px;
+    in property <length> leftButtonWidth: 0px;
+    in property <length> rightButtonWidth: 0px;
+    in property <bool> mediaControlsVisible: true;
+    in property <bool> leftButtonVisible: false;
+    in property <bool> rightButtonVisible: false;
+    in property <length> topPanelHeight: 0px;
+
+    out property <length> sideMargin: Theme.grid-unit * 2;
+    out property <bool> isVisible: leftButtonVisible || rightButtonVisible;
+
+    callback passwordRequested();
+    callback leftActionTriggered();
+    callback rightActionTriggered();
+
+    background: transparent;
+
+    if isVertical : Rectangle {
+        x: 0px;
+        y: Theme.grid-unit * 3.5;
+        width: parent.width;
+        height: max(0px, parent.height - Theme.grid-unit * 5.5);
+        background: transparent;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: root.clockHeight + root.mediaControlsHeight + Theme.grid-unit;
+            background: transparent;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.clockHeight;
+                background: transparent;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: root.clockHeight + Theme.grid-unit;
+                width: parent.width;
+                height: root.mediaControlsHeight;
+                background: transparent;
+                visible: root.mediaControlsVisible;
+            }
+        }
+
+        Rectangle {
+            x: 0px;
+            y: root.clockHeight + root.mediaControlsHeight + Theme.grid-unit;
+            width: parent.width;
+            height: max(0px, parent.height - root.clockHeight - root.mediaControlsHeight - Theme.grid-unit - root.actionButtonsHeight);
+            background: transparent;
+        }
+
+        Rectangle {
+            x: root.sideMargin;
+            y: parent.height - root.actionButtonsHeight;
+            width: max(0px, parent.width - root.sideMargin * 2);
+            height: root.actionButtonsHeight;
+            background: transparent;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.leftButtonWidth;
+                height: parent.height;
+                background: transparent;
+                visible: root.leftButtonVisible;
+                opacity: root.flickableOpenFactor * 2 < 1 ? 1 - root.flickableOpenFactor * 2 : 0;
+                TouchArea {
+                    clicked => { root.leftActionTriggered(); }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - root.rightButtonWidth;
+                y: 0px;
+                width: root.rightButtonWidth;
+                height: parent.height;
+                background: transparent;
+                visible: root.rightButtonVisible;
+                opacity: root.flickableOpenFactor * 2 < 1 ? 1 - root.flickableOpenFactor * 2 : 0;
+                TouchArea {
+                    clicked => { root.rightActionTriggered(); }
+                }
+            }
+        }
+    }
+
+    if !isVertical : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        Rectangle {
+            x: Theme.grid-unit * 3;
+            y: 0px;
+            width: parent.width / 2.15 - Theme.grid-unit * 3;
+            height: max(0px, parent.height - Theme.grid-unit * 3);
+            background: transparent;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.clockHeight;
+                background: transparent;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: root.clockHeight + Theme.grid-unit;
+                width: parent.width;
+                height: root.mediaControlsHeight;
+                background: transparent;
+                visible: root.mediaControlsVisible;
+            }
+        }
+
+        Rectangle {
+            x: parent.width / 2.15;
+            y: root.topPanelHeight;
+            width: max(0px, parent.width - parent.width / 2.15 - Theme.grid-unit);
+            height: max(0px, parent.height - root.topPanelHeight);
+            background: transparent;
+        }
+
+        Rectangle {
+            x: Theme.grid-unit;
+            y: parent.height - root.actionButtonsHeight - Theme.grid-unit;
+            width: max(0px, parent.width - Theme.grid-unit * 2);
+            height: root.actionButtonsHeight;
+            background: transparent;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: root.leftButtonWidth;
+                height: parent.height;
+                background: transparent;
+                visible: root.leftButtonVisible;
+                opacity: root.flickableOpenFactor * 2 < 1 ? 1 - root.flickableOpenFactor * 2 : 0;
+                TouchArea {
+                    clicked => { root.leftActionTriggered(); }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - root.rightButtonWidth;
+                y: 0px;
+                width: root.rightButtonWidth;
+                height: parent.height;
+                background: transparent;
+                visible: root.rightButtonVisible;
+                opacity: root.flickableOpenFactor * 2 < 1 ? 1 - root.flickableOpenFactor * 2 : 0;
+                TouchArea {
+                    clicked => { root.rightActionTriggered(); }
+                }
+            }
+        }
+    }
+}

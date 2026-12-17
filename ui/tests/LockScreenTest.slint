@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component LockScreenTest inherits Window {
+    width: 360px;
+    height: 720px;
+
+    // Authenticator bridge.
+    in-out property <string> infoMessage: "";
+    in-out property <string> errorMessage: "";
+    in-out property <string> prompt: "";
+    in-out property <string> promptForSecret: "";
+    in-out property <string> password: "";
+    in-out property <bool> shouldPrompt: true;
+
+    callback succeeded();
+    callback failed();
+    callback startAuthenticating();
+    callback respond(promptPassword: string);
+
+    // External MobileShell bridge.
+    in-out property <float> drawerOffset: 0;
+    in-out property <string> notificationModelType: "WatchedNotificationsModel";
+    in-out property <bool> showSecondRow: false;
+    in-out property <bool> showDropShadow: true;
+    in-out property <bool> showTime: true;
+    callback drawerOpenRequested();
+
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("assets/tests/assets/background.jpg");
+        image-fit: cover;
+    }
+
+    // The external LockScreen.LockScreen occupies the full window.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+    }
+
+    // External MobileShell.StatusBar geometry and configuration.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: Theme.grid-unit * 1.25;
+        z: 1;
+        background: transparent;
+    }
+
+    // External MobileShell.ActionDrawerOpenSurface.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: Theme.grid-unit * 1.25;
+        z: 1;
+        clicked => {
+            root.drawerOpenRequested();
+        }
+    }
+
+    // External MobileShell.ActionDrawer; shown when offset is nonzero.
+    if root.drawerOffset != 0 : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        z: 1;
+        background: transparent;
+    }
+}

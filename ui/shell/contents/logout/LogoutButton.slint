@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component LogoutButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon-source;
+    in property <length> icon-size: Theme.icon-large;
+    in property <length> font-size: 16px;
+    in property <bool> software-rendering: false;
+    in property <bool> active-focus: false;
+
+    out property <bool> contains-mouse: mouse-area.has-hover;
+
+    callback clicked();
+    callback key-activate();
+
+    background: transparent;
+    width: max(icon-size, label.preferred-width);
+    height: icon-size + label.preferred-height + Theme.small-spacing;
+
+    Image {
+        source: root.icon-source;
+        x: (root.width - root.icon-size) / 2;
+        y: 0px;
+        width: root.icon-size;
+        height: root.icon-size;
+        image-fit: contain;
+    }
+
+    if root.software-rendering : Text {
+        text: root.text;
+        x: (root.width - self.width) / 2 - 1px;
+        y: root.icon-size + Theme.small-spacing - 1px;
+        width: label.width;
+        height: label.height;
+        font-size: root.font-size;
+        color: Theme.background;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    if root.software-rendering : Text {
+        text: root.text;
+        x: (root.width - self.width) / 2 + 1px;
+        y: root.icon-size + Theme.small-spacing - 1px;
+        width: label.width;
+        height: label.height;
+        font-size: root.font-size;
+        color: Theme.background;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    if root.software-rendering : Text {
+        text: root.text;
+        x: (root.width - self.width) / 2 - 1px;
+        y: root.icon-size + Theme.small-spacing + 1px;
+        width: label.width;
+        height: label.height;
+        font-size: root.font-size;
+        color: Theme.background;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    if root.software-rendering : Text {
+        text: root.text;
+        x: (root.width - self.width) / 2 + 1px;
+        y: root.icon-size + Theme.small-spacing + 1px;
+        width: label.width;
+        height: label.height;
+        font-size: root.font-size;
+        color: Theme.background;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    label := Text {
+        text: root.text;
+        x: (root.width - self.width) / 2;
+        y: root.icon-size + Theme.small-spacing;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        font-size: root.font-size;
+        color: Theme.text;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+    }
+
+    mouse-area := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

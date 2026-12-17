@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ScrubTaskItem {
+    icon: image,
+}
+
+export component ScrubOverlay inherits Rectangle {
+    in property <[ScrubTaskItem]> tasks: [];
+    in property <int> tasks-count: root.tasks.length;
+    in property <int> current-task-index: 0;
+    in property <bool> shown: false;
+
+    in property <length> scrub-mode-bottom-margin: 0px;
+    in property <length> opened-y-position: 0px;
+    in property <length> window-width: root.width;
+    in property <length> icon-huge: 64px;
+
+    private property <length> icon-step: Theme.icon-large + Theme.large-spacing * 2;
+    private property <length> right-offset: (root.current-task-index + 0.5) * root.icon-step;
+
+    // the app icons, the current one is centered
+    Rectangle {
+        opacity: root.shown ? 1.0 : 0.0;
+        animate opacity { duration: Theme.long-duration; }
+
+        width: icon-strip.preferred-width;
+        height: icon-strip.preferred-height;
+        y: root.height - root.scrub-mode-bottom-margin - self.height;
+        x: root.width / 2 + root.right-offset - self.width;
+        animate x {
+            duration: Theme.long-duration;
+            easing: ease-out;
+        }
+
+        icon-strip := HorizontalLayout {
+            spacing: Theme.large-spacing * 2;
+
+            for _[i] in root.tasks : Rectangle {
+                private property <int> task-index: root.tasks.length - 1 - i;
+                private property <bool> is-centered-icon: self.task-index == root.current-task-index;
+
+                width: self.is-centered-icon ? root.icon-huge : Theme.icon-large;
+                height: root.icon-huge;
+
+                Image {
+                    width: parent.is-centered-icon ? root.icon-huge : Theme.icon-large;
+                    height: self.width;
+                    y: (parent.height - self.height) / 2;
+                    source: root.tasks[parent.task-index].icon;
+                }
+            }
+        }
+    }
+
+    // arrows, dimmed at the ends of the task list
+    Rectangle {
+        opacity: root.shown ? 1.0 : 0.0;
+        animate opacity { duration: 200ms; }
+
+        width: arrows-row.preferred-width;
+        height: arrows-row.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: root.height - root.opened-y-position / 4 - self.height;
+
+        arrows-row := HorizontalLayout {
+            spacing: 5px;
+
+            Image {
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: @image-url("icons/draw-arrow-back.svg");
+                colorize: #ffffff;
+                opacity: root.current-task-index == 0 ? 0.3 : 1.0;
+                animate opacity {
+                    duration: Theme.long-duration * 2;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
+            }
+
+            Rectangle {
+                width: root.window-width / 4;
+                height: 0px;
+            }
+
+            Image {
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: @image-url("icons/draw-arrow-forward.svg");
+                colorize: #ffffff;
+                opacity: root.current-task-index == root.tasks-count - 1 ? 0.3 : 1.0;
+                animate opacity {
+                    duration: Theme.long-duration * 2;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
+            }
+        }
+    }
+}

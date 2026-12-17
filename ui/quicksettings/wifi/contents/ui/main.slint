@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component WifiQuickSetting inherits Rectangle {
+    in property <bool> wireless-enabled: false;
+    in property <string> wifi-ssid: "";
+
+    out property <string> text: @tr("Wi-Fi");
+    out property <string> status: root.wireless-enabled ? root.wifi-ssid : "";
+    out property <image> icon: root.wireless-enabled
+        ? @image-url("icons/network-wireless.svg")
+        : @image-url("icons/network-wireless-disconnected.svg");
+    out property <brush> icon-color: Theme.text;
+    out property <string> settings-command: "plasma-open-settings kcm_mobile_wifi";
+    out property <bool> enabled: root.wireless-enabled;
+
+    callback enable-wireless(enabled: bool);
+
+    public function toggle() {
+        root.enable-wireless(!root.wireless-enabled);
+    }
+
+    background: transparent;
+}

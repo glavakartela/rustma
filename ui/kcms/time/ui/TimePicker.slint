@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component TimePickerDigit inherits Rectangle {
+    in property <int> value: 0;
+    in property <int> minimum: 0;
+    in property <int> maximum: 59;
+    callback value-modified(value: int);
+
+    width: 56px;
+    height: 44px;
+    background: transparent;
+
+    Text {
+        x: 16px;
+        y: 0;
+        width: 24px;
+        height: parent.height;
+        text: "\{value}";
+        font-size: 20px;
+        color: Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 16px;
+        height: parent.height;
+        clicked => {
+            if (root.value > root.minimum) {
+                root.value-modified(root.value - 1);
+            }
+        }
+    }
+
+    TouchArea {
+        x: 40px;
+        y: 0;
+        width: 16px;
+        height: parent.height;
+        clicked => {
+            if (root.value < root.maximum) {
+                root.value-modified(root.value + 1);
+            }
+        }
+    }
+}
+
+export component TimePicker inherits Rectangle {
+    in-out property <int> hours: 0;
+    in-out property <int> minutes: 0;
+    in property <bool> twelve-hour-time: false;
+
+    width: 56px + colon.width + 56px
+        + Theme.large-spacing * (root.twelve-hour-time ? 5 : 2)
+        + (root.twelve-hour-time ? ampm-label.width : 0px);
+    height: (
+        root.twelve-hour-time
+            && ampm-label.height + Theme.large-spacing * 2 > 44px
+        ? ampm-label.height + Theme.large-spacing * 2
+        : 44px
+    ) + Theme.large-spacing * 2;
+    background: transparent;
+
+    function displayed-hours() -> int {
+        if (root.twelve-hour-time) {
+            return Math.mod(root.hours, 12) == 0 ? 12 : Math.mod(root.hours, 12);
+        }
+        return root.hours;
+    }
+
+    row := HorizontalLayout {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        spacing: Theme.large-spacing;
+        alignment: center;
+
+        TimePickerDigit {
+            value: root.displayed-hours();
+            minimum: root.twelve-hour-time ? 1 : 0;
+            maximum: root.twelve-hour-time ? 12 : 23;
+            value-modified(value) => {
+                if (root.twelve-hour-time) {
+                    if (root.hours >= 12) {
+                        root.hours = Math.mod(value, 12) + 12;
+                    } else {
+                        root.hours = Math.mod(value, 12);
+                    }
+                } else {
+                    root.hours = value;
+                }
+            }
+        }
+
+        colon := Text {
+            text: ":";
+            font-size: 20px;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+
+        TimePickerDigit {
+            value: root.minutes;
+            minimum: 0;
+            maximum: 59;
+            value-modified(value) => {
+                root.minutes = value;
+            }
+        }
+
+        if root.twelve-hour-time: Rectangle {
+            width: ampm-label.width + Theme.large-spacing * 2;
+            height: ampm-label.height + Theme.large-spacing * 2;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: ampm-area.has-hover ? Theme.highlight : Theme.background-alt;
+            background: ampm-area.pressed ? Theme.background-alt : Theme.background;
+
+            ampm-label := Text {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                text: root.hours < 12 ? "AM" : "PM";
+                font-size: 18px;
+                color: Theme.text;
+            }
+
+            ampm-area := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    if (root.hours >= 12) {
+                        root.hours -= 12;
+                    } else {
+                        root.hours += 12;
+                    }
+                }
+            }
+        }
+    }
+}

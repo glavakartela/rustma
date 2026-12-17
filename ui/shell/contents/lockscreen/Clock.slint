@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Clock inherits Rectangle {
+    in property <TextHorizontalAlignment> layout-alignment: TextHorizontalAlignment.left;
+    in property <string> time-text: "";
+    in property <string> date-text: "";
+    in property <bool> is-system-24-hour-format: true;
+
+    preferred-width: clock-column.preferred-width;
+    preferred-height: clock-column.preferred-height;
+
+    clock-column := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: self.preferred-height;
+        spacing: 0px;
+
+        Text {
+            text: root.time-text;
+            color: #ffffff;
+            opacity: 0.9;
+            horizontal-alignment: root.layout-alignment;
+            font-weight: 500;
+            font-size: 64pt;
+        }
+
+        Text {
+            text: root.date-text;
+            color: #ffffff;
+            opacity: 0.9;
+            horizontal-alignment: root.layout-alignment;
+            font-weight: 700;
+            font-size: 12pt;
+        }
+    }
+}

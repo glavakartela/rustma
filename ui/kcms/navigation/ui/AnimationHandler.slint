@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Luis Büchi <luis.buechi@kdemail.net>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct AnimationState {
+    duration: int,
+    running: bool,
+}
+
+export component AnimationHandler inherits Rectangle {
+    // intended to be used in delays, makes the next step run immediately (as long as duration isn't longer than this value)
+    out property <int> immediate: -1000000;
+
+    // list of animations to play
+    in property <[AnimationState]> animations;
+
+    // time delay between animation steps (in ms), if negative it will start the next animation that many ms before the end of the current
+    in property <[int]> delays;
+    in property <int> end-timeout;
+
+    private property <int> step: 0;
+    private property <bool> started-step: false;
+
+    in-out property <bool> running: false;
+    in-out property <bool> has-finished: false;
+
+    callback finished();
+    callback start-animation(index: int);
+    callback stop-animation(index: int);
+    callback stop-all-animations();
+    callback log-error(message: string);
+
+    loop-timer := Timer {
+        interval: 100ms;
+        running: false;
+
+        triggered => {
+            self.running = false;
+            root.body();
+        }
+    }
+
+    step-timer := Timer {
+        interval: 1000ms;
+        running: false;
+
+        triggered => {
+            self.running = false;
+            root.started-step = false;
+            root.step += 1;
+            root.body();
+        }
+    }
+
+    public function start() {
+        if (root.animations.length != (root.delays.length + 1)) {
+            root.log-error("[Gesture Tutorial] Animation and delay list lengths don't match! Delays should be one shorter.");
+            return;
+        }
+        if (root.running) {
+            root.stop-all-animations();
+            step-timer.running = false;
+            loop-timer.running = false;
+        }
+        root.step = 0;
+        root.started-step = false;
+        root.has-finished = false;
+        root.running = true;
+        root.body();
+    }
+
+    public function stop() {
+        if (!root.running) {
+            return;
+        }
+
+        root.running = false;
+        loop-timer.running = false;
+        step-timer.running = false;
+
+        if (root.step >= 0 && root.step < root.animations.length) {
+            root.stop-animation(root.step);
+        }
+    }
+
+    function body() {
+        if (root.step >= root.animations.length) {
+            root.has-finished = true;
+            root.running = false;
+            root.finished();
+            return;
+        }
+
+        if (!root.animations[root.step].running && !root.started-step) {
+            root.started-step = true;
+            root.start-animation(root.step);
+            if (root.step < root.delays.length && root.delays[root.step] < 0) {
+                step-timer.interval = max(0, root.animations[root.step].duration + root.delays[root.step]) * 1ms;
+                step-timer.running = true;
+            } else {
+                loop-timer.interval = root.animations[root.step].duration * 1ms;
+                loop-timer.running = true;
+            }
+        } else if (!root.animations[root.step].running && !step-timer.running) {
+            if (root.step < root.delays.length) {
+                step-timer.interval = root.delays[root.step] * 1ms;
+            } else {
+                step-timer.interval = root.end-timeout * 1ms;
+            }
+            step-timer.running = true;
+        } else {
+            loop-timer.running = true;
+        }
+    }
+}

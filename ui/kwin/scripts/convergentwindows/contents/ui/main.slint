@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct WindowRect {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+export struct KWinWindow {
+    id: string,
+    resource-class: string,
+    normal-window: bool,
+    full-screen: bool,
+    maximizable: bool,
+    no-border: bool,
+    output: string,
+    has-desktop: bool,
+    first-desktop: int,
+    frame-geometry: WindowRect,
+}
+
+export component Main inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    visible: false;
+
+    in-out property <KWinWindow> current-window;
+    in property <bool> convergence-mode-enabled: false;
+    in property <[KWinWindow]> workspace-windows: [];
+
+    callback run(window: KWinWindow);
+    callback on-full-screen-changed();
+    callback on-maximized-changed();
+    callback on-convergence-mode-enabled-changed();
+    callback on-window-added(window: KWinWindow);
+    callback on-window-activated(window: KWinWindow);
+    callback on-screens-changed();
+
+    callback set-window-no-border(window-id: string, no-border: bool);
+    callback set-window-frame-geometry(window-id: string, rect: WindowRect);
+    callback set-window-maximize(window-id: string, horizontally: bool, vertically: bool);
+    callback workspace-client-area-maximize(output: string, desktop: int) -> WindowRect;
+    callback connect-interactive-move-resize-finished(window-id: string);
+
+    function should-manage-window(window: KWinWindow) -> bool {
+        return window.normal-window && window.resource-class != "xwaylandvideobridge";
+    }
+}

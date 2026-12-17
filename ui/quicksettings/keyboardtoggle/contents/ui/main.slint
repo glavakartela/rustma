@@ -1,0 +1,109 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component KeyboardToggle inherits Rectangle {
+    in property <bool> keyboard-available: false;
+    in-out property <bool> keyboard-enabled: false;
+    in property <string> settings-command: "plasma-open-settings kcm_mobile_onscreenkeyboard";
+
+    out property <string> text: "Virtual Keyboard";
+    out property <string> status: !root.keyboard-available
+        ? "Tap to open settings"
+        : (root.keyboard-enabled ? "On" : "Off");
+    out property <bool> setting-enabled: root.keyboard-enabled && root.keyboard-available;
+
+    callback toggle();
+    callback execute-command(command: string);
+    callback set-keyboard-enabled(enabled: bool);
+    callback open-settings(command: string);
+
+    private property <bool> long-pressed: false;
+
+    min-height: Theme.grid-unit * 3;
+    border-radius: Theme.corner-radius;
+    background: root.setting-enabled ? Theme.highlight : Theme.background-alt;
+    border-width: 1px;
+    border-color: root.setting-enabled ? Theme.highlight : Theme.disabled-text;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+    animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+    hold-timer := Timer {
+        interval: 600ms;
+        running: ta.pressed && !root.long-pressed;
+        triggered => {
+            root.long-pressed = true;
+            root.open-settings(root.settings-command);
+        }
+    }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        padding: Theme.small-spacing * 2;
+        spacing: Theme.small-spacing * 2;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: @image-url("icons/input-keyboard-virtual.svg");
+                colorize: root.setting-enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 0px;
+
+            Text {
+                text: root.text;
+                color: root.setting-enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.status;
+                color: root.setting-enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+            }
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.long-pressed = false;
+            }
+        }
+
+        clicked => {
+            if (!root.long-pressed) {
+                if (!root.keyboard-available) {
+                    root.execute-command("plasma-open-settings kcm_virtualkeyboard");
+                } else {
+                    root.keyboard-enabled = !root.keyboard-enabled;
+                    root.set-keyboard-enabled(root.keyboard-enabled);
+                }
+                root.toggle();
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            root.opacity: 0.85;
+            in { animate root.opacity { duration: Theme.very-short-duration; } }
+            out { animate root.opacity { duration: Theme.very-short-duration; } }
+        }
+    ]
+}

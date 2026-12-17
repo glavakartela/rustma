@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component TimePickerSpinBoxButton inherits Rectangle {
+    in property <bool> is-end: false;
+    in property <bool> is-start: false;
+    in property <bool> enabled: true;
+    in property <image> icon;
+
+    callback clicked();
+
+    private property <bool> repeat-started: false;
+    private property <bool> did-repeat: false;
+    private property <bool> key-down: false;
+    private property <bool> down: ta.pressed || root.key-down;
+
+    min-width: Theme.icon-small;
+    min-height: Theme.grid-unit * 2;
+    preferred-width: Theme.icon-small + Theme.small-spacing * 2;
+    preferred-height: Theme.grid-unit * 2;
+
+    background: root.down ? Theme.background-alt : Theme.background;
+    border-width: 1px;
+    border-color: (root.enabled && (focus-scope.has-focus || ta.has-hover || root.down))
+        ? Theme.highlight
+        : Theme.background.mix(Theme.text, 0.15);
+    border-top-left-radius: root.is-start ? 4px : 0px;
+    border-top-right-radius: root.is-start ? 4px : 0px;
+    border-bottom-left-radius: root.is-end ? 4px : 0px;
+    border-bottom-right-radius: root.is-end ? 4px : 0px;
+
+    focus-scope := FocusScope {
+        enabled: root.enabled;
+
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.key-down = true;
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+
+        key-released(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.key-down = false;
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    Image {
+        source: root.icon;
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: root.enabled ? Theme.text : Theme.disabled-text;
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.repeat-started = false;
+                root.did-repeat = false;
+            }
+        }
+
+        clicked => {
+            if (!root.did-repeat) {
+                root.clicked();
+            }
+            root.repeat-started = false;
+            root.did-repeat = false;
+        }
+    }
+
+    delay-timer := Timer {
+        interval: 300ms;
+        running: root.enabled && ta.pressed && !root.repeat-started;
+        triggered => {
+            root.repeat-started = true;
+            root.did-repeat = true;
+            root.clicked();
+        }
+    }
+
+    repeat-timer := Timer {
+        interval: 100ms;
+        running: root.enabled && ta.pressed && root.repeat-started;
+        triggered => {
+            root.did-repeat = true;
+            root.clicked();
+        }
+    }
+}

@@ -1,0 +1,69 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component FlashlightQuickSetting inherits Rectangle {
+    in property <string> text: "Flashlight";
+    in property <bool> torch-enabled: false;
+    in property <bool> available: true;
+
+    out property <bool> enabled: root.torch-enabled;
+    out property <image> icon: root.torch-enabled
+        ? @image-url("icons/flashlight-on.svg")
+        : @image-url("icons/flashlight-off.svg");
+
+    callback toggle-torch();
+
+    visible: root.available;
+    clip: true;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.highlight : Theme.background-alt;
+    background: root.enabled ? Theme.highlight : Theme.background;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+    animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+    HorizontalLayout {
+        padding: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.highlighted-text : Theme.text;
+            font-weight: 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.available;
+        clicked => {
+            root.toggle-torch();
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            root.opacity: 0.75;
+            in {
+                animate root.opacity { duration: Theme.very-short-duration; }
+            }
+        }
+    ]
+}

@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct LockScreenState {
+    is-keyboard-mode: bool,
+    password: string,
+    pin-label: string,
+}
+
+component PasswordBar inherits Rectangle {
+    in property <LockScreenState> lock-screen-state;
+    in property <bool> is-keypad-open: false;
+    in property <bool> enabled: false;
+}
+
+component KeypadButton inherits Rectangle {
+    in property <string> key;
+    in property <bool> enabled: true;
+    in property <duration> animation-delay: 0ms;
+    in property <string> accessible-name: "";
+    in property <image> icon-source;
+
+    callback clicked();
+    callback press-and-hold();
+    callback button-vibrate();
+
+    private property <bool> is-action: root.key == "R" || root.key == "E";
+    private property <float> resting-opacity: root.is-action ? 0.0 : 0.2;
+    private property <bool> held: false;
+
+    visible: root.key != "";
+    border-radius: self.width / 2;
+    background: rgba(255, 255, 255, ta.pressed ? 0.5 : root.resting-opacity);
+    opacity: root.enabled ? 1.0 : 0.0;
+
+    animate opacity {
+        duration: 300ms;
+        delay: root.animation-delay;
+    }
+
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.clicked();
+        }
+    }
+
+    hold-timer := Timer {
+        interval: 800ms;
+        running: root.key == "R" && root.enabled && ta.pressed && !root.held;
+        triggered => {
+            root.held = true;
+            root.button-vibrate();
+            root.press-and-hold();
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.held = false;
+                root.button-vibrate();
+            }
+        }
+
+        clicked => {
+            if (!root.held) {
+                root.clicked();
+            }
+        }
+    }
+
+    if !root.is-action : Text {
+        text: root.key;
+        font-size: 18pt;
+        color: #ffffff;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+
+    if root.is-action : Image {
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        source: root.icon-source;
+        colorize: Theme.text;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component Keypad inherits Rectangle {
+    in property <float> open-progress: 0.0;
+    in property <LockScreenState> lock-screen-state: {
+        is-keyboard-mode: false,
+        password: "",
+        pin-label: "",
+    };
+    in property <string> backspace-label: "Backspace";
+    in property <string> enter-label: "Enter";
+    in property <image> edit-clear-icon: @image-url("icons/edit-clear.svg");
+    in property <image> go-next-icon: @image-url("icons/go-next.svg");
+
+    out property <bool> is-keypad-open: root.open-progress >= 0.9;
+    out property <bool> password-bar-enabled: root.open-progress >= 0.8;
+
+    callback haptics-button-vibrate();
+    callback password-backspace();
+    callback password-enter();
+    callback password-key-press(string);
+    callback password-clear();
+
+    private property <length> intended-width: Theme.grid-unit * 14;
+    private property <length> cell-length: (root.intended-width - Theme.grid-unit * 2) / 3;
+    private property <bool> is-vertical: root.height > Theme.grid-unit * 25;
+    private property <bool> buttons-enabled: root.open-progress >= 0.8 && !root.lock-screen-state.is-keyboard-mode;
+
+    private property <length> vertical-container-height: header.height + Theme.grid-unit * 2 + keypad-grid.height;
+    private property <length> vertical-container-y: (root.height - root.vertical-container-height) / 2;
+    private property <length> horizontal-container-width: header.width + Theme.grid-unit * 2 + keypad-grid.width;
+    private property <length> horizontal-container-x: (root.width - root.horizontal-container-width) / 2;
+
+    header := VerticalLayout {
+        width: Theme.grid-unit * 14;
+        spacing: Theme.grid-unit;
+        padding-top: root.is-vertical ? Theme.grid-unit * 3 : 0px;
+        x: (root.width - self.width) / 2;
+        y: root.vertical-container-y;
+
+        description-label := Text {
+            text: root.lock-screen-state.pin-label;
+            font-size: 12pt;
+            font-weight: 700;
+            color: #ffffff;
+            horizontal-alignment: center;
+            opacity: root.lock-screen-state.password == "" ? 1.0 : 0.0;
+
+            animate opacity {
+                duration: Theme.short-duration;
+            }
+        }
+
+        password-bar := PasswordBar {
+            width: Theme.grid-unit * 14;
+            height: Theme.grid-unit * 2.5;
+            lock-screen-state: root.lock-screen-state;
+            is-keypad-open: root.is-keypad-open;
+            enabled: root.password-bar-enabled;
+        }
+    }
+
+    keypad-grid := GridLayout {
+        spacing: Theme.grid-unit;
+        width: root.intended-width;
+        height: Theme.grid-unit * 22;
+        x: root.is-vertical ? (root.width - self.width) / 2 : root.horizontal-container-x + header.width + Theme.grid-unit * 2;
+        y: root.is-vertical ? root.vertical-container-y + header.height + Theme.grid-unit * 2 : (root.height - self.height) / 2;
+
+        Row {
+            for item in [
+                { key: "1", idx: 0 },
+                { key: "2", idx: 1 },
+                { key: "3", idx: 2 },
+            ] : KeypadButton {
+                width: root.cell-length;
+                height: root.cell-length;
+                key: item.key;
+                enabled: root.buttons-enabled;
+                animation-delay: 20ms * item.idx;
+                accessible-name: item.key;
+                icon-source: root.go-next-icon;
+                button-vibrate => { root.haptics-button-vibrate(); }
+                clicked => { root.password-key-press(item.key); }
+            }
+        }
+
+        Row {
+            for item in [
+                { key: "4", idx: 3 },
+                { key: "5", idx: 4 },
+                { key: "6", idx: 5 },
+            ] : KeypadButton {
+                width: root.cell-length;
+                height: root.cell-length;
+                key: item.key;
+                enabled: root.buttons-enabled;
+                animation-delay: 20ms * item.idx;
+                accessible-name: item.key;
+                icon-source: root.go-next-icon;
+                button-vibrate => { root.haptics-button-vibrate(); }
+                clicked => { root.password-key-press(item.key); }
+            }
+        }
+
+        Row {
+            for item in [
+                { key: "7", idx: 6 },
+                { key: "8", idx: 7 },
+                { key: "9", idx: 8 },
+            ] : KeypadButton {
+                width: root.cell-length;
+                height: root.cell-length;
+                key: item.key;
+                enabled: root.buttons-enabled;
+                animation-delay: 20ms * item.idx;
+                accessible-name: item.key;
+                icon-source: root.go-next-icon;
+                button-vibrate => { root.haptics-button-vibrate(); }
+                clicked => { root.password-key-press(item.key); }
+            }
+        }
+
+        Row {
+            for item in [
+                { key: "R", idx: 9 },
+                { key: "0", idx: 10 },
+                { key: "E", idx: 11 },
+            ] : KeypadButton {
+                width: root.cell-length;
+                height: root.cell-length;
+                key: item.key;
+                enabled: root.buttons-enabled;
+                animation-delay: 20ms * item.idx;
+                accessible-name: item.key == "R" ? root.backspace-label : (item.key == "E" ? root.enter-label : item.key);
+                icon-source: item.key == "R" ? root.edit-clear-icon : root.go-next-icon;
+                button-vibrate => { root.haptics-button-vibrate(); }
+                clicked => {
+                    if (item.key == "R") {
+                        root.password-backspace();
+                    } else if (item.key == "E") {
+                        root.password-enter();
+                    } else {
+                        root.password-key-press(item.key);
+                    }
+                }
+                press-and-hold => {
+                    if (item.key == "R") {
+                        root.password-clear();
+                    }
+                }
+            }
+        }
+    }
+
+    states [
+        vertical-keypad when root.is-vertical && !root.lock-screen-state.is-keyboard-mode : {
+            header.x: (root.width - header.width) / 2;
+            header.y: root.vertical-container-y;
+            in {
+                animate header.y {
+                    duration: root.open-progress > 0.5 ? 300ms : 0ms;
+                    easing: cubic-bezier(0, 0.55, 0.45, 1);
+                }
+            }
+        }
+        vertical-keyboard when root.is-vertical && root.lock-screen-state.is-keyboard-mode : {
+            header.x: (root.width - header.width) / 2;
+            header.y: root.vertical-container-y + (root.vertical-container-height - header.height) / 2 - Theme.grid-unit * 3;
+            in {
+                animate header.y {
+                    duration: root.open-progress > 0.5 ? 300ms : 0ms;
+                    easing: cubic-bezier(0, 0.55, 0.45, 1);
+                }
+            }
+        }
+        horizontal-keypad when !root.is-vertical && !root.lock-screen-state.is-keyboard-mode : {
+            header.x: root.horizontal-container-x;
+            header.y: (root.height - header.height) / 2;
+            in {
+                animate header.x {
+                    duration: root.open-progress > 0.5 ? 300ms : 0ms;
+                    easing: cubic-bezier(0, 0.55, 0.45, 1);
+                }
+            }
+        }
+        horizontal-keyboard when !root.is-vertical && root.lock-screen-state.is-keyboard-mode : {
+            header.x: root.horizontal-container-x + (root.horizontal-container-width - header.width) / 2;
+            header.y: (root.height - header.height) / 2;
+            in {
+                animate header.x {
+                    duration: root.open-progress > 0.5 ? 300ms : 0ms;
+                    easing: cubic-bezier(0, 0.55, 0.45, 1);
+                }
+            }
+        }
+    ]
+}

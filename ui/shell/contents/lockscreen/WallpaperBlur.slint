@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component WallpaperBlur inherits Rectangle {
+    background: transparent;
+
+    in property <image> source;
+    in property <bool> autoPaddingEnabled: false;
+    in property <bool> blurEnabled: true;
+    in property <float> blurMax: 50;
+    in property <float> blur: 1.0;
+
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+    }
+}

@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+// Raise panel window over the lockscreen when it is shown
+export component LockscreenOverlay inherits Rectangle {
+    visible: false;
+    width: 0px;
+    height: 0px;
+
+    in property <bool> has-window: false;
+    in property <bool> lockscreen-active: false;
+    in-out property <bool> raise-lockscreen-initialized: false;
+
+    callback raise-lockscreen-initialize-overlay();
+    callback raise-lockscreen-raise-overlay();
+
+    callback raise-overlay();
+    raise-overlay => {
+        if (root.lockscreen-active) {
+            root.raise-lockscreen-raise-overlay();
+        }
+    }
+
+    callback initialize-lockscreen-overlay();
+    initialize-lockscreen-overlay => {
+        if (root.has-window) {
+            root.raise-lockscreen-initialize-overlay();
+            root.raise-overlay();
+        }
+    }
+
+    callback window-changed();
+    window-changed => {
+        if (root.has-window && !root.raise-lockscreen-initialized) {
+            root.initialize-lockscreen-overlay();
+        }
+    }
+
+    callback lockscreen-locked();
+    lockscreen-locked => {
+        root.raise-overlay();
+    }
+}

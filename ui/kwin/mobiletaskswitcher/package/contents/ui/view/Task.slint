@@ -1,0 +1,247 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Task inherits Rectangle {
+    in property <length> task-switcher-height: 800px;
+    in property <length> preview-width: 240px;
+    in property <length> preview-height: 400px;
+
+    in property <image> window-icon;
+    in property <string> window-caption;
+    in property <int> window-internal-id: 0;
+    in property <image> window-thumbnail;
+    in-out property <bool> window-minimized: false;
+
+    in property <int> current-index: 0;
+    in-out property <bool> show-header: true;
+    in-out property <float> darken: 0.0;
+
+    out property <length> drag-offset: -control.y;
+    out property <bool> interacting-active: ta.pressed && root.passed-drag-threshold;
+
+    callback close-app();
+    callback activate-app();
+    callback minimize-app();
+
+    private property <length> drag-threshold: 5px;
+    private property <length> start-position: 0px;
+    private property <bool> has-start-position: false;
+    private property <bool> passed-drag-threshold: false;
+    private property <bool> moving-up: false;
+    private property <length> old-y: 0px;
+    private property <length> drag-y: 0px;
+    private property <bool> dismissing: false;
+    private property <bool> waiting-close: false;
+    private property <bool> waiting-unclose: false;
+
+    opacity: clamp(1.0 - (root.task-switcher-height > 0px ? root.drag-offset / root.task-switcher-height : 0.0), 0.0, 1.0);
+
+    dismiss-timer := Timer {
+        interval: Theme.long-duration;
+        running: root.waiting-close;
+        triggered => {
+            root.waiting-close = false;
+            root.close-app();
+            root.waiting-unclose = true;
+        }
+    }
+
+    unclose-timer := Timer {
+        interval: 3000ms;
+        running: root.waiting-unclose;
+        triggered => {
+            root.waiting-unclose = false;
+            root.dismissing = false;
+        }
+    }
+
+    ta := TouchArea {
+        width: root.width;
+        height: root.height;
+        mouse-cursor: pointer;
+
+        clicked => {
+            if !root.passed-drag-threshold {
+                root.activate-app();
+            }
+        }
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.waiting-close = false;
+                root.waiting-unclose = false;
+                root.dismissing = false;
+                root.has-start-position = false;
+                root.passed-drag-threshold = false;
+                root.moving-up = false;
+                root.drag-y = control.y;
+                root.old-y = control.y;
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                if root.moving-up && root.drag-y < -Theme.grid-unit * 2 {
+                    root.dismissing = true;
+                    root.waiting-close = true;
+                } else {
+                    root.dismissing = false;
+                }
+            }
+        }
+
+        moved => {
+            if ta.pressed {
+                if !root.has-start-position {
+                    root.start-position = ta.mouse-y;
+                    root.has-start-position = true;
+                }
+
+                root.drag-y = min(0px, ta.mouse-y - root.start-position);
+                root.moving-up = root.drag-y < root.old-y;
+                root.old-y = root.drag-y;
+
+                if !root.passed-drag-threshold && abs(root.drag-y) > root.drag-threshold {
+                    root.passed-drag-threshold = true;
+                }
+            }
+        }
+    }
+
+    control := Rectangle {
+        x: 0px;
+        width: root.width;
+        height: root.height;
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            app-header := Rectangle {
+                vertical-stretch: 1;
+                min-height: max(0px, control.height - app-view.height);
+                opacity: root.show-header ? 1.0 : 0.0;
+
+                animate opacity {
+                    duration: Theme.short-duration;
+                }
+
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: Theme.small-spacing * 2;
+
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+
+                        Image {
+                            width: Theme.icon-small-medium;
+                            height: Theme.icon-small-medium;
+                            source: root.window-icon;
+                            image-fit: contain;
+                        }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        text: root.window-caption;
+                        color: #ffffff;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        z: 99;
+
+                        close-button := Rectangle {
+                            width: Theme.icon-small-medium + Theme.small-spacing * 2;
+                            height: Theme.icon-small-medium + Theme.small-spacing * 2;
+                            border-radius: Theme.corner-radius;
+                            background: close-ta.pressed ? Theme.highlight.with-alpha(0.3) : (close-ta.has-hover ? Theme.highlight.with-alpha(0.15) : transparent);
+
+                            close-ta := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.close-app();
+                                }
+                            }
+
+                            Image {
+                                width: Theme.icon-small-medium;
+                                height: Theme.icon-small-medium;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                source: @image-url("icons/window-close.svg");
+                                colorize: Theme.highlighted-text;
+                            }
+                        }
+                    }
+                }
+            }
+
+            app-view := Rectangle {
+                width: root.preview-width;
+                height: root.preview-height;
+                vertical-stretch: 0;
+                horizontal-stretch: 0;
+                border-radius: Theme.large-spacing;
+                background: rgba(0, 0, 0, 0.2);
+                clip: true;
+
+                private property <float> zoom-scale: ta.pressed ? 0.95 : 1.0;
+                animate zoom-scale {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+                }
+                transform-scale: self.zoom-scale;
+
+                item := Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+
+                    thumb-source := Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.window-thumbnail;
+                        image-fit: fill;
+                    }
+
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: #000000;
+                        opacity: clamp(root.darken, 0.0, 1.0);
+                    }
+                }
+            }
+        }
+    }
+
+    states [
+        dragging when ta.pressed : {
+            control.y: root.drag-y;
+        }
+        dismissing when !ta.pressed && root.dismissing : {
+            control.y: -control.height;
+            in {
+                animate control.y {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+            }
+        }
+        idle when !ta.pressed && !root.dismissing : {
+            control.y: 0px;
+            in {
+                animate control.y {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+                }
+            }
+        }
+    ]
+}

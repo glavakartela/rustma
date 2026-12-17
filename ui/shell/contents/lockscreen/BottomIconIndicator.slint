@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BottomIconIndicator inherits Rectangle {
+    in property <bool> is-fingerprint-supported: false;
+    in property <length> flickable-position: 0px;
+
+    preferred-width: root.is-fingerprint-supported ? Theme.icon-medium : Theme.icon-small;
+    preferred-height: root.is-fingerprint-supported
+        ? (Theme.icon-medium + Theme.grid-unit * 2 + root.flickable-position * 0.5)
+        : Theme.icon-small;
+
+    if !root.is-fingerprint-supported : Image {
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        source: @image-url("icons/arrow-up.svg");
+        colorize: Theme.text;
+    }
+
+    if root.is-fingerprint-supported : Image {
+        width: Theme.icon-medium;
+        height: Theme.icon-medium;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - (Theme.grid-unit * 2 + root.flickable-position * 0.5);
+        source: @image-url("icons/fingerprint-symbolic.svg");
+        colorize: Theme.text;
+    }
+}

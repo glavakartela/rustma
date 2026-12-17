@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Button, ComboBox } from "std-widgets.slint";
+
+export component WaydroidInitialConfigurationForm inherits Rectangle {
+    in property <[string]> system-type-names: ["Vanilla", "GAPPS"];
+    in-out property <int> current-system-type-index: 0;
+    callback initialize-waydroid(system-type-index: int, system-type-name: string);
+
+    VerticalLayout {
+        spacing: Theme.small-spacing;
+        alignment: start;
+
+        // FormCard.FormHeader
+        HorizontalLayout {
+            padding-left: Theme.large-spacing;
+            padding-right: Theme.large-spacing;
+            padding-top: Theme.large-spacing;
+            padding-bottom: Theme.small-spacing;
+
+            Text {
+                text: "Initial configuration";
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+        }
+
+        // FormCard.FormCard
+        Rectangle {
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            clip: true;
+
+            VerticalLayout {
+                // FormCard.FormComboBoxDelegate
+                HorizontalLayout {
+                    padding-left: Theme.large-spacing;
+                    padding-right: Theme.large-spacing;
+                    padding-top: Theme.small-spacing;
+                    padding-bottom: Theme.small-spacing;
+                    spacing: Theme.large-spacing;
+
+                    Text {
+                        text: "System type";
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+
+                    system-type := ComboBox {
+                        model: root.system-type-names;
+                        current-index <=> root.current-system-type-index;
+                        horizontal-stretch: 0;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: Theme.small-spacing;
+            alignment: center;
+
+            Button {
+                text: "Configure Waydroid";
+                enabled: system-type.current-index >= 0 && system-type.current-index < root.system-type-names.length;
+                clicked => {
+                    root.initialize-waydroid(system-type.current-index, system-type.current-value);
+                }
+            }
+        }
+    }
+}

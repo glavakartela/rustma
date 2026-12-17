@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ScreenshotQuickSetting inherits Rectangle {
+    in property <string> text: "Screenshot";
+    in property <string> status: "Tap to screenshot";
+    in property <image> icon: @image-url("icons/view-fullscreen-symbolic.svg");
+    in-out property <bool> enabled: false;
+    in-out property <bool> screenshot-requested: false;
+
+    private property <bool> timer-running: false;
+
+    callback close-action-drawer();
+    callback take-screenshot();
+
+    public function toggle() {
+        root.screenshot-requested = true;
+        root.close-action-drawer();
+    }
+
+    public function on-is-action-drawer-open-changed(visible: bool) {
+        if (!visible && root.screenshot-requested) {
+            root.screenshot-requested = false;
+            root.timer-running = false;
+            root.timer-running = true;
+        }
+    }
+
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        Rectangle {
+            width: Theme.icon-small-medium;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                y: (parent.height - self.height) / 2;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing / 2;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+            }
+        }
+    }
+
+    touch-area := TouchArea {
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    // HACK: KWin's fade effect may have the window ending up being in the screenshot if taken too fast
+    screenshot-timer := Timer {
+        interval: 500ms;
+        running: root.timer-running;
+        triggered => {
+            root.timer-running = false;
+            root.take-screenshot();
+        }
+    }
+}

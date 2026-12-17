@@ -1,0 +1,62 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Desktop inherits Rectangle {
+    background: transparent;
+
+    in property <bool> has-containment: false;
+    in property <length> available-screen-x: 0px;
+    in property <length> available-screen-y: 0px;
+    in property <length> available-screen-width: 0px;
+    in property <length> available-screen-height: 0px;
+
+    in property <bool> used-in-accent-color: false;
+    in property <image> wallpaper-image;
+    in property <color> wallpaper-plugin-color: transparent;
+
+    out property <length> widget-explorer-y:
+        root.has-containment ? root.available-screen-y : 0px;
+    out property <length> widget-explorer-height:
+        root.has-containment ? root.available-screen-height : root.height;
+    out property <length> widget-explorer-width: root.width;
+    out property <length> widget-explorer-top-panel-height:
+        root.has-containment ? root.available-screen-y : 0px;
+    out property <length> widget-explorer-bottom-panel-height:
+        root.height - (root.widget-explorer-height + root.widget-explorer-y);
+    out property <length> widget-explorer-left-panel-width:
+        root.has-containment ? root.available-screen-x : 0px;
+    out property <length> widget-explorer-right-panel-width:
+        root.width - (root.available-screen-width + root.available-screen-x);
+
+    callback initialize_shell_singletons();
+    callback toggle_widget_explorer();
+    callback update_wallpaper_colors(wallpaper: image, plugin_color: color);
+    callback set_wallpaper_color_sampling_enabled(enabled: bool);
+
+    initialization_timer := Timer {
+        interval: 1ms;
+        running: true;
+        triggered => {
+            root.initialize_shell_singletons();
+            initialization_timer.running = false;
+        }
+    }
+
+    changed used-in-accent-color => {
+        root.set_wallpaper_color_sampling_enabled(root.used-in-accent-color);
+    }
+
+    changed wallpaper-image => {
+        if root.used-in-accent-color {
+            root.update_wallpaper_colors(root.wallpaper-image, root.wallpaper-plugin-color);
+        }
+    }
+
+    changed wallpaper-plugin-color => {
+        if root.used-in-accent-color {
+            root.update_wallpaper_colors(root.wallpaper-image, root.wallpaper-plugin-color);
+        }
+    }
+}

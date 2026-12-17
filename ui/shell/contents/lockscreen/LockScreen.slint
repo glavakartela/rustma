@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2019 Nicolas Fella <nicolas.fella@gmx.de>
+// SPDX-FileCopyrightText: 2021-2024 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct LockScreenStateData {
+    is-keyboard-mode: bool,
+    password: string,
+    can-be-unlocked: bool,
+}
+
+export struct NotificationItem {
+    id: int,
+    summary: string,
+    body: string,
+    application-name: string,
+    icon: image,
+}
+
+component WallpaperBlur inherits Rectangle {
+    in property <image> source;
+}
+
+component FlickContainer inherits Rectangle {
+    in-out property <length> position: 0px;
+    in property <duration> animation-duration: Theme.very-long-duration;
+    in property <length> keypad-height: Theme.grid-unit * 20;
+    in-out property <bool> moving-up: false;
+    out property <float> open-factor: clamp(self.position / max(1px, self.keypad-height), 0.0, 1.0);
+
+    callback opened();
+    callback open-factor-changed();
+
+    public function go-to-open-position() {
+        self.moving-up = true;
+        self.position = self.keypad-height;
+        self.open-factor-changed();
+        self.opened();
+    }
+
+    public function go-to-close-position() {
+        self.moving-up = false;
+        self.position = 0px;
+        self.open-factor-changed();
+    }
+
+    animate position { duration: root.animation-duration; }
+
+    @children
+}
+
+component BottomIconIndicator inherits Rectangle {
+    in property <LockScreenStateData> lock-screen-state;
+}
+
+component Keypad inherits Rectangle {
+    in property <float> open-progress: 0.0;
+    in property <LockScreenStateData> lock-screen-state;
+}
+
+component LockScreenContent inherits Rectangle {
+    in property <bool> is-vertical: true;
+    in property <LockScreenStateData> lock-screen-state;
+    in property <[NotificationItem]> notifications-model: [];
+    in-out property <bool> scroll-lock: false;
+
+    callback notifications-shown-changed(shown: bool);
+    callback password-requested();
+}
+
+/**
+ * Lockscreen component that is loaded after the device is locked.
+ */
+export component LockScreen inherits Rectangle {
+    in-out property <LockScreenStateData> lock-screen-state: {
+        is-keyboard-mode: false,
+        password: "",
+        can-be-unlocked: false,
+    };
+    in property <[NotificationItem]> notif-model: [];
+    in property <image> wallpaper;
+    in property <string> screen-name;
+    in property <bool> double-tap-wakeup: true;
+
+    // Only show widescreen mode for short height devices (ex. phone landscape)
+    out property <bool> is-widescreen: root.height < Theme.grid-unit * 25 && (root.height < root.width * 0.75);
+    in-out property <bool> notifications-shown: false;
+
+    private property <bool> wallpaper-loader-active: false;
+    private property <bool> awaiting-double-tap: false;
+
+    // Backend callbacks
+    callback quit-requested();
+    callback reset-password();
+    callback trigger-lock();
+    callback password-bar-clear();
+    callback password-bar-key-press(text: string);
+    callback password-bar-focus();
+
+    // Backend event entry points (replacing QML Connections / DPMSUtil)
+    public function on-open-lock-screen-keypad-requested() {
+        flickable.go-to-open-position();
+    }
+
+    public function on-password-changed() {
+        if (root.lock-screen-state.password != "") {
+            flickable.go-to-open-position();
+        }
+    }
+
+    public function on-can-be-unlocked-changed() {
+        if (root.lock-screen-state.can-be-unlocked && flickable.open-factor > 0.8) {
+            root.quit-requested();
+        }
+    }
+
+    public function on-dpms-turned-off(screen: string) {
+        if (screen == root.screen-name) {
+            flickable.go-to-close-position();
+            root.reset-password();
+        }
+    }
+
+    forward-focus: key-handler;
+
+    init => {
+        key-handler.focus();
+        flickable.position = 0px;
+        flickable.go-to-close-position();
+    }
+
+    // This takes a while to load, don't pause initial lockscreen loading for it
+    wallpaper-load-timer := Timer {
+        interval: 1s;
+        running: !root.wallpaper-loader-active;
+        triggered => {
+            root.wallpaper-loader-active = true;
+        }
+    }
+
+    double-tap-timer := Timer {
+        interval: 400ms;
+        running: root.awaiting-double-tap;
+        triggered => {
+            root.awaiting-double-tap = false;
+        }
+    }
+
+    // Listen for keyboard events, and focus on input area
+    key-handler := FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            root.lock-screen-state = {
+                is-keyboard-mode: true,
+                password: root.lock-screen-state.password,
+                can-be-unlocked: root.lock-screen-state.can-be-unlocked,
+            };
+            flickable.go-to-open-position();
+            root.password-bar-focus();
+            root.password-bar-key-press(event.text);
+            return accept;
+        }
+    }
+
+    // Wallpaper blur
+    if root.wallpaper-loader-active : WallpaperBlur {
+        width: parent.width;
+        height: parent.height;
+        source: root.wallpaper;
+        opacity: flickable.open-factor;
+    }
+
+    // Container for lockscreen contents
+    lockscreen-container := Rectangle {
+        width: parent.width;
+        height: parent.height;
+
+        flickable := FlickContainer {
+            width: parent.width;
+            height: parent.height;
+
+            // Speed up animation when passwordless
+            animation-duration: Theme.very-long-duration;
+
+            // Distance to swipe to fully open keypad
+            keypad-height: Theme.grid-unit * 20;
+
+            // Unlock lockscreen if it's already unlocked and keypad is opened
+            opened => {
+                if (root.lock-screen-state.can-be-unlocked) {
+                    root.quit-requested();
+                }
+            }
+
+            // Clear entered password after closing keypad
+            open-factor-changed => {
+                if (flickable.open-factor < 0.1 && !flickable.moving-up) {
+                    root.password-bar-clear();
+                }
+            }
+
+            // scroll up icon
+            scroll-up-icon-loader := BottomIconIndicator {
+                lock-screen-state: root.lock-screen-state;
+                opacity: max(0.0, 1.0 - flickable.open-factor * 2.0);
+                x: (parent.width - self.width) / 2;
+                y: parent.height - self.height - (Theme.grid-unit + flickable.position * 0.1);
+            }
+
+            keypad-scrim := Rectangle {
+                width: parent.width;
+                height: parent.height;
+                visible: self.opacity > 0.0;
+                opacity: flickable.open-factor;
+                background: #00000080;
+            }
+
+            TouchArea {
+                // Disable "double tap to lock" to avoid accidental locking
+                // when the keypad is open, and the user is typing their password.
+                enabled: flickable.open-factor < 0.1;
+                width: parent.width;
+                height: parent.height;
+
+                clicked => {
+                    if (root.awaiting-double-tap) {
+                        root.awaiting-double-tap = false;
+                        if (root.double-tap-wakeup) {
+                            root.trigger-lock();
+                        }
+                    } else {
+                        root.awaiting-double-tap = true;
+                    }
+                }
+            }
+
+            keypad := Keypad {
+                visible: !root.lock-screen-state.can-be-unlocked; // don't show for passwordless login
+                width: parent.width;
+                height: parent.height;
+                open-progress: flickable.open-factor;
+                lock-screen-state: root.lock-screen-state;
+
+                // only show in last 50% of anim
+                opacity: max(0.0, (flickable.open-factor - 0.5) * 2.0);
+                x: 0px;
+                y: (flickable.keypad-height - flickable.position) * 0.1;
+            }
+        }
+
+        lock-screen-content := LockScreenContent {
+            width: parent.width;
+            height: parent.height;
+            is-vertical: !root.is-widescreen;
+            opacity: max(0.0, 1.0 - flickable.open-factor * 2.0);
+            transform-scale: 1.0 - (flickable.open-factor * 2.0) * 0.1;
+
+            lock-screen-state: root.lock-screen-state;
+            notifications-model: root.notif-model;
+            notifications-shown-changed(shown) => {
+                root.notifications-shown = shown;
+            }
+            password-requested => {
+                flickable.go-to-open-position();
+            }
+
+            scroll-lock: flickable.open-factor > 0.2;
+            z: self.scroll-lock ? -1 : 0;
+        }
+    }
+}

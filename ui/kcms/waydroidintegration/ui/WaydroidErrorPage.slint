@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { TextEdit } from "std-widgets.slint";
+
+export component WaydroidErrorPage inherits Rectangle {
+    in property <string> title;
+    in property <string> message;
+
+    VerticalLayout {
+        alignment: center;
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        if root.message != "" : TextEdit {
+            text: root.message;
+            read-only: true;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-stretch: 0;
+        }
+    }
+}

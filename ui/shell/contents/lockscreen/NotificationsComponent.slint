@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct NotificationRecord {
+    title: string,
+    body: string,
+}
+
+export component NotificationsComponent inherits Rectangle {
+    in-out property <bool> active: false;
+    in property <[NotificationRecord]> notificationsModel: [];
+    in property <string> notificationSettings: "";
+    in property <float> leftMargin: 0;
+    in property <float> rightMargin: 0;
+    in property <float> topMargin: 0;
+    in property <float> bottomMargin: 0;
+    in property <float> topPadding: 0;
+    in property <int> notificationCount: 0;
+    in property <float> listHeight: 0;
+    in property <bool> listOverflowing: false;
+    in-out property <bool> scrollLock: false;
+    in-out property <bool> requestNotificationAction: false;
+
+    out property <bool> notificationsShown: notificationCount > 0;
+
+    callback passwordRequested();
+    callback runPendingAction();
+    callback unlockSucceeded();
+    callback unlockFailed();
+
+    function min(a: length, b: length) -> length {
+        return a < b ? a : b;
+    }
+
+    clip: true;
+
+    Timer {
+        interval: 500ms;
+        running: !root.active;
+        triggered => {
+            root.active = true;
+        }
+    }
+
+    unlockSucceeded => {
+        if (root.requestNotificationAction) {
+            root.runPendingAction();
+            root.requestNotificationAction = false;
+        }
+    }
+
+    unlockFailed => {
+        root.requestNotificationAction = false;
+    }
+
+    if root.active : Rectangle {
+        x: root.leftMargin * 1px;
+        y: root.topMargin * 1px;
+        width: root.width - root.leftMargin * 1px - root.rightMargin * 1px;
+        height: min(root.height - root.topMargin * 1px - root.bottomMargin * 1px,
+                    root.listHeight * 1px + Theme.grid-unit);
+        clip: true;
+        background: Theme.background-alt;
+
+        // The notification widget and its opacity-gradient overlay are supplied
+        // by the Rust-side MobileShell adapter.
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.requestNotificationAction = true;
+                root.passwordRequested();
+            }
+        }
+    }
+}

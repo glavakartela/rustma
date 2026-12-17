@@ -1,0 +1,100 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component WaydroidQuickSetting inherits Rectangle {
+    // 0 = NotSupported, 1 = NotInitialized, 2 = Initialized
+    in property <int> waydroid-status: 0;
+    // 0 = SessionStopped, 1 = SessionRunning
+    in property <int> session-status: 0;
+
+    out property <string> text: "Waydroid";
+    out property <string> status: root.status-text();
+    out property <image> icon: @image-url("icons/folder-android-symbolic.svg");
+    out property <string> settings-command: "plasma-open-settings kcm_waydroidintegration";
+    out property <bool> available: root.waydroid-status != 0;
+    out property <bool> enabled: root.session-status == 1;
+
+    callback register-object();
+    callback start-session();
+    callback stop-session();
+    callback open-settings(string);
+
+    pure function status-text() -> string {
+        if (root.waydroid-status != 2) {
+            return "Not initialized";
+        } else if (root.session-status == 1) {
+            return "Running";
+        } else {
+            return "Stopped";
+        }
+    }
+
+    public function toggle() {
+        if (root.waydroid-status == 2) {
+            if (root.session-status == 1) {
+                root.stop-session();
+            } else {
+                root.start-session();
+            }
+        }
+    }
+
+    init => {
+        root.register-object();
+    }
+
+    visible: root.available;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-size: 13px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                font-size: 11px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

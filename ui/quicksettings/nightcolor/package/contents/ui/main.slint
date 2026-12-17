@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NightColorQuickSetting inherits Rectangle {
+    in property <string> text: "Night Color";
+    in property <image> icon: @image-url("icons/redshift-status-on.svg");
+    in-out property <bool> enabled: false;
+    in property <string> status: "";
+    in property <string> settings-command: "plasma-open-settings kcm_nightcolor";
+
+    callback toggle();
+    callback open-settings(string);
+
+    min-height: Theme.icon-medium + Theme.large-spacing * 2;
+
+    card := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.enabled ? Theme.highlight : Theme.background;
+        border-radius: Theme.corner-radius;
+
+        animate background {
+            duration: Theme.short-duration;
+            easing: ease-in-out;
+        }
+
+        ta := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.enabled = !root.enabled;
+                root.toggle();
+            }
+        }
+
+        HorizontalLayout {
+            padding: Theme.large-spacing;
+            spacing: Theme.small-spacing;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+
+                Image {
+                    width: Theme.icon-medium;
+                    height: Theme.icon-medium;
+                    source: root.icon;
+                    colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                spacing: Theme.small-spacing / 2;
+
+                Text {
+                    text: root.text;
+                    color: root.enabled ? Theme.highlighted-text : Theme.text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                if root.status != "": Text {
+                    text: root.status;
+                    color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed: {
+            card.opacity: 0.8;
+            in {
+                animate card.opacity { duration: Theme.very-short-duration; }
+            }
+        }
+    ]
+}

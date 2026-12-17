@@ -1,0 +1,6 @@
+<!-- file: icons/folder-android-symbolic.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path fill="#000000" fill-rule="evenodd" d="M 3 4 H 10 L 12 6 H 21 V 20 H 3 Z M 4.5 7.5 V 18.5 H 19.5 V 7.5 Z"/>
+  <path fill="#000000" d="M 9.0 10.4 L 9.7 10.0 L 10.7 11.8 L 10.0 12.2 Z M 15.0 10.4 L 14.3 10.0 L 13.3 11.8 L 14.0 12.2 Z"/>
+  <path fill="#000000" fill-rule="evenodd" d="M 8 15.8 A 4 4 0 0 1 16 15.8 Z M 9.85 14 A 0.65 0.65 0 1 0 11.15 14 A 0.65 0.65 0 1 0 9.85 14 Z M 12.85 14 A 0.65 0.65 0 1 0 14.15 14 A 0.65 0.65 0 1 0 12.85 14 Z"/>
+</svg>

@@ -1,0 +1,241 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+// Port of kwin/mobiletaskswitcher/package/contents/ui/logic/TaskSwitcherController.qml
+export component TaskSwitcherController inherits Rectangle {
+    width: 0px;
+    height: 0px;
+
+    // ~~ external state & module-backed properties ~~
+
+    // TaskSwitcher & tasksModel
+    in property <int> tasks-count: 0;
+    in-out property <float> background-color-opacity: 0.0;
+
+    // TaskSwitcherGeometry
+    in property <length> undo-y-threshold: 0px;
+    in property <length> opened-y-position: 0px;
+    in property <length> height-threshold: 0px;
+    in property <length> task-scrub-distance: 0px;
+    in property <length> task-spacing: 0px;
+
+    // MobileTaskSwitcherState
+    in-out property <bool> task-drawer-opened: false;
+    in-out property <bool> gesture-in-progress: false;
+    in-out property <bool> state-closing: false;
+    in property <bool> state-launching-task: false;
+
+    // TaskDrawerOffset
+    in property <length> drawer-offset-app-value: 0px;
+    in property <length> drawer-offset-home-value: 0px;
+    in property <length> drawer-offset-closing-value: 0px;
+    in-out property <length> drawer-offset-home-touch-x: 0px;
+    in-out property <string> drawer-offset-easing: "InOutQuart";
+
+    // TaskNavigator
+    in-out property <bool> navigator-started-in-app: false;
+    in property <bool> navigator-on-home-screen: false;
+    in-out property <int> navigator-current-task-index: 0;
+    in property <float> navigator-scale: 1.0;
+    in-out property <length> navigator-x-position: 0px;
+    in-out property <float> navigator-closing-scale: 1.0;
+    out property <bool> navigator-tracking: !(root.gesture-in-progress || root.state-closing) || root.is-in-task-scrub-mode;
+
+    // Internal Y-axis animation channels preserving distinct QML easings without state snap-back
+    in-out property <length> y-gesture-or-open: 0px;
+    in-out property <float> close-y-factor: 1.0;
+    in-out property <float> launch-y-factor: 1.0;
+    out property <length> navigator-y-position: root.y-gesture-or-open * root.close-y-factor * root.launch-y-factor;
+
+    // TaskSwitcherGesture (Intent: 0 = Undecided, 1 = TaskSwitcher, 2 = HorizontalSwipe)
+    in-out property <bool> gesture-scrubbing: false;
+    in property <length> gesture-touch-x: 0px;
+    in property <length> gesture-touch-y: 0px;
+    in property <float> gesture-x-velocity: 0.0;
+    in-out property <int> gesture-intent: 0;
+    out property <length> home-threshold-hysteresis: Theme.large-spacing;
+    out property <length> scrub-max-edge-distance: Theme.large-spacing * 2;
+
+    // ~~ controller state ~~
+
+    out property <bool> opening: root.gesture-in-progress || root.open-anim-running;
+    in-out property <bool> opened-with-button: false;
+    out property <bool> is-in-task-scrub-mode: root.gesture-scrubbing;
+
+    // ~~ moving between tasks ~~
+
+    in-out property <duration> x-anim-duration: Theme.long-duration * 2;
+    in-out property <string> x-anim-easing-type: "OutExpo";
+    out property <duration> default-open-app-duration: Theme.short-duration;
+    out property <duration> quick-switch-duration: Theme.long-duration * 4;
+    out property <duration> tasks-removed-duration: Theme.long-duration;
+
+    // ~~ animation state ~~
+
+    in-out property <float> closing-factor: 1.0;
+    in-out property <bool> x-anim-running: false;
+    in-out property <bool> open-anim-running: false;
+    in-out property <bool> close-transition-running: false;
+    in-out property <bool> launch-anim-running: false;
+
+    // xAnim: NumberAnimation on navigator.xPosition (OutExpo default)
+    animate navigator-x-position {
+        duration: root.x-anim-running ? root.x-anim-duration : 0ms;
+        easing: cubic-bezier(0.16, 1.0, 0.3, 1.0);
+    }
+
+    // openAnim: NumberAnimation on navigator.yPosition (250ms, OutQuart)
+    animate y-gesture-or-open {
+        duration: root.open-anim-running ? 250ms : 0ms;
+        easing: cubic-bezier(0.25, 1.0, 0.5, 1.0);
+    }
+
+    // closeTransition: ParallelAnimation (InBack on yPosition, InQuad on closingScale & closingFactor)
+    animate close-y-factor {
+        duration: root.close-transition-running ? Theme.long-duration : 0ms;
+        easing: cubic-bezier(0.36, 0.0, 0.66, -0.56);
+    }
+
+    animate navigator-closing-scale {
+        duration: root.close-transition-running ? Theme.long-duration : 0ms;
+        easing: cubic-bezier(0.11, 0.0, 0.5, 0.0);
+    }
+
+    animate closing-factor {
+        duration: root.close-transition-running ? Theme.long-duration : 0ms;
+        easing: cubic-bezier(0.11, 0.0, 0.5, 0.0);
+    }
+
+    // launchAnim: NumberAnimation on navigator.yPosition (300ms, OutQuint)
+    animate launch-y-factor {
+        duration: root.launch-anim-running ? 300ms : 0ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+
+    x-anim-timer := Timer {
+        interval: root.x-anim-duration;
+        running: root.x-anim-running;
+        triggered => {
+            root.x-anim-running = false;
+        }
+    }
+
+    open-anim-timer := Timer {
+        interval: 250ms;
+        running: root.open-anim-running;
+        triggered => {
+            root.open-anim-running = false;
+            if (!root.is-in-task-scrub-mode) {
+                root.opening-finished();
+            }
+        }
+    }
+
+    close-transition-timer := Timer {
+        interval: Theme.long-duration;
+        running: root.close-transition-running;
+        triggered => {
+            root.y-gesture-or-open = 0px;
+            root.close-transition-running = false;
+            root.close-y-factor = 1.0;
+            root.navigator-closing-scale = 1.0;
+            root.closing-finished();
+        }
+    }
+
+    launch-anim-timer := Timer {
+        interval: 300ms;
+        running: root.launch-anim-running;
+        triggered => {
+            root.y-gesture-or-open = 0px;
+            root.launch-anim-running = false;
+            root.launch-y-factor = 1.0;
+            root.closing-finished();
+        }
+    }
+
+    // ~~ controller lifecycle & logic callbacks (implemented in Rust) ~~
+
+    callback initial-setup();
+    callback reset();
+    callback start-at-origin();
+    callback open-from-button();
+    callback open();
+    callback open-at(index: int);
+    callback close();
+    callback hide();
+    callback open-app(index: int, anim-duration: duration);
+    callback activate-current-task();
+    callback cancel-animations();
+    callback follow-touch();
+    callback follow-scrub();
+    callback finish-gesture();
+    callback return-to-app();
+    callback quick-switch();
+    callback animate-go-to-task-index(index: int, anim-duration: duration, easing: string);
+    callback snap-to-nearest-task-workaround(moving-right: bool);
+    callback handle-tasks-removed(first: int, last: int);
+
+    // ~~ external module & view callbacks ~~
+
+    // TaskSwitcher & tasksModel & KWinComponents.Workspace
+    callback reset-view();
+    callback set-background-color-opacity(opacity: float, animated: bool);
+    callback tasks-model-refresh();
+    callback tasks-model-index-of-active-window() -> int;
+    callback tasks-model-row-count() -> int;
+    callback vibrate();
+    callback activate-task-at(index: int);
+
+    // TaskSwitcherGeometry
+    callback scroll-position-for-task(index: int) -> length;
+
+    // TaskList & FlickContainer
+    callback minimize-all-tasks();
+    callback reset-flickable-position();
+
+    // TaskDrawerOffset
+    callback drawer-offset-set(value: length, immediate: bool, easing: string);
+    callback drawer-offset-set-position(position: int, immediate: bool);
+
+    // MobileTaskSwitcherState (Phase: 0 = ClosingToHome, 1 = LaunchingTask)
+    callback is-active-window-app() -> bool;
+    callback is-double-toggle() -> bool;
+    callback begin-closing(phase: int);
+    callback cancel-closing();
+    callback restart-from-closing();
+    callback deactivate(animated: bool);
+    callback opening-finished();
+    callback closing-finished();
+
+    // TaskNavigator
+    callback navigator-start(index: int);
+    callback navigator-begin-gesture();
+    callback navigator-follow-touch(x: length, y: length);
+    callback navigator-scrub-target(touch-x: length, scrub-distance: length) -> int;
+    callback navigator-nearest-task() -> int;
+    callback navigator-quick-switch-target(direction: int) -> int;
+    callback navigator-snap-target(moving-right: bool) -> int;
+    callback navigator-remove-tasks(first: int, last: int, count: int) -> bool;
+
+    // TaskSwitcherGesture
+    callback gesture-reset();
+    callback gesture-reset-touch();
+    callback gesture-move-touch(x: length, y: length);
+    callback gesture-update();
+    callback gesture-should-scrub() -> bool;
+    callback gesture-enter-scrub();
+    callback gesture-leave-scrub();
+    callback gesture-end-action() -> int;
+
+    // Incoming signal hooks (mirrors QML Connections on state, gesture, tasksModel)
+    callback activated();
+    callback touch-moved(x: length, y: length);
+    callback gesture-in-progress-changed();
+    callback background-opacity-requested(opacity: float);
+    callback vibration-requested();
+    callback drawer-position-requested(position: int, immediate: bool);
+    callback tasks-removed(first: int, last: int);
+}

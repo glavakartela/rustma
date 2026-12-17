@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component KScreenOsdQuickSetting inherits Rectangle {
+    in-out property <string> text: "Display Config";
+    in-out property <image> icon: @image-url("icons/osd-duplicate.svg");
+    in-out property <string> settings-command: "plasma-open-settings kcm_kscreen";
+    in-out property <string> status: "Tap to set up";
+    in-out property <bool> enabled: false;
+    in property <int> outputs: 0;
+    in-out property <bool> available: root.outputs > 1;
+
+    callback show-kscreen-osd();
+    callback open-settings(command: string);
+    callback toggle();
+
+    toggle => {
+        root.show-kscreen-osd();
+    }
+
+    visible: root.available;
+    min-height: Theme.grid-unit * 3;
+    border-radius: Theme.corner-radius;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    clip: true;
+
+    animate background {
+        duration: Theme.short-duration;
+        easing: ease-in-out;
+    }
+
+    tile := Rectangle {
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            padding: Theme.small-spacing;
+            spacing: Theme.small-spacing;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+
+                Image {
+                    source: root.icon;
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    image-fit: contain;
+                    colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Text {
+                    text: root.text;
+                    color: root.enabled ? Theme.highlighted-text : Theme.text;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.status;
+                    color: root.enabled ? Theme.highlighted-text : Theme.text;
+                    opacity: 0.75;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            tile.opacity: 0.7;
+            in {
+                animate tile.opacity { duration: Theme.very-short-duration; }
+            }
+        }
+    ]
+}

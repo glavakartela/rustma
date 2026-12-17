@@ -1,0 +1,265 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ConfigModelItem {
+    name: string,
+    icon: image,
+    source: string,
+    has-kcm: bool,
+    kcm-id: string,
+    visible: bool,
+}
+
+export component AppletConfiguration inherits Rectangle {
+    // Properties filled in or needed by backend / libplasma
+    in-out property <bool> is-containment: false;
+    in property <bool> load-app: true;
+    in property <string> applet-name;
+
+    // Models wired from Rust backend (configDialog.configModel and globalAppletConfigModel)
+    in property <[ConfigModelItem]> config-model;
+    in property <[ConfigModelItem]> global-config-model;
+
+    // Window bindings mapped for the host Window
+    out property <bool> frameless-window: true;
+    out property <bool> maximized-window: true;
+    in-out property <bool> window-visible: false;
+
+    // PageStack state (0 = ConfigListPage, 1 = ConfigurationAppletPage, 2 = ConfigurationKcmPage)
+    out property <int> page-depth: 0;
+    out property <int> active-page-kind: 0;
+    out property <ConfigModelItem> active-config-item;
+
+    private property <bool> closing: false;
+    private property <bool> loaded-emitted: false;
+    private property <string> subpage-title: "";
+    private property <string> header-title: root.page-depth > 0 ? root.subpage-title : ("Configure " + root.applet-name);
+
+    callback app-loaded();
+    callback open-applet-page(item: ConfigModelItem);
+    callback open-kcm-page(item: ConfigModelItem);
+    callback pop-page();
+    callback close-window();
+    callback request-close();
+
+    request-close => {
+        if (root.load-app && root.window-visible && !root.closing) {
+            root.closing = true;
+        } else if (!root.closing) {
+            root.close-window();
+        }
+    }
+
+    public function open(item: ConfigModelItem) {
+        if (item.source != "") {
+            root.active-config-item = item;
+            root.subpage-title = item.name;
+            root.active-page-kind = 1;
+            root.page-depth = 1;
+            root.open-applet-page(item);
+        } else if (item.has-kcm) {
+            root.active-config-item = item;
+            root.subpage-title = item.name;
+            root.active-page-kind = 2;
+            root.page-depth = 1;
+            root.open-kcm-page(item);
+        }
+    }
+
+    public function go-back() {
+        if (root.page-depth > 0) {
+            root.page-depth = 0;
+            root.active-page-kind = 0;
+            root.subpage-title = "";
+            root.pop-page();
+        }
+    }
+
+    load-timer := Timer {
+        interval: 0ms;
+        running: root.load-app && !root.loaded-emitted;
+        triggered => {
+            root.loaded-emitted = true;
+            root.app-loaded();
+        }
+    }
+
+    close-timer := Timer {
+        interval: Theme.long-duration;
+        running: root.closing;
+        triggered => {
+            root.closing = false;
+            root.window-visible = false;
+            root.close-window();
+        }
+    }
+
+    app := Rectangle {
+        visible: root.load-app;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+        opacity: root.window-visible && !root.closing ? 1.0 : 0.0;
+        transform-scale: 0.7 + 0.3 * self.opacity;
+
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: cubic-bezier(0.33, 1, 0.67, 1);
+        }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            // Kirigami.ApplicationHeaderStyle.ToolBar with ShowBackButton
+            global-toolbar := Rectangle {
+                height: Theme.icon-small-medium + Theme.large-spacing * 2;
+                background: Theme.background-alt;
+
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: Theme.small-spacing;
+                    padding-right: Theme.small-spacing;
+                    spacing: Theme.small-spacing;
+
+                    if root.page-depth > 0 : back-btn := Rectangle {
+                        width: Theme.icon-small-medium + Theme.small-spacing * 2;
+                        height: Theme.icon-small-medium + Theme.small-spacing * 2;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: Theme.corner-radius;
+                        background: back-ta.pressed ? Theme.highlight : (back-ta.has-hover ? Theme.background : transparent);
+
+                        Image {
+                            width: Theme.icon-small-medium;
+                            height: Theme.icon-small-medium;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/go-previous.svg");
+                            colorize: back-ta.pressed ? Theme.highlighted-text : Theme.text;
+                        }
+
+                        back-ta := TouchArea {
+                            clicked => {
+                                root.go-back();
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: root.header-title;
+                        color: Theme.text;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            // ColumnView (SingleColumn) page stack container
+            page-host := Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                // Initial page: ConfigListPage
+                if root.page-depth == 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    viewport-height: list-col.preferred-height;
+
+                    list-col := VerticalLayout {
+                        width: parent.width;
+                        padding: Theme.small-spacing;
+                        spacing: Theme.small-spacing;
+
+                        for item in root.config-model : Rectangle {
+                            visible: item.visible;
+                            height: item.visible ? (Theme.icon-small-medium + Theme.small-spacing * 2) : 0px;
+                            border-radius: Theme.corner-radius;
+                            background: item-ta.has-hover ? Theme.background-alt : transparent;
+
+                            if item.visible : HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: Theme.small-spacing;
+                                padding-right: Theme.small-spacing;
+                                spacing: Theme.small-spacing;
+
+                                Image {
+                                    width: Theme.icon-small-medium;
+                                    height: Theme.icon-small-medium;
+                                    y: (parent.height - self.height) / 2;
+                                    source: item.icon;
+                                }
+
+                                Text {
+                                    text: item.name;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            item-ta := TouchArea {
+                                enabled: item.visible;
+                                clicked => {
+                                    root.open(item);
+                                }
+                            }
+                        }
+
+                        for item in root.global-config-model : Rectangle {
+                            visible: item.visible;
+                            height: item.visible ? (Theme.icon-small-medium + Theme.small-spacing * 2) : 0px;
+                            border-radius: Theme.corner-radius;
+                            background: gitem-ta.has-hover ? Theme.background-alt : transparent;
+
+                            if item.visible : HorizontalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                padding-left: Theme.small-spacing;
+                                padding-right: Theme.small-spacing;
+                                spacing: Theme.small-spacing;
+
+                                Image {
+                                    width: Theme.icon-small-medium;
+                                    height: Theme.icon-small-medium;
+                                    y: (parent.height - self.height) / 2;
+                                    source: item.icon;
+                                }
+
+                                Text {
+                                    text: item.name;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+
+                            gitem-ta := TouchArea {
+                                enabled: item.visible;
+                                clicked => {
+                                    root.open(item);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Pushed page host (ConfigurationAppletPage / ConfigurationKcmPage)
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    visible: root.page-depth > 0;
+                    @children
+                }
+            }
+        }
+    }
+}

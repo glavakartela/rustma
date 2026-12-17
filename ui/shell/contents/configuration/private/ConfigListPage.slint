@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct ConfigListItem {
+    icon: image,
+    name: string,
+}
+
+component ConfigItemDelegate inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+
+    min-height: Math.max(Theme.icon-small-medium, label.preferred-height) + Theme.small-spacing * 3;
+    background: transparent;
+
+    hover-overlay := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.highlight;
+        opacity: 0.0;
+
+        animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.small-spacing * 2;
+        padding-right: Theme.small-spacing * 2;
+        padding-top: Theme.small-spacing * 1.5;
+        padding-bottom: Theme.small-spacing * 1.5;
+        spacing: Theme.small-spacing * 2;
+
+        if root.icon.width > 0 : VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                image-fit: contain;
+            }
+        }
+
+        label := Text {
+            text: root.text;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            hover-overlay.opacity: 0.25;
+        }
+        hovered when ta.has-hover : {
+            hover-overlay.opacity: 0.12;
+        }
+    ]
+}
+
+export component ConfigListPage inherits Rectangle {
+    in property <string> title: "";
+    in property <bool> immutable: false;
+    in property <[ConfigListItem]> model1: [];
+    in property <[ConfigListItem]> model2: [];
+
+    private property <bool> banner-dismissed: false;
+
+    callback close-requested();
+    callback request-open(list-index: int, item-index: int, item: ConfigListItem);
+
+    background: Theme.background;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        header := Rectangle {
+            background: Theme.background;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                HorizontalLayout {
+                    padding: Theme.small-spacing;
+                    spacing: Theme.small-spacing;
+
+                    close-btn := Rectangle {
+                        width: Theme.icon-small-medium + Theme.small-spacing * 2;
+                        height: Theme.icon-small-medium + Theme.small-spacing * 2;
+                        border-radius: Theme.corner-radius;
+                        background: transparent;
+
+                        close-btn-overlay := Rectangle {
+                            width: parent.width;
+                            height: parent.height;
+                            border-radius: parent.border-radius;
+                            background: Theme.highlight;
+                            opacity: 0.0;
+
+                            animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                        }
+
+                        Image {
+                            source: @image-url("icons/arrow-left.svg");
+                            colorize: Theme.text;
+                            width: Theme.icon-small-medium;
+                            height: Theme.icon-small-medium;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+
+                        close-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.close-requested(); }
+                        }
+
+                        states [
+                            pressed when close-ta.pressed : {
+                                close-btn-overlay.opacity: 0.25;
+                            }
+                            hovered when close-ta.has-hover : {
+                                close-btn-overlay.opacity: 0.12;
+                            }
+                        ]
+                    }
+
+                    Text {
+                        text: root.title;
+                        font-size: 20px;
+                        font-weight: 400;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.disabled-text;
+                    opacity: 0.25;
+                }
+            }
+        }
+
+        scroll-view := ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                width: scroll-view.visible-width;
+                spacing: 0px;
+                alignment: start;
+
+                if root.immutable && !root.banner-dismissed : HorizontalLayout {
+                    padding-left: Theme.small-spacing;
+                    padding-right: Theme.small-spacing;
+                    padding-bottom: Theme.small-spacing * 2;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: Theme.corner-radius;
+                        border-width: 1px;
+                        border-color: Theme.highlight;
+                        background: Theme.view-background;
+                        clip: true;
+
+                        Rectangle {
+                            width: parent.width;
+                            height: parent.height;
+                            background: Theme.highlight;
+                            opacity: 0.12;
+                        }
+
+                        HorizontalLayout {
+                            padding: Theme.small-spacing * 2;
+                            spacing: Theme.small-spacing * 2;
+
+                            Text {
+                                text: "Layout changes have been restricted by the system administrator";
+                                color: Theme.text;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            VerticalLayout {
+                                alignment: start;
+
+                                banner-close-btn := Rectangle {
+                                    width: Theme.icon-small + Theme.small-spacing;
+                                    height: Theme.icon-small + Theme.small-spacing;
+                                    border-radius: Theme.corner-radius;
+                                    background: transparent;
+
+                                    banner-close-overlay := Rectangle {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        border-radius: parent.border-radius;
+                                        background: Theme.highlight;
+                                        opacity: 0.0;
+
+                                        animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+                                    }
+
+                                    Path {
+                                        width: Theme.icon-small;
+                                        height: Theme.icon-small;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        viewbox-x: 0;
+                                        viewbox-y: 0;
+                                        viewbox-width: 16;
+                                        viewbox-height: 16;
+                                        commands: "M 4 4 L 12 12 M 12 4 L 4 12";
+                                        stroke: Theme.text;
+                                        stroke-width: 1.5px;
+                                    }
+
+                                    banner-close-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.banner-dismissed = true; }
+                                    }
+
+                                    states [
+                                        pressed when banner-close-ta.pressed : {
+                                            banner-close-overlay.opacity: 0.25;
+                                        }
+                                        hovered when banner-close-ta.has-hover : {
+                                            banner-close-overlay.opacity: 0.12;
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+
+                for item[idx] in root.model1 : ConfigItemDelegate {
+                    icon: item.icon;
+                    text: item.name;
+                    clicked => { root.request-open(1, idx, item); }
+                }
+
+                for item[idx] in root.model2 : ConfigItemDelegate {
+                    icon: item.icon;
+                    text: item.name;
+                    clicked => { root.request-open(2, idx, item); }
+                }
+            }
+        }
+    }
+}

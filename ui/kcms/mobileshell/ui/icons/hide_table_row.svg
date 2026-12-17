@@ -1,0 +1,4 @@
+<!-- file: icons/hide_table_row.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" d="M3 4v16h18V4H3zm1 1h16v3H4V5zm0 4h16v6H4V9zm0 7h16v3H4v-3zm4-5v2h8v-2H8z"/>
+</svg>

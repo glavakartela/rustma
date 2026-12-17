@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export enum MessageType {
+    information,
+    positive,
+    warning,
+    error,
+}
+
+component WaydroidLoader inherits Rectangle {
+    in property <string> text;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.large-spacing;
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+                transform-rotation: root.visible ? (animation-tick() / 1s) * 360deg : 0deg;
+
+                Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: Theme.highlight;
+                    stroke-width: 2.5px;
+                    fill: transparent;
+
+                    MoveTo { x: 12; y: 3; }
+                    ArcTo { x: 21; y: 12; radius-x: 9; radius-y: 9; sweep: true; }
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component InlineMessage inherits Rectangle {
+    in property <string> text;
+    in property <MessageType> type: MessageType.information;
+    in property <bool> show-close-button: false;
+    callback close-requested();
+
+    private property <color> accent-color: root.type == MessageType.error ? Theme.negative
+        : root.type == MessageType.warning ? Theme.neutral
+        : root.type == MessageType.positive ? Theme.positive
+        : Theme.highlight;
+
+    height: content.preferred-height + 2 * Theme.small-spacing;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: root.accent-color;
+    background: Theme.background;
+    clip: true;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.accent-color;
+        opacity: 0.15;
+    }
+
+    content := HorizontalLayout {
+        x: Theme.small-spacing;
+        y: Theme.small-spacing;
+        width: parent.width - 2 * Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: Theme.small-spacing;
+            horizontal-stretch: 1;
+
+            Image {
+                source: @image-url("icons/dialog-error.svg");
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                colorize: root.accent-color;
+            }
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                wrap: word-wrap;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+
+        if root.show-close-button : Rectangle {
+            width: Theme.icon-small-medium;
+            height: Theme.icon-small-medium;
+            border-radius: Theme.corner-radius;
+            background: close-ta.has-hover ? Theme.background-alt : transparent;
+
+            Image {
+                source: @image-url("icons/window-close-symbolic.svg");
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                colorize: Theme.text;
+            }
+
+            close-ta := TouchArea {
+                clicked => {
+                    root.close-requested();
+                }
+            }
+        }
+    }
+}
+
+component PlaceholderMessage inherits Rectangle {
+    in property <string> explanation;
+
+    height: label.preferred-height;
+
+    label := Text {
+        width: parent.width;
+        text: root.explanation;
+        color: Theme.text;
+        opacity: 0.7;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    callback clicked();
+
+    height: btn-layout.preferred-height + 2 * Theme.small-spacing;
+    width: btn-layout.preferred-width + 2 * Theme.large-spacing;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.disabled-text;
+    background: Theme.background-alt;
+
+    animate background, border-color {
+        duration: Theme.very-short-duration;
+        easing: ease-in-out;
+    }
+
+    states [
+        pressed when ta.pressed : {
+            background: Theme.highlight;
+            border-color: Theme.highlight;
+        }
+        hovered when ta.has-hover : {
+            border-color: Theme.highlight;
+        }
+    ]
+
+    btn-layout := HorizontalLayout {
+        x: Theme.large-spacing;
+        y: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+        alignment: center;
+
+        Image {
+            source: root.icon;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            colorize: ta.pressed ? Theme.highlighted-text : Theme.text;
+        }
+
+        Text {
+            text: root.text;
+            color: ta.pressed ? Theme.highlighted-text : Theme.text;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component WaydroidGooglePlayProtectConfigurationPage inherits Rectangle {
+    in property <string> title: "Google Play Protect configuration";
+    in property <string> android-id: "";
+    in property <image> edit-copy-icon: @image-url("icons/edit-copy-symbolic.svg");
+
+    in-out property <string> inline-message-text: "";
+    in-out property <bool> inline-message-visible: false;
+    in-out property <MessageType> inline-message-type: MessageType.error;
+
+    callback refresh-android-id();
+    callback copy-to-clipboard(string);
+    callback open-url-externally(string);
+    callback action-failed(string);
+
+    action-failed(error) => {
+        root.inline-message-text = error;
+        root.inline-message-visible = true;
+        root.inline-message-type = MessageType.error;
+    }
+
+    init => {
+        if (root.android-id == "") {
+            root.refresh-android-id();
+        }
+    }
+
+    background: Theme.background;
+
+    WaydroidLoader {
+        visible: root.android-id == "";
+        width: parent.width;
+        height: parent.height;
+        text: "Fetching your Android ID.\nIt can take a few seconds.";
+    }
+
+    inline-message := InlineMessage {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        z: 1;
+        visible: root.inline-message-visible;
+        text: root.inline-message-text;
+        type: root.inline-message-type;
+        show-close-button: true;
+        close-requested => {
+            root.inline-message-visible = false;
+        }
+    }
+
+    main-column := VerticalLayout {
+        visible: root.android-id != "";
+        x: Theme.large-spacing;
+        width: parent.width - 2 * Theme.large-spacing;
+        y: (parent.height - self.height) / 2;
+        spacing: Theme.large-spacing;
+
+        PlaceholderMessage {
+            width: parent.width;
+            explanation: "When launching Waydroid with GAPPS for the first time, you will be notified that the device is not certified for Google Play Protect. To self certify your device, paste the Android ID in the field on the website. Then, give the Google services some minutes to reflect the change and restart Waydroid.";
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            ActionButton {
+                text: "Copy Android ID and open the website";
+                icon: root.edit-copy-icon;
+                clicked => {
+                    root.copy-to-clipboard(root.android-id);
+                    root.open-url-externally("https://www.google.com/android/uncertified");
+                }
+            }
+        }
+    }
+}

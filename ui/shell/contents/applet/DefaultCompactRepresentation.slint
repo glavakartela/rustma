@@ -1,0 +1,63 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DefaultCompactRepresentation inherits Rectangle {
+    in property <image> icon;
+    in property <string> location: "";
+    in property <string> form-factor: "";
+    in property <string> title: "";
+    in property <string> tool-tip-sub-text: "";
+    in-out property <bool> expanded: false;
+
+    out property <bool> in-panel: location == "top" || location == "right" || location == "bottom" || location == "left";
+    out property <bool> active: mouse-area.has-hover;
+
+    private property <bool> was-expanded: false;
+
+    callback activated();
+
+    min-width: form-factor == "vertical" ? 0px : (form-factor == "horizontal" ? root.height : Theme.grid-unit * 3);
+    min-height: form-factor == "vertical" ? root.width : (form-factor == "horizontal" ? 0px : Theme.grid-unit * 3);
+
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.tool-tip-sub-text;
+
+    focus-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    icon-image := Image {
+        width: 100%;
+        height: 100%;
+        source: root.icon.width > 0 ? root.icon : @image-url("icons/plasma.svg");
+        image-fit: contain;
+        colorize: root.icon.width > 0 ? transparent : Theme.text;
+    }
+
+    mouse-area := TouchArea {
+        width: 100%;
+        height: 100%;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.was-expanded = root.expanded;
+            }
+        }
+
+        clicked => {
+            root.expanded = !root.was-expanded;
+        }
+    }
+}

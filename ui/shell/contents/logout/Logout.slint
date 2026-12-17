@@ -1,0 +1,289 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Logout inherits Rectangle {
+    in property <string> user_name: "";
+    in property <image> user_avatar;
+    in property <bool> allow_logout: true;
+
+    callback logout_requested();
+    callback halt_requested();
+    callback suspend_requested(spd_method: int);
+    callback reboot_requested();
+    callback reboot_requested2(opt: int);
+    callback cancel_requested();
+    callback lock_screen_requested();
+
+    private property <bool> opened: false;
+    private property <bool> closing: false;
+    private property <bool> finished: false;
+    private property <bool> close_to_black: false;
+    private property <int> pending_action: 0;
+    private property <bool> landscape: root.width > root.height;
+    private property <length> button_width: 10 * Theme.grid-unit;
+    private property <length> button_height: 4 * Theme.grid-unit;
+    private property <length> button_gap: 5 * Theme.grid-unit;
+    private property <length> button_panel_width: 2 * button_width + button_gap;
+    private property <length> button_panel_height: 2 * button_height + button_gap;
+
+    background: transparent;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+        opacity: root.closing ? 0 : (root.opened ? 0.8 : 0);
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #000000;
+        opacity: root.closing && root.close_to_black ? 1 : 0;
+        z: self.opacity > 0 ? 1 : 0;
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.begin_close(0, false); }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.landscape ? root.width / 2 : root.width;
+        height: root.landscape ? root.height : root.height / 2;
+        background: transparent;
+        opacity: root.closing || root.finished ? 0 : 1;
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+
+        Rectangle {
+            width: 8 * Theme.grid-unit;
+            height: 9 * Theme.grid-unit;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: transparent;
+
+            Image {
+                source: root.user_avatar;
+                width: 6 * Theme.grid-unit;
+                height: 6 * Theme.grid-unit;
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                image-fit: contain;
+            }
+
+            if root.user_avatar.width == 0 : Image {
+                source: @image-url("icons/user-identity.svg");
+                width: 6 * Theme.grid-unit;
+                height: 6 * Theme.grid-unit;
+                x: (parent.width - self.width) / 2;
+                y: 0;
+                colorize: Theme.text;
+            }
+
+            Text {
+                text: root.user_name;
+                x: 0;
+                y: 6 * Theme.grid-unit + Theme.small-spacing;
+                width: parent.width;
+                height: 2 * Theme.grid-unit;
+                color: Theme.text;
+                font-size: 1 * Theme.grid-unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.landscape ? root.width / 2 : (root.width - root.button_panel_width) / 2;
+        y: root.landscape ? (root.height - root.button_panel_height) / 2 : root.height / 2;
+        width: root.button_panel_width;
+        height: root.button_panel_height;
+        background: transparent;
+        opacity: root.closing ? 0 : (root.finished ? 1 : (root.opened ? 1 : 0));
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.button_width;
+            height: root.button_height;
+            border-radius: Theme.corner-radius;
+            background: Theme.background-alt;
+
+            Image {
+                source: @image-url("icons/system-reboot.svg");
+                width: 24px;
+                height: 24px;
+                x: (parent.width - self.width) / 2;
+                y: Theme.small-spacing;
+                colorize: Theme.text;
+            }
+            Text {
+                text: "Restart";
+                x: 0;
+                y: 24px + 2 * Theme.small-spacing;
+                width: parent.width;
+                height: parent.height - self.y;
+                color: Theme.text;
+                font-size: 1 * Theme.grid-unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+                clicked => { root.begin_close(1, true); }
+            }
+        }
+
+        Rectangle {
+            x: root.button_width + root.button_gap;
+            y: 0;
+            width: root.button_width;
+            height: root.button_height;
+            border-radius: Theme.corner-radius;
+            background: Theme.background-alt;
+
+            Image {
+                source: @image-url("icons/system-shutdown.svg");
+                width: 24px;
+                height: 24px;
+                x: (parent.width - self.width) / 2;
+                y: Theme.small-spacing;
+                colorize: Theme.text;
+            }
+            Text {
+                text: "Shut Down";
+                x: 0;
+                y: 24px + 2 * Theme.small-spacing;
+                width: parent.width;
+                height: parent.height - self.y;
+                color: Theme.text;
+                font-size: 1 * Theme.grid-unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+                clicked => { root.begin_close(2, true); }
+            }
+        }
+
+        if root.allow_logout : Rectangle {
+            x: 0;
+            y: root.button_height + root.button_gap;
+            width: root.button_width;
+            height: root.button_height;
+            border-radius: Theme.corner-radius;
+            background: Theme.background-alt;
+
+            Image {
+                source: @image-url("icons/system-log-out.svg");
+                width: 24px;
+                height: 24px;
+                x: (parent.width - self.width) / 2;
+                y: Theme.small-spacing;
+                colorize: Theme.text;
+            }
+            Text {
+                text: "Log Out";
+                x: 0;
+                y: 24px + 2 * Theme.small-spacing;
+                width: parent.width;
+                height: parent.height - self.y;
+                color: Theme.text;
+                font-size: 1 * Theme.grid-unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+                clicked => { root.begin_close(3, true); }
+            }
+        }
+
+        Rectangle {
+            x: root.button_width + root.button_gap;
+            y: root.button_height + root.button_gap;
+            width: root.button_width;
+            height: root.button_height;
+            border-radius: Theme.corner-radius;
+            background: Theme.background-alt;
+
+            Image {
+                source: @image-url("icons/dialog-cancel.svg");
+                width: 24px;
+                height: 24px;
+                x: (parent.width - self.width) / 2;
+                y: Theme.small-spacing;
+                colorize: Theme.text;
+            }
+            Text {
+                text: "Cancel";
+                x: 0;
+                y: 24px + 2 * Theme.small-spacing;
+                width: parent.width;
+                height: parent.height - self.y;
+                color: Theme.text;
+                font-size: 1 * Theme.grid-unit;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+                clicked => { root.begin_close(0, false); }
+            }
+        }
+    }
+
+    Timer {
+        interval: 1ms;
+        running: true;
+        triggered => { root.opened = true; }
+    }
+
+    Timer {
+        interval: Theme.long-duration;
+        running: root.closing;
+        triggered => {
+            root.closing = false;
+            root.finished = true;
+            if root.pending_action == 1 { root.reboot_requested(); }
+            if root.pending_action == 2 { root.halt_requested(); }
+            if root.pending_action == 3 { root.logout_requested(); }
+            if root.pending_action == 0 { root.cancel_requested(); }
+        }
+    }
+
+    function begin_close(action: int, black: bool) {
+        root.pending_action = action;
+        root.close_to_black = black;
+        root.closing = true;
+    }
+}

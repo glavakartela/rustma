@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component CaffeineQuickSetting inherits Rectangle {
+    in property <bool> is-manually-inhibited: false;
+    in-out property <bool> is-silent: false;
+
+    out property <bool> enabled: root.is-manually-inhibited;
+    out property <string> text: "Caffeine";
+    out property <image> icon: @image-url("icons/system-suspend-hibernate.svg");
+    out property <string> status: root.enabled ? "Tap to disable sleep suspension" : "Tap to suspend sleep";
+
+    callback inhibit(reason: string);
+    callback uninhibit();
+
+    public function toggle() {
+        if (root.enabled) {
+            root.uninhibit();
+        } else {
+            root.inhibit("Plasma Mobile has enabled system-wide inhibition");
+        }
+    }
+
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    HorizontalLayout {
+        padding: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing / 2;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                font-size: 11px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.toggle();
+        }
+    }
+}

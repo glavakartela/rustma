@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BatteryQuickSetting inherits Rectangle {
+    in property <string> text: "Battery";
+    in property <int> battery-percent: 100;
+    in property <bool> battery-plugged-in: false;
+    in property <string> status: "" + root.battery-percent + "%";
+    in property <bool> enabled: false;
+    in property <string> settings-command: "plasma-open-settings kcm_mobile_power";
+
+    callback toggled();
+    callback open-settings(string);
+
+    min-width: Theme.grid-unit * 8;
+    min-height: Theme.grid-unit * 3;
+    border-radius: Theme.corner-radius;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.highlight : Theme.background;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    content := HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: root.battery-plugged-in
+                    ? @image-url("icons/battery-full-charging.svg")
+                    : @image-url("icons/battery-full.svg");
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing / 2;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+            }
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            if (root.enabled) {
+                root.toggled();
+            } else {
+                root.open-settings(root.settings-command);
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            content.opacity: 0.7;
+            in {
+                animate content.opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+            }
+        }
+    ]
+}

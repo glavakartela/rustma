@@ -1,0 +1,1862 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Plasma Mobile style shell overlay: status bar, swipe-down action drawer
+// (pinned row -> full quick settings grid + brightness), notification list,
+// heads-up popup, volume OSD and power/logout menu.
+//
+// All data comes from the Rust backend through the `ShellState` global.
+
+export struct QsTile {
+    id: string,
+    title: string,
+    status: string,
+    icon: image,
+    pinned-icon: image,
+    on: bool,
+    closes: bool,
+}
+
+export struct NotifItem {
+    id: int,
+    app: string,
+    summary: string,
+    body: string,
+    time: string,
+    icon: image,
+}
+
+export struct AudioDeviceItem {
+    id: int,
+    name: string,
+    is-default: bool,
+}
+
+export global ShellState {
+    in-out property <bool> dark: true;
+    in property <color> window-bg: #1b1e20;
+    in property <color> card-bg: #232629;
+    in property <color> field-bg: #292c30;
+    in property <color> header-bg: #202326;
+    in property <color> border-color: #3b4046;
+    in property <color> divider-color: #31363b;
+    in property <color> text-color: #fcfcfc;
+    in property <color> secondary-text: #a1a9b1;
+    in property <color> accent: #3daee9;
+    in property <color> accent-pressed: #2a95cc;
+    in property <color> on-accent: #ffffff;
+    in property <color> positive-color: #27ae60;
+    in property <color> warning-color: #f67400;
+    in property <color> negative-color: #da4453;
+
+    // status bar
+    in property <length> status-bar-height: 28px;
+    in property <string> clock: "";
+    in property <string> date: "";
+    in property <image> ind-signal;
+    in property <image> ind-bluetooth;
+    in property <image> ind-wifi;
+    in property <image> ind-volume;
+    in property <image> ind-battery;
+    // "Auto Hide Panels": the status bar is hidden until the drawer is pulled down
+    in property <bool> autohide: false;
+    in property <bool> show-signal: false;
+    in property <bool> show-bluetooth: false;
+    in property <bool> show-wifi: false;
+    in property <bool> show-volume: true;
+    in property <string> battery-text: "";
+
+    // quick settings
+    in property <[QsTile]> tiles: [];
+    in-out property <float> brightness: 0.5;
+    in property <bool> brightness-available: true;
+    in-out property <bool> brightness-dragging: false;
+    in property <image> icon-brightness-low;
+    in property <image> icon-brightness-high;
+    in property <bool> top-left-pinned: true;
+
+    // volume OSD
+    in-out property <bool> volume-osd-visible: false;
+    in-out property <float> volume: 0.8;
+    in-out property <bool> volume-muted: false;
+    in-out property <bool> volume-dragging: false;
+    in property <image> icon-volume-osd;
+    in property <[AudioDeviceItem]> output-devices: [];
+    in property <string> active-output-name: "Built-in Audio";
+    in-out property <float> mic-volume: 0.8;
+    in-out property <bool> mic-muted: false;
+    in-out property <bool> mic-dragging: false;
+    in property <image> icon-mic-osd;
+    in property <[AudioDeviceItem]> input-devices: [];
+    in property <string> active-input-name: "Built-in Microphone";
+
+    // notifications
+    in property <[NotifItem]> notifications: [];
+    in property <bool> dnd: false;
+    in property <NotifItem> popup;
+    in property <bool> popup-visible: false;
+    in property <image> icon-close;
+    in property <image> icon-clear;
+    in property <image> icon-dnd;
+    in property <image> icon-sleep;
+    in property <image> icon-reboot;
+    in property <image> icon-poweroff;
+    in property <image> icon-cancel;
+    in property <image> icon-user;
+    in property <image> icon-settings;
+    in property <string> user-name: "User";
+
+    // Height of the screen the overlay window sits on (the overlay window itself is
+    // only as tall as it needs to be: status strip, heads-up popup or the full screen).
+    in property <length> screen-height: 0px;
+    // 0 = status strip only, 1 = heads-up popup, 2 = full screen (drawer / power menu / volume OSD)
+    in-out property <int> overlay-mode: 0;
+    callback overlay-mode-changed(int);
+
+    // chrome
+    in property <image> backdrop;
+    in-out property <bool> drawer-open: false;
+    in-out property <bool> power-menu-visible: false;
+
+    callback tile-clicked(string);
+    callback tile-held(string);
+    callback brightness-moved(float);
+    callback volume-moved(float);
+    callback volume-mute-toggled();
+    callback mic-volume-moved(float);
+    callback mic-mute-toggled();
+    callback select-audio-device(int);
+    callback open-audio-settings();
+    callback notification-dismissed(int);
+    callback notification-activated(int);
+    callback clear-all();
+    callback popup-dismissed();
+    callback power-action(string);
+}
+
+// ---------------------------------------------------------------------------
+
+// Breeze Dark/Light SwitchIndicator (36x18, 12px groove, 18x18 handle: #292c30 dark vs #fcfcfc light)
+component BreezeSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled();
+
+    width: 36px;
+    height: 18px;
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: 3px;
+        width: parent.width;
+        height: 12px;
+        border-radius: 6px;
+        background: ShellState.dark ? #3c4045 : #d5d8dc;
+        border-width: 1px;
+        border-color: root.checked ? ShellState.accent : (ShellState.dark ? #565b61 : #9fa6ad);
+        animate border-color { duration: 100ms; }
+    }
+
+    Rectangle {
+        visible: knob.x > 0.5px;
+        x: 0px;
+        y: 3px;
+        width: knob.x + knob.width / 2;
+        height: 12px;
+        border-radius: 6px;
+        background: ShellState.accent.transparentize(0.45);
+        border-width: 1px;
+        border-color: ShellState.accent;
+    }
+
+    knob := Rectangle {
+        x: root.checked ? parent.width - self.width : 0px;
+        y: 0px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: ShellState.dark ? #292c30 : #fcfcfc;
+        border-width: 1px;
+        border-color: (sw-ta.has-hover || sw-ta.pressed)
+            ? ShellState.accent
+            : (ShellState.dark ? #565b61 : #8d969e);
+        animate x { duration: 120ms; easing: ease-out; }
+        animate border-color { duration: 100ms; }
+    }
+
+    sw-ta := TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+component PlasmaSlider inherits Rectangle {
+    in-out property <float> value: 0.5;
+    in property <color> accent: #3daee9;
+    in property <color> track: #7f8c8d;
+    in property <color> handle: #292c30;
+    in property <color> handle-border: #8d969e;
+    callback moved(float);
+    callback pressed-changed(bool);
+
+    height: 26px;
+    private property <length> knob: 20px;
+
+    function set-from(x: length) {
+        root.value = clamp((x - root.knob / 2) / max(1px, root.width - root.knob), 0, 1);
+        root.moved(root.value);
+    }
+
+    // Breeze groove
+    Rectangle {
+        x: root.knob / 2;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - root.knob;
+        height: 6px;
+        border-radius: 3px;
+        background: root.track.transparentize(0.68);
+        border-width: 1px;
+        border-color: root.track.transparentize(0.8);
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: root.value * parent.width;
+            height: parent.height;
+            border-radius: 3px;
+            background: root.accent;
+        }
+    }
+
+    // Breeze circular handle
+    Rectangle {
+        x: root.value * (root.width - root.knob);
+        y: (parent.height - self.height) / 2;
+        width: root.knob;
+        height: root.knob;
+        border-radius: root.knob / 2;
+        background: root.handle;
+        border-width: 1.5px;
+        border-color: ta.pressed ? root.accent : root.handle-border;
+        animate border-color { duration: 100ms; }
+    }
+
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pressed-changed(true);
+                root.set-from(self.mouse-x);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.pressed-changed(false);
+            }
+        }
+        moved => {
+            root.set-from(self.mouse-x);
+        }
+    }
+}
+
+component StatusIndicators inherits HorizontalLayout {
+    in property <color> fg: #fcfcfc;
+    in property <length> icon-size: 16px;
+    in property <length> text-size: 11px;
+
+    spacing: 6px;
+    alignment: end;
+
+    if ShellState.show-signal : Image {
+        source: ShellState.ind-signal;
+        colorize: root.fg;
+        width: root.icon-size;
+        height: root.icon-size;
+        image-fit: contain;
+        y: (parent.height - self.height) / 2;
+    }
+    if ShellState.show-bluetooth : Image {
+        source: ShellState.ind-bluetooth;
+        colorize: root.fg;
+        width: root.icon-size;
+        height: root.icon-size;
+        image-fit: contain;
+        y: (parent.height - self.height) / 2;
+    }
+    if ShellState.show-wifi : Image {
+        source: ShellState.ind-wifi;
+        colorize: root.fg;
+        width: root.icon-size;
+        height: root.icon-size;
+        image-fit: contain;
+        y: (parent.height - self.height) / 2;
+    }
+    if ShellState.show-volume : Image {
+        source: ShellState.ind-volume;
+        colorize: root.fg;
+        width: root.icon-size;
+        height: root.icon-size;
+        image-fit: contain;
+        y: (parent.height - self.height) / 2;
+    }
+    if ShellState.battery-text != "" : HorizontalLayout {
+        spacing: 4px;
+        Image {
+            source: ShellState.ind-battery;
+            colorize: root.fg;
+            width: root.icon-size;
+            height: root.icon-size;
+            image-fit: contain;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: ShellState.battery-text;
+            color: root.fg;
+            font-size: root.text-size;
+            font-weight: 400;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component StatusBarView inherits Rectangle {
+    in property <bool> two-row: false;
+    in property <color> fg: #fcfcfc;
+    in property <color> muted-fg: #a1a9b1;
+    // Matches StatusBar.qml: 11px normal text, 9px date on second row, crisp integer 16px icons.
+    private property <length> icon-size: max(16px, round(ShellState.status-bar-height / 1px * 0.57) * 1px);
+    private property <length> text-size: max(11px, ShellState.status-bar-height * 0.39);
+    private property <length> small-text-size: max(9px, ShellState.status-bar-height * 0.34);
+
+    if !root.two-row : HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 5px;
+            alignment: start;
+            Text {
+                text: ShellState.clock;
+                color: root.fg;
+                font-size: root.text-size;
+                font-weight: 400;
+                vertical-alignment: center;
+            }
+            Text {
+                text: ShellState.date;
+                color: root.fg;
+                font-size: root.text-size;
+                font-weight: 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        StatusIndicators {
+            fg: root.fg;
+            icon-size: root.icon-size;
+            text-size: root.text-size;
+        }
+    }
+
+    if root.two-row : VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 3px;
+        padding-bottom: 2px;
+        spacing: 0px;
+        alignment: center;
+
+        // Top row: clock on left, indicators aligned with clock on right (StatusBar.qml)
+        HorizontalLayout {
+            height: max(16px, root.icon-size + 1px);
+            spacing: 6px;
+
+            Text {
+                text: ShellState.clock;
+                color: root.fg;
+                font-size: root.text-size;
+                font-weight: 400;
+                vertical-alignment: center;
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+
+            StatusIndicators {
+                fg: root.fg;
+                icon-size: root.icon-size;
+                text-size: root.text-size;
+            }
+        }
+
+        // Second row: full date in disabledTextColor
+        HorizontalLayout {
+            Text {
+                text: ShellState.date;
+                color: root.muted-fg;
+                font-size: root.small-text-size;
+                font-weight: 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// Ticker: when the text does not fit it keeps scrolling in one direction
+// (right to left), looping seamlessly with a short pause before each lap.
+// Static and left-aligned when it fits.
+component MarqueeText inherits Rectangle {
+    in property <string> text;
+    in property <color> text-color: #fcfcfc;
+    in property <length> font-size: 9px;
+    in property <int> font-weight: 400;
+    in property <bool> active: true;
+
+    clip: true;
+    background: transparent;
+    min-height: probe.preferred-height;
+    max-height: probe.preferred-height;
+    preferred-height: probe.preferred-height;
+
+    private property <length> gap: 24px;
+    private property <length> text-w: probe.preferred-width;
+    private property <bool> overflowing: root.text-w > root.width + 0.5px;
+    private property <float> pause-ms: 1400;
+    private property <float> run-ms: (root.text-w + root.gap) / 1px * 1000 / 32;
+    private property <float> t: 0;
+    private property <float> phase: mod(root.t, root.pause-ms + max(1.0, root.run-ms));
+    private property <length> shift: root.overflowing && root.phase > root.pause-ms
+        ? (root.text-w + root.gap) * ((root.phase - root.pause-ms) / max(1.0, root.run-ms))
+        : 0px;
+
+    changed text => { root.t = 0; }
+    changed overflowing => { root.t = 0; }
+
+    Timer {
+        interval: 33ms;
+        running: root.active && root.overflowing;
+        triggered => { root.t += 33; }
+    }
+
+    probe := Text {
+        x: -root.shift;
+        width: self.preferred-width;
+        text: root.text;
+        color: root.text-color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        wrap: no-wrap;
+    }
+    // second copy that slides in behind the first one
+    Text {
+        visible: root.overflowing;
+        x: probe.x + root.text-w + root.gap;
+        width: self.preferred-width;
+        text: root.text;
+        color: root.text-color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        wrap: no-wrap;
+    }
+}
+
+component TileView inherits Rectangle {
+    in property <QsTile> tile;
+    in property <bool> mini: false;
+    in property <bool> animations-active: true;
+    callback clicked();
+    callback held();
+
+    private property <bool> fired: false;
+    private property <color> on-bg: ShellState.accent;
+    private property <color> off-bg: ShellState.field-bg;
+    private property <color> fg: tile.on ? ShellState.on-accent : ShellState.text-color;
+
+    // Press feedback matching QuickSettingsDelegate.qml: soft shrink with ease-out-expo.
+    transform-scale: ta.pressed ? 0.9 : 1.0;
+    animate transform-scale { duration: 200ms; easing: ease-out-expo; }
+
+    // 1px soft shadow below tile
+    Rectangle {
+        y: 1px;
+        border-radius: 5px;
+        background: #00000014;
+    }
+
+    // tile surface
+    Rectangle {
+        border-radius: 5px;
+        background: root.tile.on
+            ? (ta.pressed ? ShellState.accent-pressed : root.on-bg)
+            : (ta.pressed ? root.off-bg.darker(0.12) : root.off-bg);
+        border-width: 1px;
+        border-color: root.tile.on
+            ? ShellState.accent
+            : ShellState.border-color;
+        animate background, border-color { duration: 150ms; easing: ease-in-out; }
+    }
+
+    // Minimized (pinned) delegate: centered 22px icon (Kirigami.Units.iconSizes.smallMedium)
+    if root.mini : Image {
+        source: root.tile.pinned-icon;
+        colorize: root.fg;
+        width: 22px;
+        height: 22px;
+        image-fit: contain;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+
+    // Full delegate: top-left 16px icon (Kirigami.Units.iconSizes.small)
+    if !root.mini : Image {
+        source: root.tile.icon;
+        colorize: root.fg;
+        width: 16px;
+        height: 16px;
+        image-fit: contain;
+        x: 7px;
+        y: 6px;
+    }
+
+    // Full delegate: title + status anchored at bottom (QuickSettingsFullDelegate.qml)
+    if !root.mini : VerticalLayout {
+        padding-left: 5px;
+        padding-right: 5px;
+        padding-bottom: 5px;
+        alignment: end;
+        spacing: 1px;
+        MarqueeText {
+            text: root.tile.title;
+            text-color: root.fg;
+            font-size: 8.2px;
+            font-weight: 700;
+            active: root.animations-active;
+        }
+        MarqueeText {
+            text: root.tile.status;
+            text-color: root.fg.transparentize(0.28);
+            font-size: 8.2px;
+            font-weight: 400;
+            active: root.animations-active;
+        }
+    }
+
+    Timer {
+        interval: 450ms;
+        running: ta.pressed && !root.fired;
+        triggered => {
+            root.fired = true;
+            root.held();
+        }
+    }
+
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.fired = false;
+            }
+        }
+        clicked => {
+            if !root.fired {
+                root.clicked();
+            }
+        }
+    }
+}
+
+component NotifCard inherits Rectangle {
+    in property <NotifItem> n;
+    in property <color> card-bg;
+    in property <color> card-border;
+    in property <color> fg;
+    in property <bool> animate-in: false;
+    in property <bool> is-popup: false;
+    callback dismissed();
+    callback activated();
+
+    private property <length> dx: 0px;
+    private property <bool> moved-far: false;
+    private property <bool> leaving: false;
+    private property <bool> dismiss-sent: false;
+    private property <float> shown: 1.0;
+
+    animate shown { duration: 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
+    height: (layout.preferred-height + 2px) * root.shown;
+    preferred-height: (layout.preferred-height + 2px) * root.shown;
+    clip: true;
+
+    public function reset() {
+        root.leaving = false;
+        root.dismiss-sent = false;
+        root.dx = 0px;
+    }
+
+    function begin-leave() {
+        if (!root.leaving) {
+            root.leaving = true;
+            root.dx = (root.dx < 0px ? -1.0 : 1.0) * root.width;
+            if (root.is-popup) {
+                root.dismiss-sent = true;
+                root.dismissed();
+            } else {
+                root.shown = 0.0;
+            }
+        }
+    }
+
+    leave-timer := Timer {
+        interval: 220ms;
+        running: root.leaving && !root.dismiss-sent;
+        triggered => {
+            root.dismiss-sent = true;
+            root.dismissed();
+        }
+    }
+
+    ta := TouchArea {
+        enabled: !root.leaving;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.moved-far = false;
+            } else if e.kind == PointerEventKind.up {
+                if abs(root.dx) > root.width * 0.35 {
+                    root.begin-leave();
+                } else {
+                    root.dx = 0px;
+                }
+            } else if e.kind == PointerEventKind.cancel {
+                root.dx = 0px;
+            }
+        }
+        moved => {
+            root.dx = self.mouse-x - self.pressed-x;
+            if abs(root.dx) > 8px {
+                root.moved-far = true;
+            }
+        }
+        clicked => {
+            if !root.moved-far {
+                root.activated();
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.dx;
+        y: (1.0 - root.shown) * -10px;
+        width: parent.width;
+        height: parent.height;
+        opacity: min(root.shown, max(0.15, 1 - abs(root.dx) / (root.width * 0.9)));
+        animate x { duration: (root.dx == 0px || root.leaving) ? 180ms : 0ms; easing: ease-out; }
+
+        // subtle drop shadow
+        Rectangle {
+            y: 2px;
+            height: parent.height - 2px;
+            border-radius: 5px;
+            background: #00000028;
+        }
+
+        // Breeze PanelBackground card
+        Rectangle {
+            y: 1px;
+            height: parent.height - 2px;
+            border-radius: 5px;
+            background: root.card-bg;
+            border-width: 1px;
+            border-color: root.card-border;
+            clip: true;
+
+            // Top accent line on heads-up popups (NotificationCard.qml ProgressBar)
+            if root.is-popup : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 2px;
+                background: ShellState.accent.transparentize(0.25);
+            }
+        }
+
+        layout := VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+
+            // App icon + app name + time + close button
+            HorizontalLayout {
+                spacing: 6px;
+
+                Image {
+                    source: root.n.icon;
+                    width: 16px;
+                    height: 16px;
+                    image-fit: contain;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: root.n.app;
+                    color: root.fg.transparentize(0.25);
+                    font-size: 10.5px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.n.time;
+                    color: root.fg.transparentize(0.4);
+                    font-size: 10px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: close-ta.pressed ? root.fg.transparentize(0.85) : transparent;
+                    Image {
+                        source: ShellState.icon-close;
+                        colorize: root.fg;
+                        width: 16px;
+                        height: 16px;
+                        image-fit: contain;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    close-ta := TouchArea {
+                        enabled: !root.leaving;
+                        clicked => {
+                            root.dx = root.width;
+                            root.begin-leave();
+                        }
+                    }
+                }
+            }
+
+            // Summary
+            Text {
+                text: root.n.summary;
+                color: root.fg;
+                font-size: 12.5px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+
+            // Body
+            if root.n.body != "" : Text {
+                text: root.n.body;
+                color: root.fg.transparentize(0.12);
+                font-size: 11.5px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component LogoutActionButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    callback clicked();
+
+    width: 96px;
+    height: 92px;
+    background: transparent;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            width: 64px;
+            height: 64px;
+            border-radius: 32px;
+            background: ta.pressed ? ShellState.accent.transparentize(0.72) : ShellState.field-bg.transparentize(0.2);
+            border-width: 1px;
+            border-color: ta.pressed ? ShellState.accent : ShellState.border-color;
+            animate background { duration: 120ms; }
+
+            Image {
+                source: root.icon;
+                colorize: ShellState.text-color;
+                width: 32px;
+                height: 32px;
+                image-fit: contain;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: ShellState.text-color;
+            font-size: 13px;
+            font-weight: 400;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+
+export component ShellOverlay inherits Rectangle {
+    background: transparent;
+
+    // geometry matching QuickSettingsDrawer.qml + QuickSettings.qml
+    private property <length> status-h: ShellState.status-bar-height;
+    private property <length> header-h: root.status-h + 8px;
+    private property <length> pinned-row-h: 72px;
+    private property <length> handle-h: 18px;
+    private property <length> pinned-h: 4px + root.header-h + 4px + root.pinned-row-h + root.handle-h;
+
+    private property <length> grid-pad: 4px;
+    private property <length> grid-w: max(1px, root.width - root.grid-pad * 2);
+    private property <int> cols: root.width >= 560px ? 6 : 4;
+    private property <length> col-w: round(root.grid-w / 1px / root.cols) * 1px;
+    private property <length> sh: ShellState.screen-height > 0px ? ShellState.screen-height : root.height;
+    // QuickSettings.qml: rowHeight = columnWidth * 0.7 (~60px at 360px screen width); rounded to integer px
+    // so every 16px tile icon lands on exact integer coordinates.
+    private property <length> row-h: round(max(root.col-w * 0.68, 58px) / 1px) * 1px;
+    private property <int> rows: min(5, min(ceil(ShellState.tiles.length / root.cols), max(1, floor(root.sh * 0.65 / root.row-h))));
+    private property <length> grid-h: root.rows * root.row-h;
+    private property <length> brightness-h: ShellState.brightness-available ? 38px : 0px;
+    private property <length> full-h: 4px + root.header-h + 4px + root.grid-h + root.brightness-h + root.handle-h;
+    private property <int> mini-count: clamp(floor(root.grid-w / 70px), 5, 8);
+
+    // drag state
+    in-out property <length> offset: 0px;
+    private property <bool> dragging: false;
+    private property <bool> pinned-mode: false;
+    private property <length> drag-start: 0px;
+    private property <int> dir: 0;
+    // 0 = closed, 1 = pinned, 2 = fully expanded (the resting state after a gesture)
+    private property <int> settled: 0;
+
+    changed full-h => {
+        if !root.dragging && root.settled == 2 {
+            root.offset = root.full-h;
+        }
+    }
+    changed pinned-h => {
+        if !root.dragging && root.settled == 1 {
+            root.offset = root.pinned-h;
+        }
+    }
+
+    private property <float> t: root.pinned-mode
+        ? clamp((root.offset - root.pinned-h) / max(1px, root.full-h - root.pinned-h), 0, 1)
+        : 1;
+    private property <length> panel-h: root.pinned-mode ? min(max(root.offset, root.pinned-h), root.full-h) : root.full-h;
+    private property <length> panel-y: root.pinned-mode
+        ? (root.offset <= root.pinned-h ? root.offset - root.pinned-h : 0px)
+        : root.offset - root.full-h;
+    private property <float> progress: clamp(root.offset / max(1px, root.pinned-mode ? root.pinned-h : root.full-h), 0, 1);
+    private property <length> notif-y: max(0px, root.panel-y + root.panel-h) + 8px;
+
+    // When dragging brightness slider, fade out chrome so real screen brightness is visible (BrightnessItem.qml)
+    private property <float> chrome-opacity: ShellState.brightness-dragging ? 0.0 : 1.0;
+    animate chrome-opacity { duration: 240ms; easing: ease-in-out; }
+
+    // Dynamic multi-theme palette
+    private property <color> panel-bg: ShellState.header-bg;
+    private property <color> panel-sep: ShellState.divider-color;
+    private property <color> fg: ShellState.text-color;
+    private property <color> muted-fg: ShellState.secondary-text;
+    private property <color> card-bg: ShellState.card-bg;
+    private property <color> card-border: ShellState.border-color;
+    private property <color> popup-bg: ShellState.card-bg.transparentize(0.05);
+
+    // 0 = heads-up popup hidden, 1 = fully shown; animated so it slides in from the
+    // top edge and slides back out instead of popping.
+    private property <bool> want-popup: ShellState.popup-visible && !ShellState.dnd;
+    private property <float> popup-p: root.want-popup ? 1.0 : 0.0;
+    animate popup-p {
+        duration: root.want-popup ? 340ms : 220ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    changed popup-p => {
+        if (root.popup-p < 0.001) {
+            popup-card.reset();
+        }
+    }
+
+    // The overlay window stays in heads-up size until the hide animation is over.
+    private property <int> mode: (root.offset > 0px || root.dragging || ShellState.power-menu-visible || power-menu.opacity > 0.01 || ShellState.volume-osd-visible || volume-osd.opacity > 0.01)
+        ? 2
+        : ((root.want-popup || root.popup-p > 0.001) ? 1 : 0);
+    changed mode => {
+        ShellState.overlay-mode = root.mode;
+        ShellState.overlay-mode-changed(root.mode);
+    }
+
+    animate offset {
+        duration: root.dragging ? 0ms : 260ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    changed offset => {
+        ShellState.drawer-open = root.offset > 0px;
+    }
+
+    function begin-drag(pinned: bool) {
+        root.dragging = true;
+        root.pinned-mode = pinned;
+        root.drag-start = root.offset;
+        root.dir = 0;
+    }
+
+    function drag-to(dy: length) {
+        let target = clamp(root.drag-start + dy, 0px, root.full-h);
+        if target > root.offset {
+            root.dir = 1;
+        } else if target < root.offset {
+            root.dir = -1;
+        }
+        root.offset = target;
+    }
+
+    function end-drag() {
+        root.dragging = false;
+        root.settle();
+        root.mark-settled();
+    }
+
+    function settle() {
+        if root.pinned-mode {
+            if root.dir >= 0 {
+                if root.offset < 24px {
+                    root.offset = 0px;
+                } else if root.offset > root.pinned-h + 28px {
+                    root.offset = root.full-h;
+                } else {
+                    root.offset = root.pinned-h;
+                }
+            } else {
+                if root.offset >= root.pinned-h + 40px {
+                    root.offset = root.pinned-h;
+                } else if root.offset >= root.pinned-h - 30px {
+                    root.offset = root.pinned-h;
+                } else {
+                    root.offset = 0px;
+                }
+            }
+        } else {
+            if root.dir >= 0 {
+                root.offset = root.offset > 24px ? root.full-h : 0px;
+            } else {
+                root.offset = root.offset < root.full-h - 24px ? 0px : root.full-h;
+            }
+        }
+    }
+
+    function mark-settled() {
+        root.settled = root.offset <= 0px ? 0 : (root.offset >= root.full-h - 1px ? 2 : 1);
+    }
+
+    public function open-drawer(full: bool) {
+        root.dragging = false;
+        root.pinned-mode = !full;
+        root.settled = full ? 2 : 1;
+        root.offset = full ? root.full-h : root.pinned-h;
+    }
+
+    public function close() {
+        root.dragging = false;
+        root.settled = 0;
+        root.offset = 0px;
+    }
+
+    // ---- permanent status bar over the home screen -----------------------
+    StatusBarView {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.status-h;
+        fg: #fcfcfc;
+        visible: root.offset <= 0px && !ShellState.autohide && !ShellState.power-menu-visible && !ShellState.volume-osd-visible;
+    }
+
+    // ---- top edge strip that opens the drawer ------------------------------
+    // NOTE: this must not be conditional (`if ...`): the element that receives
+    // the press has to stay alive for the whole drag, otherwise Slint drops the
+    // grab as soon as `dragging` flips and the drawer never follows the finger.
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.status-h + 6px;
+        enabled: root.offset <= 0px || root.dragging;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.begin-drag(ShellState.top-left-pinned
+                    ? self.mouse-x < root.width / 2
+                    : self.mouse-x >= root.width / 2);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                if root.dragging {
+                    root.end-drag();
+                }
+            }
+        }
+        moved => {
+            root.drag-to(self.mouse-y - self.pressed-y);
+        }
+    }
+
+    // ---- translucent dim backdrop (ContentContainer.qml) ------------------
+    if root.offset > 0px || root.dragging : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        // Clean dim backdrop over wallpaper/app tinted by active theme
+        Rectangle {
+            background: (ShellState.dark ? ShellState.window-bg : #1a1d21).transparentize(1 - (ShellState.dark ? 0.80 : 0.62) * root.progress * root.chrome-opacity);
+        }
+
+        // catches taps (close) and drags (move drawer) anywhere outside controls
+        catcher := TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.begin-drag(root.pinned-mode);
+                } else if e.kind == PointerEventKind.up {
+                    if root.dragging {
+                        if abs(self.mouse-y - self.pressed-y) < 6px {
+                            root.dragging = false;
+                            root.settled = 0;
+                            root.offset = 0px;
+                        } else {
+                            root.end-drag();
+                        }
+                    }
+                }
+            }
+            moved => {
+                root.drag-to(self.mouse-y - self.pressed-y);
+            }
+        }
+    }
+
+    // ---- notifications area (NotificationsWidget.qml + ContentContainer.qml)
+    // Empty when there are no notifications (no giant grey box or placeholder).
+    if (root.offset > 0px || root.dragging) && ShellState.notifications.length > 0 : Rectangle {
+        x: 0px;
+        y: root.notif-y;
+        width: parent.width;
+        height: max(0px, root.height - root.notif-y);
+        clip: true;
+        opacity: root.progress * root.chrome-opacity;
+
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 10px;
+            spacing: 8px;
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: notif-col.preferred-height;
+
+                notif-col := VerticalLayout {
+                    width: parent.width;
+                    spacing: 8px;
+
+                    for n in ShellState.notifications : NotifCard {
+                        n: n;
+                        card-bg: root.card-bg;
+                        card-border: root.card-border;
+                        fg: root.fg;
+                        dismissed => {
+                            ShellState.notification-dismissed(n.id);
+                        }
+                        activated => {
+                            ShellState.notification-activated(n.id);
+                            root.close();
+                        }
+                    }
+
+                    // Centered "Clear All Notifications" tool button (ContentContainer.qml)
+                    HorizontalLayout {
+                        padding-top: 4px;
+                        padding-bottom: 6px;
+                        alignment: center;
+
+                        Rectangle {
+                            width: clear-row.preferred-width + 20px;
+                            height: 30px;
+                            border-radius: 5px;
+                            background: clear-ta.pressed ? #ffffff28 : transparent;
+
+                            clear-row := HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 6px;
+                                alignment: center;
+
+                                Image {
+                                    source: ShellState.icon-clear;
+                                    width: 16px;
+                                    height: 16px;
+                                    image-fit: contain;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                Text {
+                                    text: "Clear All Notifications";
+                                    color: #fcfcfc;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            clear-ta := TouchArea {
+                                clicked => {
+                                    ShellState.clear-all();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- quick settings panel (QuickSettingsDrawer.qml) -------------------
+    if root.offset > 0px || root.dragging : panel := Rectangle {
+        x: 0px;
+        y: root.panel-y;
+        width: parent.width;
+        height: root.panel-h;
+        clip: true;
+        background: transparent;
+
+        // Flat dark panel background (QuickSettingsDrawer.qml: PanelType.Flat, radius 0)
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: root.panel-bg;
+            opacity: root.chrome-opacity;
+        }
+
+        // 1px subtle separator at bottom edge of panel
+        Rectangle {
+            x: 0px;
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: root.panel-sep;
+            opacity: root.chrome-opacity;
+        }
+
+        // panel's own drag surface (everything not covered by controls)
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.begin-drag(root.pinned-mode);
+                } else if e.kind == PointerEventKind.up {
+                    root.end-drag();
+                }
+            }
+            moved => {
+                root.drag-to(self.mouse-y - self.pressed-y);
+            }
+        }
+
+        // Drawer header: always 2-row in portrait mode (StatusBar.qml showSecondRow: true)
+        StatusBarView {
+            x: 0px;
+            y: 4px;
+            width: parent.width;
+            height: root.header-h;
+            two-row: true;
+            fg: root.fg;
+            muted-fg: root.muted-fg;
+            opacity: root.chrome-opacity;
+        }
+
+        // minimized (pinned) row
+        Rectangle {
+            x: root.grid-pad;
+            y: 4px + root.header-h + 4px - 14px * root.t;
+            width: root.grid-w;
+            height: root.pinned-row-h;
+            opacity: (1 - root.t) * root.chrome-opacity;
+            visible: root.t < 1;
+
+            for tile[i] in ShellState.tiles : Rectangle {
+                x: i * (root.grid-w / root.mini-count);
+                width: root.grid-w / root.mini-count;
+                height: root.pinned-row-h;
+                visible: i < root.mini-count;
+                TileView {
+                    x: (parent.width - 54px) / 2;
+                    y: (parent.height - 54px) / 2;
+                    width: 54px;
+                    height: 54px;
+                    mini: true;
+                    animations-active: false;
+                    tile: tile;
+                    clicked => {
+                        ShellState.tile-clicked(tile.id);
+                        if tile.closes {
+                            root.close();
+                        }
+                    }
+                    held => {
+                        ShellState.tile-held(tile.id);
+                        root.close();
+                    }
+                }
+            }
+        }
+
+        // full 4-column quick settings grid
+        Rectangle {
+            x: root.grid-pad;
+            y: 4px + root.header-h + 4px;
+            width: root.grid-w;
+            height: root.grid-h;
+            opacity: root.t * root.chrome-opacity;
+            visible: root.t > 0;
+
+            for tile[i] in ShellState.tiles : TileView {
+                x: mod(i, root.cols) * root.col-w + 3px;
+                y: floor(i / root.cols) * root.row-h + 3px;
+                width: root.col-w - 6px;
+                height: root.row-h - 6px;
+                visible: i < root.rows * root.cols;
+                animations-active: root.t > 0.5 && !root.dragging;
+                tile: tile;
+                clicked => {
+                    ShellState.tile-clicked(tile.id);
+                    if tile.closes {
+                        root.close();
+                    }
+                }
+                held => {
+                    ShellState.tile-held(tile.id);
+                    root.close();
+                }
+            }
+        }
+
+        // brightness slider (BrightnessItem.qml)
+        if ShellState.brightness-available : Rectangle {
+            x: 8px;
+            y: 4px + root.header-h + 4px + root.grid-h + 6px;
+            width: parent.width - 16px;
+            height: 28px;
+            opacity: root.t;
+            visible: root.t > 0;
+            border-radius: 5px;
+            background: root.panel-bg.transparentize(root.chrome-opacity);
+            border-width: root.chrome-opacity < 0.9 ? 1px : 0px;
+            border-color: root.panel-sep;
+
+            Image {
+                source: ShellState.icon-brightness-low;
+                colorize: root.fg;
+                width: 22px;
+                height: 22px;
+                image-fit: contain;
+                x: 4px;
+                y: (parent.height - self.height) / 2;
+            }
+            PlasmaSlider {
+                x: 32px;
+                width: parent.width - 64px;
+                y: (parent.height - self.height) / 2;
+                accent: ShellState.accent;
+                track: root.fg;
+                handle: ShellState.dark ? #292c30 : #fcfcfc;
+                handle-border: ShellState.dark ? #8a929a : #7f8c8d;
+                value <=> ShellState.brightness;
+                moved(v) => {
+                    ShellState.brightness-moved(v);
+                }
+                pressed-changed(p) => {
+                    ShellState.brightness-dragging = p;
+                }
+            }
+            Image {
+                source: ShellState.icon-brightness-high;
+                colorize: root.fg;
+                width: 22px;
+                height: 22px;
+                image-fit: contain;
+                x: parent.width - self.width - 4px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        // bottom handle bar (Handle.qml) - tap toggles pinned <-> full
+        Rectangle {
+            x: (parent.width - 72px) / 2;
+            y: parent.height - root.handle-h;
+            width: 72px;
+            height: root.handle-h;
+            background: transparent;
+            opacity: root.chrome-opacity;
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: 54px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: root.fg.transparentize(0.5);
+            }
+
+            TouchArea {
+                clicked => {
+                    if (root.t < 0.5) {
+                        root.open-drawer(true);
+                    } else {
+                        root.open-drawer(false);
+                    }
+                }
+            }
+        }
+    }
+
+    // Soft downward drop shadow below QuickSettingsDrawer (QuickSettingsDrawer.qml)
+    if root.offset > 0px || root.dragging : Rectangle {
+        x: 0px;
+        y: root.panel-y + root.panel-h;
+        width: parent.width;
+        height: 8px;
+        opacity: 0.14 * root.chrome-opacity;
+        background: @linear-gradient(180deg, #000000 0%, #00000000 100%);
+    }
+
+    // ---- heads-up notification popup (NotificationPopupItem.qml) ----------
+    popup-holder := Rectangle {
+        x: 10px;
+        y: root.status-h + 6px - (1.0 - root.popup-p) * (popup-card.height + root.status-h + 14px);
+        width: parent.width - 20px;
+        height: popup-card.height;
+        opacity: root.popup-p;
+        visible: root.popup-p > 0.001 && root.offset <= 0px;
+        transform-scale: 0.96 + 0.04 * root.popup-p;
+
+        popup-card := NotifCard {
+            width: parent.width;
+            is-popup: true;
+            n: ShellState.popup;
+            card-bg: root.popup-bg;
+            card-border: root.card-border;
+            fg: root.fg;
+            dismissed => {
+                ShellState.popup-dismissed();
+            }
+            activated => {
+                ShellState.notification-activated(ShellState.popup.id);
+                ShellState.popup-dismissed();
+            }
+        }
+    }
+
+    // ---- Volume OSD overlay (popups/volumeosd/VolumeOSD.qml) --------------
+    volume-osd := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        opacity: ShellState.volume-osd-visible ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 220ms; easing: ease-out; }
+
+        Rectangle {
+            background: ShellState.window-bg.transparentize(0.10);
+        }
+
+        // tap outside cards closes Volume OSD
+        TouchArea {
+            clicked => {
+                ShellState.volume-osd-visible = false;
+            }
+        }
+
+        Flickable {
+            x: 0px;
+            y: root.status-h + 8px;
+            width: parent.width;
+            height: max(0px, parent.height - self.y - 8px);
+            content-width: self.width;
+            content-height: vol-osd-col.preferred-height + 16px;
+
+            TouchArea {
+                clicked => {
+                    ShellState.volume-osd-visible = false;
+                }
+            }
+
+            vol-osd-col := VerticalLayout {
+                x: 16px;
+                y: 8px;
+                width: parent.width - 32px;
+                spacing: 12px;
+                alignment: start;
+
+                // Output Devices card
+                Rectangle {
+                    height: vol-card-layout.preferred-height;
+                    border-radius: 5px;
+                    background: root.card-bg;
+                    border-width: 1px;
+                    border-color: root.card-border;
+
+                    TouchArea {} // block pass-through clicks
+
+                    vol-card-layout := VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Output Devices";
+                                color: root.fg;
+                                font-size: 14px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            BreezeSwitch {
+                                checked: !ShellState.volume-muted;
+                                y: (parent.height - self.height) / 2;
+                                toggled => { ShellState.volume-mute-toggled(); }
+                            }
+                        }
+
+                        if ShellState.output-devices.length > 0 : VerticalLayout {
+                            spacing: 4px;
+
+                            for dev in ShellState.output-devices : Rectangle {
+                                height: 34px;
+                                border-radius: 4px;
+                                background: dev.is-default
+                                    ? ShellState.accent.transparentize(0.84)
+                                    : (out-dev-ta.pressed ? root.fg.transparentize(0.88) : transparent);
+                                border-width: dev.is-default ? 1px : 0px;
+                                border-color: ShellState.accent.transparentize(0.5);
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 10px;
+
+                                    // Breeze radio indicator dot
+                                    Rectangle {
+                                        width: 16px;
+                                        height: 16px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 8px;
+                                        background: ShellState.dark ? ShellState.window-bg : #fcfcfc;
+                                        border-width: 1.5px;
+                                        border-color: dev.is-default ? ShellState.accent : root.muted-fg;
+
+                                        if dev.is-default : Rectangle {
+                                            x: 4px;
+                                            y: 4px;
+                                            width: 8px;
+                                            height: 8px;
+                                            border-radius: 4px;
+                                            background: ShellState.accent;
+                                        }
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: dev.name;
+                                        color: root.fg;
+                                        font-size: 12px;
+                                        font-weight: dev.is-default ? 600 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                out-dev-ta := TouchArea {
+                                    clicked => {
+                                        ShellState.select-audio-device(dev.id);
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+
+                            Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 5px;
+                                background: mute-ta.pressed ? root.fg.transparentize(0.84) : ShellState.field-bg;
+                                border-width: 1px;
+                                border-color: root.card-border;
+
+                                Image {
+                                    source: ShellState.icon-volume-osd;
+                                    colorize: root.fg;
+                                    width: 22px;
+                                    height: 22px;
+                                    image-fit: contain;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                mute-ta := TouchArea {
+                                    clicked => {
+                                        ShellState.volume-mute-toggled();
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+
+                                HorizontalLayout {
+                                    Text {
+                                        text: ShellState.active-output-name;
+                                        color: root.fg;
+                                        font-size: 12px;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: ShellState.volume-muted ? "Muted" : (round(ShellState.volume * 100) + "%");
+                                        color: root.muted-fg;
+                                        font-size: 11px;
+                                    }
+                                }
+
+                                PlasmaSlider {
+                                    accent: ShellState.accent;
+                                    track: root.fg;
+                                    handle: ShellState.dark ? #292c30 : #fcfcfc;
+                                    handle-border: ShellState.dark ? #8a929a : #7f8c8d;
+                                    value <=> ShellState.volume;
+                                    moved(v) => {
+                                        ShellState.volume-moved(v);
+                                    }
+                                    pressed-changed(p) => {
+                                        ShellState.volume-dragging = p;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Input Devices card
+                Rectangle {
+                    height: mic-card-layout.preferred-height;
+                    border-radius: 5px;
+                    background: root.card-bg;
+                    border-width: 1px;
+                    border-color: root.card-border;
+
+                    TouchArea {} // block pass-through clicks
+
+                    mic-card-layout := VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Input Devices";
+                                color: root.fg;
+                                font-size: 14px;
+                                font-weight: 600;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            BreezeSwitch {
+                                checked: !ShellState.mic-muted;
+                                y: (parent.height - self.height) / 2;
+                                toggled => { ShellState.mic-mute-toggled(); }
+                            }
+                        }
+
+                        if ShellState.input-devices.length > 0 : VerticalLayout {
+                            spacing: 4px;
+
+                            for dev in ShellState.input-devices : Rectangle {
+                                height: 34px;
+                                border-radius: 4px;
+                                background: dev.is-default
+                                    ? ShellState.accent.transparentize(0.84)
+                                    : (in-dev-ta.pressed ? root.fg.transparentize(0.88) : transparent);
+                                border-width: dev.is-default ? 1px : 0px;
+                                border-color: ShellState.accent.transparentize(0.5);
+
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 10px;
+
+                                    // Breeze radio indicator dot
+                                    Rectangle {
+                                        width: 16px;
+                                        height: 16px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 8px;
+                                        background: ShellState.dark ? ShellState.window-bg : #fcfcfc;
+                                        border-width: 1.5px;
+                                        border-color: dev.is-default ? ShellState.accent : root.muted-fg;
+
+                                        if dev.is-default : Rectangle {
+                                            x: 4px;
+                                            y: 4px;
+                                            width: 8px;
+                                            height: 8px;
+                                            border-radius: 4px;
+                                            background: ShellState.accent;
+                                        }
+                                    }
+
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: dev.name;
+                                        color: root.fg;
+                                        font-size: 12px;
+                                        font-weight: dev.is-default ? 600 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                in-dev-ta := TouchArea {
+                                    clicked => {
+                                        ShellState.select-audio-device(dev.id);
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+
+                            Rectangle {
+                                width: 32px;
+                                height: 32px;
+                                border-radius: 5px;
+                                background: mic-mute-ta.pressed ? root.fg.transparentize(0.84) : ShellState.field-bg;
+                                border-width: 1px;
+                                border-color: root.card-border;
+
+                                Image {
+                                    source: ShellState.icon-mic-osd;
+                                    colorize: root.fg;
+                                    width: 22px;
+                                    height: 22px;
+                                    image-fit: contain;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                mic-mute-ta := TouchArea {
+                                    clicked => {
+                                        ShellState.mic-mute-toggled();
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+
+                                HorizontalLayout {
+                                    Text {
+                                        text: ShellState.active-input-name;
+                                        color: root.fg;
+                                        font-size: 12px;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: ShellState.mic-muted ? "Muted" : (round(ShellState.mic-volume * 100) + "%");
+                                        color: root.muted-fg;
+                                        font-size: 11px;
+                                    }
+                                }
+
+                                PlasmaSlider {
+                                    accent: ShellState.accent;
+                                    track: root.fg;
+                                    handle: ShellState.dark ? #292c30 : #fcfcfc;
+                                    handle-border: ShellState.dark ? #8a929a : #7f8c8d;
+                                    value <=> ShellState.mic-volume;
+                                    moved(v) => {
+                                        ShellState.mic-volume-moved(v);
+                                    }
+                                    pressed-changed(p) => {
+                                        ShellState.mic-dragging = p;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // "Open audio settings" card
+                Rectangle {
+                    height: 44px;
+                    border-radius: 5px;
+                    background: audio-cfg-ta.pressed ? root.card-bg.darker(0.15) : root.card-bg;
+                    border-width: 1px;
+                    border-color: root.card-border;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+
+                        Image {
+                            source: ShellState.icon-settings;
+                            colorize: root.fg;
+                            width: 16px;
+                            height: 16px;
+                            image-fit: contain;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: "Open audio settings";
+                            color: root.fg;
+                            font-size: 12.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    audio-cfg-ta := TouchArea {
+                        clicked => {
+                            ShellState.volume-osd-visible = false;
+                            ShellState.open-audio-settings();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- power / logout menu (shell/contents/logout/Logout.qml) -----------
+    power-menu := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        opacity: ShellState.power-menu-visible ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 200ms; easing: ease-in-out; }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: ShellState.backdrop;
+            image-fit: cover;
+            opacity: 0.9;
+        }
+        Rectangle {
+            background: ShellState.window-bg.transparentize(0.18);
+        }
+
+        // taps outside the buttons dismiss the menu
+        TouchArea {
+            clicked => {
+                ShellState.power-action("cancel");
+            }
+        }
+
+        // Top half: User avatar + full name (Logout.qml UserDelegate)
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height * 0.48;
+            alignment: center;
+            spacing: 12px;
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                width: 84px;
+                height: 84px;
+                border-radius: 42px;
+                background: ShellState.field-bg.transparentize(0.2);
+                border-width: 2px;
+                border-color: ShellState.border-color;
+
+                Image {
+                    source: ShellState.icon-user;
+                    colorize: ShellState.text-color;
+                    width: 44px;
+                    height: 44px;
+                    image-fit: contain;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+
+            Text {
+                text: ShellState.user-name;
+                color: ShellState.text-color;
+                font-size: 16px;
+                font-weight: 500;
+                horizontal-alignment: center;
+            }
+        }
+
+        // Bottom half: 2x2 grid of LogoutActionButtons (Logout.qml GridLayout)
+        VerticalLayout {
+            x: 0px;
+            y: parent.height * 0.48;
+            width: parent.width;
+            height: parent.height * 0.44;
+            alignment: start;
+            spacing: 36px;
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 48px;
+
+                LogoutActionButton {
+                    label: "Restart";
+                    icon: ShellState.icon-reboot;
+                    clicked => {
+                        ShellState.power-action("reboot");
+                    }
+                }
+                LogoutActionButton {
+                    label: "Shut Down";
+                    icon: ShellState.icon-poweroff;
+                    clicked => {
+                        ShellState.power-action("poweroff");
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                spacing: 48px;
+
+                LogoutActionButton {
+                    label: "Sleep";
+                    icon: ShellState.icon-sleep;
+                    clicked => {
+                        ShellState.power-action("suspend");
+                    }
+                }
+                LogoutActionButton {
+                    label: "Cancel";
+                    icon: ShellState.icon-cancel;
+                    clicked => {
+                        ShellState.power-action("cancel");
+                    }
+                }
+            }
+        }
+    }
+}

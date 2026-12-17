@@ -1,0 +1,186 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component NavActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: Theme.icon-small-medium;
+    in property <bool> enabled: true;
+    in property <color> foreground: Theme.highlighted-text;
+    callback triggered();
+
+    background: transparent;
+    opacity: !root.enabled ? 0.4 : ta.pressed ? 0.55 : ta.has-hover ? 0.85 : 1.0;
+    animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.triggered();
+        }
+    }
+
+    Image {
+        source: root.icon;
+        colorize: root.foreground;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component TaskSwitcherPanel inherits Rectangle {
+    in property <length> task-switcher-width: 0px;
+    in property <length> task-switcher-height: 0px;
+    in property <length> nav-right-margin: 0px;
+    in property <length> nav-bottom-margin: 0px;
+    in property <length> top-margin: 0px;
+
+    in property <bool> on-side: false;
+    in property <bool> navigation-panel-enabled: false;
+    in property <bool> gesture-panel-enabled: false;
+
+    in property <string> screen-name;
+    in property <length> navigation-panel-left-padding: 0px;
+    in property <length> navigation-panel-right-padding: 0px;
+
+    callback task-switcher-requested();
+    callback home-requested();
+    callback close-current-task-requested();
+
+    background: transparent;
+    x: 0px;
+    y: root.task-switcher-height - root.nav-bottom-margin;
+    width: root.task-switcher-width;
+    height: root.nav-bottom-margin;
+
+    states [
+        landscape when root.on-side : {
+            root.x: root.task-switcher-width - root.nav-right-margin;
+            root.y: root.top-margin;
+            root.width: root.nav-right-margin;
+            root.height: root.task-switcher-height - root.top-margin;
+        }
+        portrait when !root.on-side : {
+            root.x: 0px;
+            root.y: root.task-switcher-height - root.nav-bottom-margin;
+            root.width: root.task-switcher-width;
+            root.height: root.nav-bottom-margin;
+        }
+    ]
+
+    if root.navigation-panel-enabled : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #0000001a;
+
+        if !root.on-side : HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-left: root.navigation-panel-left-padding;
+            padding-right: root.navigation-panel-right-padding;
+
+            NavActionButton {
+                horizontal-stretch: 1;
+                enabled: true;
+                icon: @image-url("icons/mobile-task-switcher.svg");
+                icon-size: Theme.icon-small-medium - 4px;
+                foreground: Theme.highlighted-text;
+                triggered => {
+                    root.task-switcher-requested();
+                }
+            }
+
+            NavActionButton {
+                horizontal-stretch: 1;
+                enabled: true;
+                icon: @image-url("icons/start-here-kde-64.png");
+                icon-size: Theme.icon-small-medium;
+                foreground: Theme.highlighted-text;
+                triggered => {
+                    root.home-requested();
+                }
+            }
+
+            NavActionButton {
+                horizontal-stretch: 1;
+                enabled: true;
+                icon: @image-url("icons/mobile-close-app.svg");
+                icon-size: Theme.icon-small-medium - 4px;
+                foreground: Theme.highlighted-text;
+                triggered => {
+                    root.close-current-task-requested();
+                }
+            }
+        }
+
+        if root.on-side : VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-left: root.navigation-panel-left-padding;
+            padding-right: root.navigation-panel-right-padding;
+
+            NavActionButton {
+                vertical-stretch: 1;
+                enabled: true;
+                icon: @image-url("icons/mobile-task-switcher.svg");
+                icon-size: Theme.icon-small-medium - 4px;
+                foreground: Theme.highlighted-text;
+                triggered => {
+                    root.task-switcher-requested();
+                }
+            }
+
+            NavActionButton {
+                vertical-stretch: 1;
+                enabled: true;
+                icon: @image-url("icons/start-here-kde-64.png");
+                icon-size: Theme.icon-small-medium;
+                foreground: Theme.highlighted-text;
+                triggered => {
+                    root.home-requested();
+                }
+            }
+
+            NavActionButton {
+                vertical-stretch: 1;
+                enabled: true;
+                icon: @image-url("icons/mobile-close-app.svg");
+                icon-size: Theme.icon-small-medium - 4px;
+                foreground: Theme.highlighted-text;
+                triggered => {
+                    root.close-current-task-requested();
+                }
+            }
+        }
+    }
+
+    if !root.navigation-panel-enabled && root.gesture-panel-enabled : Rectangle {
+        x: 0px;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        gesture-ta := TouchArea {
+            clicked => {
+                root.task-switcher-requested();
+            }
+        }
+
+        Rectangle {
+            width: min(parent.width * 0.35, Theme.grid-unit * 8);
+            height: 4px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.height / 2;
+            background: Theme.highlighted-text;
+            opacity: gesture-ta.pressed ? 0.9 : 0.7;
+            animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+        }
+    }
+}

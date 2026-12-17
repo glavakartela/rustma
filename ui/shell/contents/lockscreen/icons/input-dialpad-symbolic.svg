@@ -1,0 +1,15 @@
+<!-- file: icons/input-dialpad-symbolic.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <g fill="#000">
+    <circle cx="6" cy="5" r="1.5"/>
+    <circle cx="12" cy="5" r="1.5"/>
+    <circle cx="18" cy="5" r="1.5"/>
+    <circle cx="6" cy="11" r="1.5"/>
+    <circle cx="12" cy="11" r="1.5"/>
+    <circle cx="18" cy="11" r="1.5"/>
+    <circle cx="6" cy="17" r="1.5"/>
+    <circle cx="12" cy="17" r="1.5"/>
+    <circle cx="18" cy="17" r="1.5"/>
+    <path d="M12 20.5c-1.2-1.5-2-2.3-2-3.2a2 2 0 1 1 4 0c0 .9-.8 1.7-2 3.2z"/>
+  </g>
+</svg>

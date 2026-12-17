@@ -1,0 +1,201 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2021-2023 Devin Lin <devin@kde.org>
+// SPDX-FileCopyrightText: 2015 Marco Martin <mart@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component StartupFeedbackPanelFill inherits Rectangle {
+    in property <length> full-height: 0px;
+    in property <int> screen: 0;
+    in property <bool> window-maximized: false;
+    in-out property <bool> is-showing: false;
+}
+
+component StatusBarWrapper inherits Rectangle {
+    in property <length> status-panel-height: 0px;
+    in property <bool> transparent-background: false;
+    in property <bool> forced-complementary: false;
+    in property <string> panel-state: "default";
+
+    callback update-panel-properties-requested();
+}
+
+component ActionDrawerOpenSurface inherits Rectangle {
+    in property <bool> drawer-visible: false;
+    in property <length> offset: 0px;
+
+    callback swipe-started();
+    callback swipe-updated(delta: length);
+    callback swipe-ended();
+}
+
+component LockscreenOverlay inherits Rectangle {
+    callback raise-overlay();
+}
+
+component ActionDrawerWindow inherits Rectangle {
+    in property <bool> restricted-permissions: false;
+    in-out property <length> offset: 0px;
+
+    in property <bool> jobs-in-notifications: true;
+    in property <[string]> history-blacklisted-applications: [];
+    in property <[string]> history-blacklisted-services: [];
+    in property <bool> low-priority-history: false;
+    in property <bool> notification-show-expired: true;
+    in property <bool> notification-show-dismissed: true;
+    in property <int> notification-group-limit: 2;
+    in property <bool> notification-expand-unread: true;
+    in property <int> notification-urgencies: 0;
+
+    callback open();
+    callback close();
+    callback permissions-requested();
+    callback run-pending-notification-action();
+    callback raise-lockscreen-overlay();
+
+    lock-screen-overlay := LockscreenOverlay {
+        width: parent.width;
+        height: parent.height;
+    }
+}
+
+export component StatusPanel inherits Rectangle {
+    // Base containment item and screen properties
+    in property <length> containment-height: 0px;
+    in property <int> screen: 0;
+    in property <bool> window-maximized: false;
+    in property <bool> containment-showing-app: false;
+    in property <bool> containment-fullscreen: false;
+    callback set-window-properties();
+
+    // MobileShell.Constants
+    in property <length> top-panel-height: Theme.grid-unit;
+
+    // MobileShellState.LockscreenDBusClient
+    in property <bool> lockscreen-active: false;
+    callback lockscreen-unlocked();
+
+    // MobileShellState.ShellDBusClient
+    in-out property <string> panel-state: "default";
+    out property <bool> is-action-drawer-open: drawer.visible;
+    callback open-action-drawer-requested();
+    callback close-action-drawer-requested();
+    callback open-lock-screen-keypad();
+
+    // ActionDrawer state and NotificationManager settings
+    in-out property <bool> drawer-visible: false;
+    in-out property <length> drawer-offset: 0px;
+    in-out property <bool> startup-feedback-showing: false;
+    in property <bool> jobs-in-notifications: true;
+    in property <[string]> history-blacklisted-applications: [];
+    in property <[string]> history-blacklisted-services: [];
+    in property <bool> low-priority-history: false;
+    in property <int> notification-urgencies: 0;
+
+    callback permissions-requested();
+    callback run-pending-notification-action();
+    callback raise-lockscreen-overlay();
+
+    // ActionDrawerOpenSurface mirrored aliases
+    out property <bool> swipe-drawer-visible: swipe-area.drawer-visible;
+    out property <length> swipe-offset: swipe-area.offset;
+
+    open-action-drawer-requested => {
+        root.drawer-visible = true;
+        if (status-bar-wrapper.panel-state == "visible") {
+            root.panel-state = "hidden";
+        }
+        drawer.open();
+        if (root.lockscreen-active) {
+            root.raise-lockscreen-overlay();
+        }
+    }
+
+    close-action-drawer-requested => {
+        root.drawer-visible = false;
+        drawer.close();
+    }
+
+    permissions-requested => {
+        root.open-lock-screen-keypad();
+    }
+
+    lockscreen-unlocked => {
+        drawer.run-pending-notification-action();
+        root.run-pending-notification-action();
+    }
+
+    // Startup feedback fill animation
+    startup-feedback-color-animation := StartupFeedbackPanelFill {
+        x: 0px;
+        y: parent.height - self.height;
+        width: parent.width;
+        full-height: root.containment-height;
+        screen: root.screen;
+        window-maximized: root.window-maximized;
+        is-showing <=> root.startup-feedback-showing;
+        visible: !root.lockscreen-active && !root.containment-fullscreen;
+    }
+
+    // Status bar component
+    status-bar-wrapper := StatusBarWrapper {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        status-panel-height: root.top-panel-height;
+        transparent-background: root.lockscreen-active ? true : (!root.containment-showing-app && !root.containment-fullscreen);
+        forced-complementary: root.lockscreen-active ? true : (self.transparent-background && !startup-feedback-color-animation.is-showing);
+        panel-state: root.lockscreen-active ? "default" : root.panel-state;
+
+        update-panel-properties-requested => {
+            root.set-window-properties();
+        }
+    }
+
+    // Hide status bar panel if it is visible for 3 seconds (in forced "visible" mode).
+    hidden-timer := Timer {
+        interval: 3000ms;
+        running: status-bar-wrapper.panel-state == "visible";
+        triggered => {
+            if (status-bar-wrapper.panel-state == "visible") {
+                root.panel-state = "hidden";
+            }
+        }
+    }
+
+    // Swiping area for swipe-down drawer
+    swipe-area := ActionDrawerOpenSurface {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        drawer-visible: drawer.visible;
+        offset: drawer.offset;
+    }
+
+    // Swipe-down drawer component
+    drawer := ActionDrawerWindow {
+        visible: root.drawer-visible;
+        offset <=> root.drawer-offset;
+        restricted-permissions: root.lockscreen-active;
+        jobs-in-notifications: root.jobs-in-notifications;
+        history-blacklisted-applications: root.history-blacklisted-applications;
+        history-blacklisted-services: root.history-blacklisted-services;
+        low-priority-history: root.low-priority-history;
+        notification-show-expired: true;
+        notification-show-dismissed: true;
+        notification-group-limit: 2;
+        notification-expand-unread: true;
+        notification-urgencies: root.notification-urgencies;
+
+        permissions-requested => {
+            root.open-lock-screen-keypad();
+        }
+
+        raise-lockscreen-overlay => {
+            root.raise-lockscreen-overlay();
+        }
+    }
+}

@@ -1,0 +1,4 @@
+<!-- file: icons/window-new.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" fill-rule="evenodd" d="M 3 4 H 21 V 21 H 3 Z M 4 8 V 20 H 20 V 8 Z M 11 10 H 13 V 13 H 16 V 15 H 13 V 18 H 11 V 15 H 8 V 13 H 11 Z"/>
+</svg>

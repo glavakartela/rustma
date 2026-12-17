@@ -1,0 +1,352 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Main inherits Rectangle {
+    in-out property <bool> navigationPanelEnabled: true;
+    in-out property <bool> alwaysShowKeyboardToggleOnNavigationPanel: false;
+    in-out property <bool> gesturePanelEnabled: true;
+    in-out property <int> activeTutorialIndex: 0;
+    in property <length> screenWidth: 400px;
+    in property <length> screenHeight: 800px;
+
+    callback setNavigationPanelEnabled(enabled: bool);
+    callback setAlwaysShowKeyboardToggle(enabled: bool);
+    callback setGesturePanelEnabled(enabled: bool);
+
+    private property <int> tutorialCount: 3;
+    private property <length> maximumCardWidth: 600px;
+    private property <length> phoneWidth: min(root.width * 0.25, root.maximumCardWidth * 0.65);
+    private property <length> phoneHeight: root.phoneWidth * root.screenHeight / max(1px, root.screenWidth);
+    private property <length> tutorialSpacing: min((tutorialView.width - root.phoneWidth) * 0.5, Theme.large-spacing * 6);
+    private property <length> tutorialViewHeight: root.phoneHeight + 10px;
+
+    background: Theme.background;
+
+    function min(a: length, b: length) -> length {
+        return a < b ? a : b;
+    }
+
+    function max(a: length, b: length) -> length {
+        return a > b ? a : b;
+    }
+
+    function clampIndex(index: int) -> int {
+        return index < 0 ? 0 : (index >= root.tutorialCount ? root.tutorialCount - 1 : index);
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+
+        tutorialView := Rectangle {
+            x: Theme.large-spacing * 2;
+            y: Theme.large-spacing * 2;
+            width: parent.width - Theme.large-spacing * 4;
+            height: root.tutorialViewHeight;
+            clip: true;
+            background: transparent;
+
+            for index in 3 : Rectangle {
+                x: tutorialView.width / 2 - root.phoneWidth / 2
+                    + (index - root.activeTutorialIndex) * (root.phoneWidth + root.tutorialSpacing);
+                y: 0;
+                width: root.phoneWidth;
+                height: root.phoneHeight;
+                border-width: 1px;
+                border-color: Theme.text;
+                border-radius: 18px;
+                background: Theme.view-background;
+            }
+
+            TouchArea {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    if (self.mouse-x < parent.width / 2) {
+                        root.activeTutorialIndex = root.clampIndex(root.activeTutorialIndex - 1);
+                    } else {
+                        root.activeTutorialIndex = root.clampIndex(root.activeTutorialIndex + 1);
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            x: 0;
+            y: tutorialView.y + tutorialView.height + Theme.small-spacing;
+            width: parent.width;
+            height: 16px;
+            alignment: center;
+            spacing: 6px;
+
+            for index in 3 : Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 4px;
+                background: index == root.activeTutorialIndex ? Theme.highlight : Theme.disabled-text;
+
+                TouchArea {
+                    x: -4px;
+                    y: -4px;
+                    width: parent.width + 8px;
+                    height: parent.height + 8px;
+                    clicked => {
+                        root.activeTutorialIndex = index;
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: Theme.large-spacing * 2;
+            y: tutorialView.y + tutorialView.height + 34px;
+            width: parent.width - Theme.large-spacing * 4;
+            height: 42px;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: top;
+            wrap: word-wrap;
+            text: {
+                if (root.navigationPanelEnabled) {
+                    if (root.activeTutorialIndex == 0) {
+                        "Tap the square button to enter the Task Switcher. Double tap to switch to the last used application.";
+                    } else if (root.activeTutorialIndex == 1) {
+                        "Tap the center button to return to the Home Screen.";
+                    } else if (root.activeTutorialIndex == 2) {
+                        "Tap the X button to close the current application.";
+                    } else {
+                        "";
+                    }
+                } else {
+                    if (root.activeTutorialIndex == 0) {
+                        "Swipe up, hold, then release to enter the Task Switcher.";
+                    } else if (root.activeTutorialIndex == 1) {
+                        "Swipe up from the bottom to return to Home Screen.";
+                    } else if (root.activeTutorialIndex == 2) {
+                        "Swipe horizontally near the bottom to scrub through open tasks. Release to select.";
+                    } else {
+                        "";
+                    }
+                }
+            }
+        }
+
+        Text {
+            x: Theme.large-spacing * 2;
+            y: tutorialView.y + tutorialView.height + 92px;
+            width: parent.width - Theme.large-spacing * 4;
+            height: 28px;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+            vertical-alignment: center;
+            text: "Navigation Mode";
+        }
+
+        Rectangle {
+            x: Theme.large-spacing * 2;
+            y: tutorialView.y + tutorialView.height + 124px;
+            width: parent.width - Theme.large-spacing * 4;
+            height: 228px;
+            border-radius: Theme.corner-radius;
+            background: Theme.background-alt;
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 56px;
+                border-radius: Theme.corner-radius;
+                background: transparent;
+
+                Text {
+                    x: Theme.large-spacing;
+                    y: 0;
+                    width: parent.width - 60px;
+                    height: parent.height;
+                    color: Theme.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    text: "Buttons";
+                }
+
+                Rectangle {
+                    x: parent.width - 40px;
+                    y: 19px;
+                    width: 18px;
+                    height: 18px;
+                    border-width: 2px;
+                    border-color: root.navigationPanelEnabled ? Theme.highlight : Theme.disabled-text;
+                    border-radius: 9px;
+                    background: root.navigationPanelEnabled ? Theme.highlight : transparent;
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.navigationPanelEnabled = true;
+                        root.setNavigationPanelEnabled(true);
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 0;
+                y: 56px;
+                width: parent.width;
+                height: 56px;
+                background: transparent;
+
+                Text {
+                    x: Theme.large-spacing;
+                    y: 0;
+                    width: parent.width - 60px;
+                    height: parent.height;
+                    color: Theme.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    text: "Swipe Gestures";
+                }
+
+                Rectangle {
+                    x: parent.width - 40px;
+                    y: 19px;
+                    width: 18px;
+                    height: 18px;
+                    border-width: 2px;
+                    border-color: !root.navigationPanelEnabled ? Theme.highlight : Theme.disabled-text;
+                    border-radius: 9px;
+                    background: !root.navigationPanelEnabled ? Theme.highlight : transparent;
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.navigationPanelEnabled = false;
+                        root.setNavigationPanelEnabled(false);
+                    }
+                }
+            }
+
+            Rectangle {
+                x: Theme.large-spacing;
+                y: 112px;
+                width: parent.width - Theme.large-spacing * 2;
+                height: 1px;
+                background: Theme.disabled-text;
+                visible: root.navigationPanelEnabled;
+            }
+
+            if root.navigationPanelEnabled : Rectangle {
+                x: 0;
+                y: 113px;
+                width: parent.width;
+                height: 57px;
+                background: transparent;
+
+                Text {
+                    x: Theme.large-spacing;
+                    y: 0;
+                    width: parent.width - 68px;
+                    height: parent.height;
+                    color: Theme.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    text: "Always show keyboard toggle";
+                }
+
+                Rectangle {
+                    x: parent.width - 52px;
+                    y: 18px;
+                    width: 36px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: root.alwaysShowKeyboardToggleOnNavigationPanel ? Theme.highlight : Theme.disabled-text;
+
+                    Rectangle {
+                        x: root.alwaysShowKeyboardToggleOnNavigationPanel ? 18px : 2px;
+                        y: 2px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 8px;
+                        background: Theme.background;
+                    }
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.alwaysShowKeyboardToggleOnNavigationPanel = !root.alwaysShowKeyboardToggleOnNavigationPanel;
+                        root.setAlwaysShowKeyboardToggle(root.alwaysShowKeyboardToggleOnNavigationPanel);
+                    }
+                }
+            }
+
+            Rectangle {
+                x: Theme.large-spacing;
+                y: 170px;
+                width: parent.width - Theme.large-spacing * 2;
+                height: 1px;
+                background: Theme.disabled-text;
+                visible: !root.navigationPanelEnabled;
+            }
+
+            if !root.navigationPanelEnabled : Rectangle {
+                x: 0;
+                y: 171px;
+                width: parent.width;
+                height: 57px;
+                background: transparent;
+
+                Text {
+                    x: Theme.large-spacing;
+                    y: 0;
+                    width: parent.width - 68px;
+                    height: parent.height;
+                    color: Theme.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    text: "Show gesture handle";
+                }
+
+                Rectangle {
+                    x: parent.width - 52px;
+                    y: 18px;
+                    width: 36px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: root.gesturePanelEnabled ? Theme.highlight : Theme.disabled-text;
+
+                    Rectangle {
+                        x: root.gesturePanelEnabled ? 18px : 2px;
+                        y: 2px;
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 8px;
+                        background: Theme.background;
+                    }
+                }
+
+                TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.gesturePanelEnabled = !root.gesturePanelEnabled;
+                        root.setGesturePanelEnabled(root.gesturePanelEnabled);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ProgressIndicator } from "std-widgets.slint";
+
+export component WaydroidDownloadStatus inherits Rectangle {
+    in property <string> text: "";
+    in property <float> downloaded: 0.0;
+    in property <float> total: 0.0;
+    in property <float> speed: 0.0;
+
+    callback format-speed(speed: float) -> string;
+    pure callback format-download-status(downloaded: float, total: float, speed: float) -> string;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.large-spacing;
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            ProgressIndicator {
+                indeterminate: root.total <= 0.0;
+                progress: root.total > 0.0 ? min(1.0, max(0.0, root.downloaded / root.total)) : 0.0;
+            }
+        }
+
+        if root.total > 0.0 : Text {
+            text: root.format-download-status(root.downloaded, root.total, root.speed);
+            color: Theme.text;
+            font-size: 11px;
+            horizontal-alignment: center;
+        }
+    }
+}

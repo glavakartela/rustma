@@ -1,0 +1,5 @@
+<!-- file: icons/notifications.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path fill="#000000" fill-rule="evenodd" d="M 12 3 C 11.45 3 11 3.45 11 4 L 11 4.09 A 6 6 0 0 0 6 10 L 6 15 L 4 17 L 4 18 L 20 18 L 20 17 L 18 15 L 18 10 A 6 6 0 0 0 13 4.09 L 13 4 C 13 3.45 12.55 3 12 3 Z M 12 5 A 5 5 0 0 1 17 10 L 17 15.41 L 18.59 17 L 5.41 17 L 7 15.41 L 7 10 A 5 5 0 0 1 12 5 Z"/>
+  <path fill="#000000" d="M 10 19 A 2 2 0 0 0 14 19 Z"/>
+</svg>

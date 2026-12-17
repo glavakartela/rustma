@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2022 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Main inherits Rectangle {
+    in-out property <string> text: "Settings";
+    in-out property <string> status: "Tap to open";
+    in property <string> icon-name: "configure";
+    in property <image> icon-source: @image-url("icons/configure.svg");
+    in-out property <bool> enabled: false;
+    in property <string> settings-command: "plasma-open-settings";
+
+    callback open-settings(command: string);
+
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+    min-height: Theme.grid-unit * 3;
+    clip: true;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        clicked => {
+            root.open-settings(root.settings-command);
+        }
+    }
+
+    content := HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon-source;
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                image-fit: contain;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            content.opacity: 0.7;
+            in {
+                animate content.opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+            }
+        }
+    ]
+}

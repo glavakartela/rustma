@@ -1,0 +1,4 @@
+<!-- file: icons/mobile-task-switcher.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M6 5c-.554 0-1 .446-1 1v12c0 .554.446 1 1 1h12c.554 0 1-.446 1-1V6c0-.554-.446-1-1-1H6zm1 2h10v10H7V7z" fill="#000000"/>
+</svg>

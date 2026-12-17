@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ScreenRotationQuickSetting inherits Rectangle {
+    in property <string> text: "Auto-rotate";
+    in property <image> icon: @image-url("icons/rotation-allowed.svg");
+    in property <string> settings-command: "plasma-open-settings kcm_kscreen";
+    in-out property <bool> auto-screen-rotation-enabled: false;
+    in property <bool> available: true;
+
+    callback toggle();
+    callback open-settings(command: string);
+
+    private property <bool> long-pressed: false;
+
+    visible: root.available;
+    min-width: Theme.grid-unit * 8;
+    min-height: Theme.grid-unit * 3;
+    border-radius: Theme.corner-radius;
+    background: root.auto-screen-rotation-enabled ? Theme.highlight : Theme.background-alt;
+    opacity: 1.0;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+    animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    states [
+        pressed when ta.pressed : {
+            root.opacity: 0.8;
+        }
+    ]
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.small-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                source: root.icon;
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                colorize: root.auto-screen-rotation-enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: root.auto-screen-rotation-enabled ? Theme.highlighted-text : Theme.text;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+
+    hold-timer := Timer {
+        interval: 600ms;
+        running: ta.pressed && !root.long-pressed;
+        triggered => {
+            root.long-pressed = true;
+            root.open-settings(root.settings-command);
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.available;
+
+        clicked => {
+            if (!root.long-pressed) {
+                root.toggle();
+            }
+            root.long-pressed = false;
+        }
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.long-pressed = false;
+                if (event.button == PointerEventButton.right) {
+                    root.open-settings(root.settings-command);
+                }
+            }
+        }
+    }
+}

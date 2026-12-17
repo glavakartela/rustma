@@ -1,0 +1,406 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ComboBox, ScrollView } from "std-widgets.slint";
+
+export struct QuickSettingItem {
+    icon: image,
+    icon-available: bool,
+    name: string,
+}
+
+component QuickSettingDelegate inherits Rectangle {
+    in property <image> item-icon;
+    in property <string> item-name: "";
+    in property <int> index: 0;
+    in property <int> item-count: 0;
+    in property <bool> is-enabled: true;
+    in property <bool> icon-available: item-icon.width > 0;
+
+    callback move-requested(int, int);
+    callback toggle-enabled(int);
+
+    private property <bool> drag-active: root.is-enabled && drag-ta.pressed;
+    private property <int> pending-target-index: index;
+
+    z: drag-active ? 100 : 0;
+    y: drag-active ? (drag-ta.mouse-y - drag-ta.pressed-y) : 0px;
+    min-height: Theme.grid-unit * 2.5;
+    background: transparent;
+
+    shadow-rect := Rectangle {
+        z: -10;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #000000;
+        opacity: root.drag-active ? 0.2 : 0;
+
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: cubic-bezier(0.23, 1.0, 0.32, 1.0);
+        }
+    }
+
+    bg-rect := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: 0px;
+        alignment: start;
+
+        drag-handle := Rectangle {
+            visible: root.is-enabled;
+            width: root.is-enabled ? (Theme.icon-small + Theme.large-spacing) : 0px;
+            vertical-stretch: root.is-enabled ? 1 : 0;
+
+            if root.is-enabled : Image {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                source: @image-url("icons/handle-sort.svg");
+                colorize: Theme.text;
+            }
+
+            drag-ta := TouchArea {
+                enabled: root.is-enabled;
+                width: root.is-enabled ? Theme.icon-small : 0px;
+                height: parent.height;
+                x: 0px;
+                mouse-cursor: grab;
+
+                moved => {
+                    if (self.pressed && root.height > 0px) {
+                        root.pending-target-index = clamp(
+                            root.index + round((self.mouse-y - self.pressed-y) / root.height),
+                            0,
+                            max(0, root.item-count - 1)
+                        );
+                    }
+                }
+
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                        root.pending-target-index = root.index;
+                    }
+                    if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+                        if (root.pending-target-index != root.index) {
+                            root.move-requested(root.index, root.pending-target-index);
+                        }
+                        root.pending-target-index = root.index;
+                    }
+                }
+            }
+        }
+
+        if root.icon-available : icon-container := Rectangle {
+            width: Theme.icon-small + Theme.grid-unit;
+            vertical-stretch: 1;
+
+            Image {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                source: root.item-icon;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.item-name;
+            color: Theme.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: Theme.small-spacing;
+        }
+
+        action-btn := Rectangle {
+            width: Theme.icon-small + Theme.small-spacing * 2;
+            height: Theme.icon-small + Theme.small-spacing * 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.corner-radius;
+            background: btn-ta.pressed ? Theme.highlight : (btn-ta.has-hover ? Theme.background-alt : transparent);
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                source: root.is-enabled ? @image-url("icons/hide_table_row.svg") : @image-url("icons/show_table_row.svg");
+                colorize: btn-ta.pressed ? Theme.highlighted-text : Theme.text;
+            }
+
+            btn-ta := TouchArea {
+                clicked => {
+                    root.toggle-enabled(root.index);
+                }
+            }
+
+            tooltip := Rectangle {
+                z: 200;
+                visible: self.opacity > 0;
+                opacity: 0;
+                width: tooltip-label.preferred-width + Theme.large-spacing;
+                height: tooltip-label.preferred-height + Theme.small-spacing * 2;
+                x: parent.width - self.width;
+                y: -self.height - Theme.small-spacing;
+                background: Theme.background-alt;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.disabled-text;
+                drop-shadow-blur: 6px;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-color: #000000;
+
+                tooltip-label := Text {
+                    x: Theme.large-spacing / 2;
+                    y: Theme.small-spacing;
+                    text: root.is-enabled ? "Hide" : "Show";
+                    color: Theme.text;
+                    font-size: 12px;
+                }
+            }
+
+            states [
+                hovered when btn-ta.has-hover : {
+                    tooltip.opacity: 1;
+                    in {
+                        animate tooltip.opacity {
+                            delay: 700ms;
+                            duration: Theme.very-short-duration;
+                            easing: ease-out;
+                        }
+                    }
+                    out {
+                        animate tooltip.opacity {
+                            duration: 0ms;
+                        }
+                    }
+                }
+            ]
+        }
+    }
+}
+
+component FormHeader inherits Rectangle {
+    in property <string> title: "";
+    background: transparent;
+
+    HorizontalLayout {
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.small-spacing;
+        padding-left: Theme.small-spacing;
+        padding-right: Theme.small-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormSectionText inherits Rectangle {
+    in property <string> text: "";
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: Theme.small-spacing;
+        padding-right: Theme.small-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.disabled-text;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormCard inherits Rectangle {
+    background: Theme.background;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.background-alt;
+
+    VerticalLayout {
+        padding: 1px;
+        spacing: 0px;
+        @children
+    }
+}
+
+export component QuickSettingsForm inherits Rectangle {
+    out property <string> title: "Quick Settings";
+
+    in-out property <[QuickSettingItem]> enabled-model: [];
+    in-out property <[QuickSettingItem]> disabled-model: [];
+    in-out property <int> quick-settings-columns: 3;
+
+    callback move-enabled-row(int, int);
+    callback disable-qs(int);
+    callback enable-qs(int);
+    callback quick-settings-columns-changed(int);
+
+    background: Theme.view-background;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            padding: Theme.large-spacing;
+            spacing: Theme.small-spacing;
+            alignment: start;
+
+            if root.enabled-model.length > 0 : FormHeader {
+                title: "Quick Settings";
+            }
+
+            FormCard {
+                Rectangle {
+                    min-height: Theme.grid-unit * 2.5;
+                    background: Theme.background;
+
+                    HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        padding-top: Theme.small-spacing;
+                        padding-bottom: Theme.small-spacing;
+                        spacing: Theme.large-spacing;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+
+                            Text {
+                                text: "Quick Settings Columns";
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+
+                            Text {
+                                text: "Maximum number of columns in landscape orientation.";
+                                color: Theme.disabled-text;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+
+                            status-bar-scale-factor-delegate := ComboBox {
+                                model: ["3", "4", "5", "6"];
+                                current-index: (root.quick-settings-columns >= 3 && root.quick-settings-columns <= 6)
+                                    ? (root.quick-settings-columns - 3)
+                                    : 0;
+                                selected(value) => {
+                                    root.quick-settings-columns = self.current-index + 3;
+                                    root.quick-settings-columns-changed(root.quick-settings-columns);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.enabled-model.length > 0 : FormSectionText {
+                text: "Customize the order of quick settings in the pull-down panel and hide them.";
+            }
+
+            if root.enabled-model.length > 0 : FormCard {
+                VerticalLayout {
+                    spacing: 0px;
+
+                    for item[idx] in root.enabled-model : VerticalLayout {
+                        spacing: 0px;
+
+                        QuickSettingDelegate {
+                            item-icon: item.icon;
+                            icon-available: item.icon-available || item.icon.width > 0;
+                            item-name: item.name;
+                            index: idx;
+                            item-count: root.enabled-model.length;
+                            is-enabled: true;
+
+                            move-requested(old-index, new-index) => {
+                                root.move-enabled-row(old-index, new-index);
+                            }
+
+                            toggle-enabled(item-index) => {
+                                root.disable-qs(item-index);
+                            }
+                        }
+
+                        if idx < root.enabled-model.length - 1 : Rectangle {
+                            height: 1px;
+                            background: Theme.disabled-text;
+                            opacity: 0.2;
+                        }
+                    }
+                }
+            }
+
+            if root.disabled-model.length > 0 : FormHeader {
+                title: "Disabled Quick Settings";
+            }
+
+            if root.disabled-model.length > 0 : FormSectionText {
+                text: "Re-enable previously disabled quick settings.";
+            }
+
+            if root.disabled-model.length > 0 : FormCard {
+                VerticalLayout {
+                    spacing: 0px;
+
+                    for item[idx] in root.disabled-model : VerticalLayout {
+                        spacing: 0px;
+
+                        QuickSettingDelegate {
+                            item-icon: item.icon;
+                            icon-available: item.icon-available || item.icon.width > 0;
+                            item-name: item.name;
+                            index: idx;
+                            item-count: root.disabled-model.length;
+                            is-enabled: false;
+
+                            toggle-enabled(item-index) => {
+                                root.enable-qs(item-index);
+                            }
+                        }
+
+                        if idx < root.disabled-model.length - 1 : Rectangle {
+                            height: 1px;
+                            background: Theme.disabled-text;
+                            opacity: 0.2;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

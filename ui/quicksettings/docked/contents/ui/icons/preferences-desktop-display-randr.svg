@@ -1,0 +1,4 @@
+<!-- file: icons/preferences-desktop-display-randr.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path fill="#000000" d="M 2 4 L 2 18 L 10 18 L 10 20 L 7 20 L 7 21 L 17 21 L 17 20 L 14 20 L 14 18 L 22 18 L 22 4 Z M 3 5 L 21 5 L 21 17 L 3 17 Z M 15 7 L 19 7 L 19 11 L 18 11 L 18 8.707 L 14.707 12 L 14 11.293 L 17.293 8 L 15 8 Z M 5 11 L 6 11 L 6 13.293 L 9.293 10 L 10 10.707 L 6.707 14 L 9 14 L 9 15 L 5 15 Z"/>
+</svg>

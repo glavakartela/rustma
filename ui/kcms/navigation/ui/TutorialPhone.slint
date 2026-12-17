@@ -1,0 +1,618 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Luis Büchi <luis.buechi@kdemail.net>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+// A window thumbnail card shown inside the phone mockup.
+component DummyWindow inherits Rectangle {
+    in property <image> image-source;
+    in property <length> base-width: 100px;
+    in property <length> base-height: 100px;
+    in property <length> phone-radius: 12px;
+    in property <length> phone-border-width: 2px;
+    in property <float> window-scale: 1;
+    in property <float> offset: 0;
+
+    width: base-width * 0.78 * window-scale;
+    height: base-height * 0.75 * window-scale;
+    background: Theme.background.darker(0.4);
+    border-radius: phone-radius - phone-border-width;
+    clip: true;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #66000000;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.image-source;
+        image-fit: cover;
+    }
+}
+
+// Plasma Mobile bottom navigation bar (task switcher / home / close).
+component NavigationBar inherits Rectangle {
+    in property <length> phone-radius: 12px;
+    in property <length> phone-border-width: 2px;
+    in-out property <bool> task-switcher: false;
+    in-out property <float> tasks-highlight: 0;
+    in-out property <float> home-highlight: 0;
+    in-out property <float> close-highlight: 0;
+
+    background: transparent;
+
+    bar := Rectangle {
+        y: parent.height - self.height;
+        width: parent.width;
+        height: Theme.grid-unit * 3;
+        background: transparent;
+
+        // task switcher button (left)
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            x: parent.width / 2 - 60px - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            background: transparent;
+
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: self.width / 2;
+                background: Theme.highlight;
+                opacity: 0.3 * root.tasks-highlight;
+                animate opacity { duration: Theme.long-duration; easing: ease-in-out-quad; }
+            }
+
+            Rectangle {
+                width: 15px;
+                height: 15px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: transparent;
+                border-width: 2px;
+                border-color: Theme.text;
+                border-radius: 3px;
+                opacity: 0.75 + 0.25 * root.tasks-highlight;
+            }
+        }
+
+        // home button (center)
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            x: parent.width / 2 - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            background: transparent;
+
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: self.width / 2;
+                background: Theme.highlight;
+                opacity: 0.3 * root.home-highlight;
+                animate opacity { duration: Theme.long-duration; easing: ease-in-out-quad; }
+            }
+
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                background: Theme.text;
+                opacity: 0.75 + 0.25 * root.home-highlight;
+            }
+        }
+
+        // close button (right)
+        Rectangle {
+            width: 44px;
+            height: 44px;
+            x: parent.width / 2 + 60px - self.width / 2;
+            y: (parent.height - self.height) / 2;
+            background: transparent;
+
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: self.width / 2;
+                background: Theme.highlight;
+                opacity: 0.3 * root.close-highlight;
+                animate opacity { duration: Theme.long-duration; easing: ease-in-out-quad; }
+            }
+
+            Rectangle {
+                width: 16px;
+                height: 2px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.text;
+                opacity: 0.75 + 0.25 * root.close-highlight;
+                transform-rotation: 45deg;
+            }
+            Rectangle {
+                width: 16px;
+                height: 2px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                background: Theme.text;
+                opacity: 0.75 + 0.25 * root.close-highlight;
+                transform-rotation: -45deg;
+            }
+        }
+    }
+}
+
+export component TutorialPhone inherits Rectangle {
+    in property <length> phone-width: 260px;
+    in property <length> phone-height: 540px;
+    in property <length> finger-size: 20px;
+    in-out property <bool> gestures-tutorial: true;
+    in-out property <int> active-index: 0;
+    in-out property <bool> running: true;
+
+    width: phone-width;
+    height: phone-height;
+    background: transparent;
+
+    property <color> phone-border-color: ((0.2126 * Theme.text.red + 0.7152 * Theme.text.green + 0.0722 * Theme.text.blue) > 0.5) ? Theme.text.darker(0.3) : Theme.text.brighter(0.3);
+
+    // ---- animated state (mirrors the QML AnimationHandler targets) ----
+    property <float> touch-x: 0;
+    property <float> touch-y: 0;
+    property <length> touch-size: finger-size;
+    property <bool> touch-visible: true;
+
+    property <float> win-scale: 1;
+    property <float> win-offset: 0;
+    property <float> win2-offset: 0.5;
+    property <float> win3-offset: 1.2;
+    property <float> win-opacity: 1;
+
+    property <float> home-opacity: 0;
+    property <float> home-scale: 1.5;
+
+    property <float> nav-tasks: 0;
+    property <float> nav-home: 0;
+    property <float> nav-close: 0;
+
+    animate touch-x { duration: 700ms; easing: ease-in-out-quart; }
+    animate touch-y { duration: 900ms; easing: ease-in-out-quad; }
+    animate touch-size { duration: Theme.long-duration; easing: ease-in-quad; }
+    animate win-scale { duration: 350ms; easing: ease-in-out-quad; }
+    animate win-offset { duration: 700ms; easing: ease-in-out-quint; }
+    animate win2-offset { duration: 400ms; easing: ease-in-out-quad; }
+    animate win3-offset { duration: Theme.long-duration; easing: ease-in-out-quad; }
+    animate win-opacity { duration: 300ms; easing: linear; }
+    animate home-opacity { duration: Theme.long-duration; easing: ease-in-out-quad; }
+    animate home-scale { duration: Theme.long-duration; easing: ease-in-out-quad; }
+    animate nav-tasks { duration: Theme.long-duration; easing: ease-in-out-quad; }
+    animate nav-home { duration: Theme.long-duration; easing: ease-in-out-quad; }
+    animate nav-close { duration: Theme.long-duration; easing: ease-in-out-quad; }
+
+    phone := Rectangle {
+        width: root.phone-width;
+        height: root.phone-height;
+        background: Theme.background.darker(0.2);
+        border-width: 2px;
+        border-color: root.phone-border-color;
+        border-radius: Theme.large-spacing;
+
+        // home screen background (KDE start icon)
+        home-icon := Image {
+            source: @image-url("icons/start-here-kde-64.png");
+            width: phone.width * 0.5;
+            height: phone.width * 0.5;
+            x: (phone.width - self.width) / 2;
+            y: (phone.height - self.height) / 2;
+            opacity: root.home-opacity;
+            transform-scale: root.home-scale;
+        }
+
+        content := Rectangle {
+            x: phone.border-width;
+            y: phone.border-width;
+            width: phone.width - phone.border-width * 2;
+            height: phone.height - phone.border-width * 2;
+            background: transparent;
+            border-radius: phone.border-radius - phone.border-width;
+            clip: true;
+
+            dw1 := DummyWindow {
+                image-source: @image-url("assets/kcms/navigation/ui/images/konqi_kde.png");
+                base-width: content.width;
+                base-height: content.height;
+                phone-radius: phone.border-radius;
+                phone-border-width: phone.border-width;
+                window-scale: root.win-scale;
+                offset: root.win-offset;
+                x: (content.width - self.width) / 2 + content.width * root.win-offset;
+                y: (content.height - self.height) / 2;
+                opacity: root.win-opacity;
+            }
+
+            dw2 := DummyWindow {
+                image-source: @image-url("assets/kcms/navigation/ui/images/katie.png");
+                base-width: content.width;
+                base-height: content.height;
+                phone-radius: phone.border-radius;
+                phone-border-width: phone.border-width;
+                window-scale: root.win-scale;
+                offset: root.win2-offset;
+                x: (content.width - self.width) / 2 + content.width * (0 - root.win2-offset - 0.6 + root.win-offset);
+                y: (content.height - self.height) / 2;
+                opacity: root.win-opacity;
+            }
+
+            dw3 := DummyWindow {
+                image-source: @image-url("assets/kcms/navigation/ui/images/Mascot_konqi-base-plasma.png");
+                base-width: content.width;
+                base-height: content.height;
+                phone-radius: phone.border-radius;
+                phone-border-width: phone.border-width;
+                window-scale: root.win-scale;
+                offset: root.win3-offset;
+                x: (content.width - self.width) / 2 + content.width * (0 - root.win3-offset + root.win-offset - root.win2-offset);
+                y: (content.height - self.height) / 2;
+                opacity: root.win-opacity;
+            }
+
+            nav := NavigationBar {
+                width: parent.width;
+                height: parent.height;
+                visible: !root.gestures-tutorial;
+                phone-radius: phone.border-radius;
+                phone-border-width: phone.border-width;
+                task-switcher: root.nav-tasks > 0.5;
+                tasks-highlight: root.nav-tasks;
+                home-highlight: root.nav-home;
+                close-highlight: root.nav-close;
+            }
+
+            // phone border to overlay over any imperfections
+            Rectangle {
+                x: -phone.border-width;
+                y: -phone.border-width;
+                width: content.width + phone.border-width * 2;
+                height: content.height + phone.border-width * 2;
+                background: transparent;
+                border-width: phone.border-width;
+                border-color: phone.border-color;
+                border-radius: phone.border-radius;
+            }
+        }
+
+        touch := Rectangle {
+            width: root.touch-size;
+            height: root.touch-size;
+            border-radius: self.width / 2;
+            background: Theme.highlight.brighter(0.3);
+            border-width: 1px;
+            border-color: Theme.background.darker(0.3);
+            visible: root.touch-visible && root.touch-size > 1px;
+            x: (phone.width - self.width) / 2 + root.touch-x * phone.width * 0.3;
+            y: phone.height - self.height / 2 - root.touch-y * phone.height / 6;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // tutorial timelines (AnimationHandler substitutions)
+    // ------------------------------------------------------------------
+    property <int> g0-phase: 0;
+    property <int> g1-phase: 0;
+    property <int> g2-phase: 0;
+    property <int> b0-phase: 0;
+    property <int> b1-phase: 0;
+    property <int> b2-phase: 0;
+
+    private property <bool> is-g0: running && gestures-tutorial && active-index == 0;
+    private property <bool> is-g1: running && gestures-tutorial && active-index == 1;
+    private property <bool> is-g2: running && gestures-tutorial && active-index == 2;
+    private property <bool> is-b0: running && !gestures-tutorial && active-index == 0;
+    private property <bool> is-b1: running && !gestures-tutorial && active-index == 1;
+    private property <bool> is-b2: running && !gestures-tutorial && active-index == 2;
+
+    // gestures - into task switcher
+    Timer {
+        interval: 500ms;
+        running: root.is-g0 && root.g0-phase == 0;
+        triggered => {
+            root.touch-y = 1;
+            root.win-scale = 0.5;
+            root.g0-phase = 1;
+        }
+    }
+    Timer {
+        interval: 900ms;
+        running: root.is-g0 && root.g0-phase == 1;
+        triggered => {
+            root.touch-x = 1.5;
+            root.win-offset = 0.6;
+            root.g0-phase = 2;
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: root.is-g0 && root.g0-phase == 2;
+        triggered => {
+            root.touch-size = 0px;
+            root.touch-visible = false;
+            root.win-scale = 0.55;
+            root.win2-offset = 0;
+            root.g0-phase = 3;
+        }
+    }
+    Timer {
+        interval: 700ms;
+        running: root.is-g0 && root.g0-phase == 3;
+        triggered => {
+            root.touch-x = 0;
+            root.touch-y = 0;
+            root.touch-size = root.finger-size;
+            root.touch-visible = true;
+            root.win-scale = 1;
+            root.win-offset = 0;
+            root.win2-offset = 0.5;
+            root.win3-offset = 1.2;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.g0-phase = 0;
+        }
+    }
+
+    // gestures - flick to home
+    Timer {
+        interval: 500ms;
+        running: root.is-g1 && root.g1-phase == 0;
+        triggered => {
+            root.touch-visible = true;
+            root.touch-size = root.finger-size;
+            root.touch-y = 1;
+            root.win-scale = 0.5;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.g1-phase = 1;
+        }
+    }
+    Timer {
+        interval: 900ms;
+        running: root.is-g1 && root.g1-phase == 1;
+        triggered => {
+            root.win-scale = 0.1;
+            root.win-opacity = 0;
+            root.win2-offset = 0.5;
+            root.home-opacity = 1;
+            root.home-scale = 1;
+            root.touch-size = 0px;
+            root.touch-visible = false;
+            root.g1-phase = 2;
+        }
+    }
+    Timer {
+        interval: 1200ms;
+        running: root.is-g1 && root.g1-phase == 2;
+        triggered => {
+            root.touch-x = 0;
+            root.touch-y = 0;
+            root.touch-size = root.finger-size;
+            root.touch-visible = true;
+            root.win-scale = 1;
+            root.win-offset = 0;
+            root.win2-offset = 0.5;
+            root.win3-offset = 1.2;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.g1-phase = 0;
+        }
+    }
+
+    // gestures - scrub
+    Timer {
+        interval: 400ms;
+        running: root.is-g2 && root.g2-phase == 0;
+        triggered => {
+            root.touch-visible = true;
+            root.touch-size = root.finger-size;
+            root.touch-y = 0.2;
+            root.win-scale = 0.55;
+            root.win2-offset = 0;
+            root.win-offset = 0;
+            root.g2-phase = 1;
+        }
+    }
+    Timer {
+        interval: 900ms;
+        running: root.is-g2 && root.g2-phase == 1;
+        triggered => {
+            root.touch-x = 1;
+            root.win-offset = 1.2;
+            root.g2-phase = 2;
+        }
+    }
+    Timer {
+        interval: 1500ms;
+        running: root.is-g2 && root.g2-phase == 2;
+        triggered => {
+            root.touch-x = 0.5;
+            root.win-offset = 0.6;
+            root.win3-offset = 1.8;
+            root.win2-offset = 0.4;
+            root.win-scale = 1;
+            root.g2-phase = 3;
+        }
+    }
+    Timer {
+        interval: 700ms;
+        running: root.is-g2 && root.g2-phase == 3;
+        triggered => {
+            root.touch-size = 0px;
+            root.touch-visible = false;
+            root.g2-phase = 4;
+        }
+    }
+    Timer {
+        interval: 400ms;
+        running: root.is-g2 && root.g2-phase == 4;
+        triggered => {
+            root.touch-x = 0;
+            root.touch-y = 0;
+            root.touch-size = root.finger-size;
+            root.touch-visible = true;
+            root.win-scale = 1;
+            root.win-offset = 0;
+            root.win2-offset = 0.5;
+            root.win3-offset = 1.2;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.g2-phase = 0;
+        }
+    }
+
+    // buttons - open task switcher
+    Timer {
+        interval: 400ms;
+        running: root.is-b0 && root.b0-phase == 0;
+        triggered => {
+            root.touch-visible = false;
+            root.win-opacity = 1;
+            root.nav-tasks = 1;
+            root.win-scale = 0.55;
+            root.win2-offset = 0;
+            root.win-offset = 0.6;
+            root.b0-phase = 1;
+        }
+    }
+    Timer {
+        interval: 400ms;
+        running: root.is-b0 && root.b0-phase == 1;
+        triggered => {
+            root.win-offset = 0;
+            root.b0-phase = 2;
+        }
+    }
+    Timer {
+        interval: 700ms;
+        running: root.is-b0 && root.b0-phase == 2;
+        triggered => {
+            root.win-scale = 1;
+            root.win3-offset = 1.2;
+            root.win2-offset = 0.5;
+            root.win-offset = 0;
+            root.nav-tasks = 0;
+            root.b0-phase = 3;
+        }
+    }
+    Timer {
+        interval: 800ms;
+        running: root.is-b0 && root.b0-phase == 3;
+        triggered => {
+            root.touch-x = 0;
+            root.touch-y = 0;
+            root.touch-size = root.finger-size;
+            root.touch-visible = false;
+            root.win-scale = 1;
+            root.win-offset = 0;
+            root.win2-offset = 0.5;
+            root.win3-offset = 1.2;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.nav-tasks = 0;
+            root.nav-home = 0;
+            root.nav-close = 0;
+            root.b0-phase = 0;
+        }
+    }
+
+    // buttons - return home
+    Timer {
+        interval: 500ms;
+        running: root.is-b1 && root.b1-phase == 0;
+        triggered => {
+            root.touch-visible = false;
+            root.win-opacity = 0;
+            root.home-opacity = 1;
+            root.home-scale = 1;
+            root.nav-home = 1;
+            root.b1-phase = 1;
+        }
+    }
+    Timer {
+        interval: 900ms;
+        running: root.is-b1 && root.b1-phase == 1;
+        triggered => {
+            root.nav-home = 0;
+            root.b1-phase = 2;
+        }
+    }
+    Timer {
+        interval: 800ms;
+        running: root.is-b1 && root.b1-phase == 2;
+        triggered => {
+            root.touch-x = 0;
+            root.touch-y = 0;
+            root.touch-size = root.finger-size;
+            root.touch-visible = false;
+            root.win-scale = 1;
+            root.win-offset = 0;
+            root.win2-offset = 0.5;
+            root.win3-offset = 1.2;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.nav-tasks = 0;
+            root.nav-home = 0;
+            root.nav-close = 0;
+            root.b1-phase = 0;
+        }
+    }
+
+    // buttons - close app
+    Timer {
+        interval: 500ms;
+        running: root.is-b2 && root.b2-phase == 0;
+        triggered => {
+            root.touch-visible = false;
+            root.win-opacity = 0;
+            root.home-opacity = 1;
+            root.home-scale = 1;
+            root.nav-close = 1;
+            root.b2-phase = 1;
+        }
+    }
+    Timer {
+        interval: 900ms;
+        running: root.is-b2 && root.b2-phase == 1;
+        triggered => {
+            root.nav-close = 0;
+            root.b2-phase = 2;
+        }
+    }
+    Timer {
+        interval: 800ms;
+        running: root.is-b2 && root.b2-phase == 2;
+        triggered => {
+            root.touch-x = 0;
+            root.touch-y = 0;
+            root.touch-size = root.finger-size;
+            root.touch-visible = false;
+            root.win-scale = 1;
+            root.win-offset = 0;
+            root.win2-offset = 0.5;
+            root.win3-offset = 1.2;
+            root.win-opacity = 1;
+            root.home-opacity = 0;
+            root.home-scale = 1.5;
+            root.nav-tasks = 0;
+            root.nav-home = 0;
+            root.nav-close = 0;
+            root.b2-phase = 0;
+        }
+    }
+}

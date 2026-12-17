@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component TaskSwitcherPanel inherits Rectangle {
+    callback task-switcher-requested();
+    callback home-requested();
+    callback close-current-task-requested();
+}
+
+component EmptyPlaceholder inherits Rectangle {
+}
+
+component ScrubOverlay inherits Rectangle {
+}
+
+component FlickContainer inherits Flickable {
+}
+
+component TaskList inherits Rectangle {
+    in property <int> count: 0;
+    in property <int> task-interacting-count: 0;
+}
+
+component CloseAllButton inherits Rectangle {
+    in-out property <bool> close-requested: false;
+}
+
+export component TaskSwitcher inherits Rectangle {
+    in property <bool> state-closing: false;
+    in property <string> target-screen-name: "";
+    in property <string> current-activity: "";
+    in property <int> current-desktop: 0;
+    in property <image> desktop-background;
+
+    in property <bool> navigation-panel-on-side: false;
+    in property <length> navigation-panel-thickness: 0px;
+    in property <length> top-panel-height: 0px;
+    in property <bool> auto-hide-panels-enabled: false;
+
+    out property <length> nav-bottom-margin: root.navigation-panel-on-side ? 0px : root.navigation-panel-thickness;
+    out property <length> nav-right-margin: root.navigation-panel-on-side ? root.navigation-panel-thickness : 0px;
+    out property <length> top-margin: root.auto-hide-panels-enabled ? 0px : root.top-panel-height;
+    out property <length> bottom-margin: root.auto-hide-panels-enabled ? 0px : root.nav-bottom-margin;
+    out property <length> left-margin: 0px;
+    out property <length> right-margin: root.auto-hide-panels-enabled ? 0px : root.nav-right-margin;
+
+    in property <length> resting-task-y: 0px;
+    in property <float> closing-factor: 1.0;
+    in property <int> current-task-index: 0;
+    in property <int> task-count-input: 0;
+    in property <int> task-interacting-count: 0;
+    in property <length> flick-viewport-width: 0px;
+
+    out property <int> tasks-count: task-list.count;
+
+    in-out property <float> background-color-opacity: 1.0;
+    animate background-color-opacity {
+        duration: Theme.long-duration;
+    }
+
+    private property <bool> hiding: false;
+    private property <bool> fade-timer-running: false;
+
+    callback hide();
+    callback activate-current-task();
+    callback close-task-at(int);
+    callback button-vibrate();
+
+    forward-focus: focus-scope;
+
+    public function hide-animation() {
+        root.hiding = false;
+        root.hiding = true;
+        root.fade-timer-running = true;
+    }
+
+    public function reset-view() {
+        root.fade-timer-running = false;
+        root.hiding = false;
+        close-all-button.close-requested = false;
+    }
+
+    public function vibrate() {
+        root.button-vibrate();
+    }
+
+    public function set-background-color-opacity(opacity: float, animated: bool) {
+        root.background-color-opacity = opacity;
+    }
+
+    fade-out-timer := Timer {
+        interval: Theme.long-duration;
+        running: root.fade-timer-running;
+        triggered => {
+            root.fade-timer-running = false;
+            close-all-button.close-requested = false;
+        }
+    }
+
+    focus-scope := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.hide();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // view of the desktop background
+    background-item := Image {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        source: root.desktop-background;
+        image-fit: cover;
+    }
+
+    // background colour
+    background-rect := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        opacity: container.opacity;
+        background: rgba(0, 0, 0, 0.6 * root.closing-factor * root.background-color-opacity);
+    }
+
+    panel-loader := TaskSwitcherPanel {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        z: !root.state-closing ? 1.0 : 0.0;
+
+        task-switcher-requested => {
+            root.activate-current-task();
+        }
+        home-requested => {
+            root.hide();
+        }
+        close-current-task-requested => {
+            root.close-task-at(root.current-task-index);
+        }
+    }
+
+    // task list
+    container := Rectangle {
+        x: root.left-margin;
+        y: root.top-margin;
+        width: root.width - root.left-margin - root.right-margin;
+        height: root.height - root.top-margin - root.bottom-margin;
+        opacity: 1.0;
+
+        empty-placeholder := EmptyPlaceholder {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+
+        scrub-overlay := ScrubOverlay {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+        }
+
+        // flicking area for task switcher
+        flickable := FlickContainer {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewport-width: max(self.width, root.flick-viewport-width);
+            viewport-height: self.height;
+
+            // don't allow FlickContainer to steal from swiping on tasks
+            interactive: task-list.task-interacting-count == 0;
+
+            // the item is effectively anchored to the flickable bounds
+            task-list := TaskList {
+                count: root.task-count-input;
+                task-interacting-count: root.task-interacting-count;
+                x: -flickable.viewport-x;
+                y: 0px;
+                width: flickable.width;
+                height: flickable.height;
+            }
+
+            close-all-button := CloseAllButton {
+                x: task-list.x + (task-list.width - self.width) / 2;
+                y: task-list.y + task-list.height - self.height - root.resting-task-y * 0.75;
+            }
+        }
+    }
+
+    states [
+        hiding when root.hiding : {
+            container.opacity: 0.0;
+            in {
+                animate container.opacity {
+                    duration: Theme.long-duration;
+                    easing: ease-in-out;
+                }
+            }
+        }
+    ]
+}

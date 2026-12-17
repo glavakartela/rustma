@@ -1,0 +1,287 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ContainmentPluginEntry {
+    name: string,
+    plugin-name: string,
+}
+
+component FormRadioDelegate inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    min-height: Theme.grid-unit * 2.5;
+
+    Rectangle {
+        background: Theme.highlight;
+        opacity: !root.enabled ? 0 : (ta.pressed ? 0.2 : (ta.has-hover ? 0.1 : 0));
+
+        animate opacity {
+            duration: Theme.very-short-duration;
+            easing: ease-out;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Rectangle {
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                border-radius: self.width / 2;
+                border-width: 2px;
+                border-color: !root.enabled ? Theme.disabled-text : (root.checked ? Theme.highlight : Theme.text);
+
+                Rectangle {
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: self.width / 2;
+                    background: !root.enabled ? Theme.disabled-text : Theme.highlight;
+                    opacity: root.checked ? 1 : 0;
+
+                    animate opacity {
+                        duration: Theme.very-short-duration;
+                        easing: ease-out;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.text : Theme.disabled-text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    callback clicked();
+
+    min-width: Theme.grid-unit * 4.5;
+    min-height: Theme.grid-unit * 1.8;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.highlight : Theme.background-alt;
+    background: root.primary ? Theme.highlight : Theme.view-background;
+
+    animate border-color {
+        duration: Theme.very-short-duration;
+        easing: ease-out;
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.primary ? Theme.highlighted-text : Theme.highlight;
+        opacity: ta.pressed ? 0.2 : (ta.has-hover ? 0.1 : 0);
+
+        animate opacity {
+            duration: Theme.very-short-duration;
+            easing: ease-out;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        alignment: center;
+
+        Text {
+            text: root.text;
+            color: root.primary ? Theme.highlighted-text : Theme.text;
+            font-size: 13px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component ChangeContainmentModule inherits Rectangle {
+    in property <string> config-containment-plugin: "";
+    in property <[ContainmentPluginEntry]> containment-plugins-model: [];
+    in property <bool> plasmoid-immutable: false;
+    in-out property <string> containment-plugin: config-containment-plugin;
+
+    callback configuration-changed();
+    callback save-config(string);
+
+    private property <bool> dialog-open: false;
+    private property <string> dialog-plugin-name: "";
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+
+        HorizontalLayout {
+            padding-left: Theme.large-spacing;
+            padding-right: Theme.large-spacing;
+            padding-top: Theme.large-spacing;
+            padding-bottom: Theme.small-spacing;
+
+            Text {
+                text: "Select Homescreen";
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: Theme.large-spacing;
+            padding-right: Theme.large-spacing;
+
+            Rectangle {
+                background: Theme.view-background;
+                border-radius: Theme.corner-radius;
+                border-width: 1px;
+                border-color: Theme.background-alt;
+                clip: true;
+
+                VerticalLayout {
+                    for item[i] in root.containment-plugins-model : VerticalLayout {
+                        if i > 0 : Rectangle {
+                            height: 1px;
+                            background: Theme.background-alt;
+                        }
+
+                        FormRadioDelegate {
+                            enabled: !root.plasmoid-immutable;
+                            text: item.name;
+                            checked: root.config-containment-plugin == item.plugin-name;
+
+                            clicked => {
+                                if (root.containment-plugin != item.plugin-name) {
+                                    root.containment-plugin = item.plugin-name;
+                                    root.dialog-plugin-name = item.name;
+                                    root.dialog-open = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    if root.dialog-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        z: 100;
+        background: #00000080;
+
+        TouchArea {
+            clicked => {
+                root.containment-plugin = root.config-containment-plugin;
+                root.dialog-open = false;
+            }
+        }
+
+        confirmation-dialog := Rectangle {
+            width: min(parent.width - Theme.large-spacing * 2, Theme.grid-unit * 24);
+            height: dialog-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            drop-shadow-blur: Theme.grid-unit;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000040;
+            clip: true;
+
+            TouchArea { }
+
+            dialog-layout := VerticalLayout {
+                VerticalLayout {
+                    padding: Theme.large-spacing;
+                    spacing: Theme.small-spacing;
+
+                    Text {
+                        text: "Change homescreen to " + root.dialog-plugin-name + "?";
+                        font-size: 16px;
+                        font-weight: 700;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+
+                    Text {
+                        text: "Your current homescreen's settings are saved, and will be restored if you switch back.";
+                        font-size: 13px;
+                        color: Theme.text;
+                        opacity: 0.85;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.background-alt;
+                }
+
+                HorizontalLayout {
+                    padding: Theme.small-spacing;
+                    spacing: Theme.small-spacing;
+                    alignment: end;
+
+                    DialogButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.containment-plugin = root.config-containment-plugin;
+                            root.dialog-open = false;
+                        }
+                    }
+
+                    DialogButton {
+                        text: "OK";
+                        primary: true;
+                        clicked => {
+                            root.save-config(root.containment-plugin);
+                            root.dialog-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

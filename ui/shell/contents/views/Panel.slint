@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component PanelSurface inherits Rectangle {
+    in property <color> tint: Theme.background;
+    background: tint;
+}
+
+export component Panel inherits Rectangle {
+    background: transparent;
+
+    in-out property <bool> hasContainment: false;
+    in-out property <bool> floatingPrefix: false;
+    in-out property <bool> verticalPanel: false;
+    in-out property <bool> rightEdge: false;
+    in-out property <bool> bottomEdge: false;
+
+    in-out property <length> panelThickness: 0px;
+    in-out property <float> floatingness: 0;
+    in-out property <float> floatingnessTarget: 0;
+    in-out property <float> panelOpacity: 0;
+
+    in-out property <bool> floating: false;
+    in-out property <bool> isOpaque: false;
+    in-out property <bool> isTransparent: false;
+    in-out property <bool> isAdaptive: false;
+    in-out property <bool> hasCompositing: true;
+    in-out property <bool> touchingWindow: false;
+    in-out property <bool> touchingWindowDirect: false;
+    in-out property <bool> showingDesktop: false;
+    in-out property <bool> screenCovered: false;
+
+    in-out property <bool> panelActive: false;
+    in-out property <bool> hasActiveFocusItem: false;
+    in-out property <float> activeFocusX: 0;
+    in-out property <float> activeFocusY: 0;
+    in-out property <float> activeFocusWidth: 0;
+    in-out property <float> activeFocusHeight: 0;
+    in-out property <bool> noBackground: false;
+    in-out property <bool> debouncePending: false;
+
+    in property <int> visibleWindowsCount: 0;
+    in property <int> thickMarginTop: 0;
+    in property <int> thickMarginBottom: 0;
+    in property <int> thickMarginLeft: 0;
+    in property <int> thickMarginRight: 0;
+    in property <int> floatingMarginTop: 8;
+    in property <int> floatingMarginBottom: 8;
+    in property <int> floatingMarginLeft: 8;
+    in property <int> floatingMarginRight: 8;
+    in property <int> panelMinimumDrawingHeight: 0;
+    in property <int> panelMinimumDrawingWidth: 0;
+
+    in property <float> focusOutlineWidth: 1;
+
+    out property <duration> floatingnessAnimationDuration: Theme.long-duration;
+    out property <int> fixedBottomFloatingPadding:
+        floating ? (floatingPrefix ? floatingMarginBottom : 8) : 0;
+    out property <int> fixedLeftFloatingPadding:
+        floating ? (floatingPrefix ? floatingMarginLeft : 8) : 0;
+    out property <int> fixedRightFloatingPadding:
+        floating ? (floatingPrefix ? floatingMarginRight : 8) : 0;
+    out property <int> fixedTopFloatingPadding:
+        floating ? (floatingPrefix ? floatingMarginTop : 8) : 0;
+
+    out property <int> bottomFloatingPadding: round(fixedBottomFloatingPadding * floatingness);
+    out property <int> leftFloatingPadding: round(fixedLeftFloatingPadding * floatingness);
+    out property <int> rightFloatingPadding: round(fixedRightFloatingPadding * floatingness);
+    out property <int> topFloatingPadding: round(fixedTopFloatingPadding * floatingness);
+
+    out property <int> spacingAtMinSize:
+        round(max(1px, (verticalPanel ? self.width : self.height) - Theme.icon-small-medium) / 2px);
+    out property <int> topPadding:
+        round(min((thickMarginTop * 1px + Theme.small-spacing) / 1px, spacingAtMinSize));
+    out property <int> bottomPadding:
+        round(min((thickMarginBottom * 1px + Theme.small-spacing) / 1px, spacingAtMinSize));
+    out property <int> leftPadding:
+        round(min((thickMarginLeft * 1px + Theme.small-spacing) / 1px, spacingAtMinSize));
+    out property <int> rightPadding:
+        round(min((thickMarginRight * 1px + Theme.small-spacing) / 1px, spacingAtMinSize));
+
+    out property <int> minPanelHeight: panelMinimumDrawingHeight;
+    out property <int> minPanelWidth: panelMinimumDrawingWidth;
+
+    out property <length> floatingItemX:
+        rightEdge
+            ? fixedLeftFloatingPadding * 1px + fixedRightFloatingPadding * 1px * (1 - floatingness)
+            : leftFloatingPadding * 1px;
+    out property <length> floatingItemY:
+        bottomEdge
+            ? fixedTopFloatingPadding * 1px + fixedBottomFloatingPadding * 1px * (1 - floatingness)
+            : topFloatingPadding * 1px;
+    out property <length> floatingItemWidth:
+        verticalPanel ? panelThickness : self.width - leftFloatingPadding * 1px - rightFloatingPadding * 1px;
+    out property <length> floatingItemHeight:
+        verticalPanel ? self.height - topFloatingPadding * 1px - bottomFloatingPadding * 1px : panelThickness;
+
+    out property <length> topShadowMargin: -floatingItemY;
+    out property <length> leftShadowMargin: -floatingItemX;
+    out property <length> rightShadowMargin: -(self.width - floatingItemWidth - floatingItemX);
+    out property <length> bottomShadowMargin: -(self.height - floatingItemHeight - floatingItemY);
+
+    out property <length> containmentX:
+        (rightEdge ? fixedLeftFloatingPadding * 1px : leftFloatingPadding * 1px)
+        + ((verticalPanel ? panelThickness : self.width - fixedLeftFloatingPadding * 1px - fixedRightFloatingPadding * 1px)
+           - containmentWidth) / 2;
+    out property <length> containmentY:
+        (bottomEdge ? fixedTopFloatingPadding * 1px : topFloatingPadding * 1px)
+        + ((verticalPanel ? self.height - fixedBottomFloatingPadding * 1px - fixedTopFloatingPadding * 1px : panelThickness)
+           - containmentHeight) / 2;
+    out property <length> containmentWidth:
+        verticalPanel ? panelThickness : self.width - fixedLeftFloatingPadding * 1px - fixedRightFloatingPadding * 1px;
+    out property <length> containmentHeight:
+        verticalPanel ? self.height - fixedBottomFloatingPadding * 1px - fixedTopFloatingPadding * 1px : panelThickness;
+
+    out property <bool> opaqueApplets: isOpaque || (screenCovered && isAdaptive);
+    out property <bool> floatingApplets:
+        floating && !screenCovered && (isOpaque || isTransparent || isAdaptive);
+    out property <bool> stateTriggers:
+        floating || screenCovered || isOpaque || isAdaptive || isTransparent || hasCompositing || hasContainment;
+
+    callback containmentChanged();
+    callback stateTriggersChanged();
+    callback activated();
+    callback escapePressed();
+    callback adjustPrefix();
+    callback updatePanelBindings();
+    callback updateContainmentHints(opaque_applets: bool, floating_applets: bool);
+    callback panelMaskRequested();
+    callback startTouchingWindowDebounce();
+
+    animate panelOpacity {
+        duration: Theme.long-duration;
+        easing: ease-out;
+    }
+
+    Timer {
+        interval: 10ms;
+        running: root.debouncePending;
+        triggered => {
+            root.debouncePending = false;
+            root.touchingWindow = !root.showingDesktop && root.touchingWindowDirect;
+        }
+    }
+
+    if floatingness == 0 && panelOpacity != 1 && !noBackground : PanelSurface {
+        x: root.floatingItemX;
+        y: root.floatingItemY;
+        width: root.floatingItemWidth;
+        height: root.floatingItemHeight;
+        tint: Theme.background;
+    }
+
+    if floatingness != 0 && panelOpacity != 1 && !noBackground : PanelSurface {
+        x: root.floatingItemX;
+        y: root.floatingItemY;
+        width: root.floatingItemWidth;
+        height: root.floatingItemHeight;
+        tint: Theme.background;
+    }
+
+    if floatingness != 0 && panelOpacity != 0 && !noBackground : PanelSurface {
+        x: root.floatingItemX;
+        y: root.floatingItemY;
+        width: root.floatingItemWidth;
+        height: root.floatingItemHeight;
+        opacity: root.panelOpacity;
+        tint: Theme.background;
+    }
+
+    if panelOpacity != 0 && floatingness == 0 && !noBackground : PanelSurface {
+        x: root.floatingItemX;
+        y: root.floatingItemY;
+        width: root.floatingItemWidth;
+        height: root.floatingItemHeight;
+        opacity: root.panelOpacity;
+        tint: Theme.background;
+    }
+
+    if panelActive && hasActiveFocusItem : Rectangle {
+        x: root.verticalPanel ? root.floatingItemX : max(root.activeFocusX * 1px, root.floatingItemX);
+        y: root.verticalPanel ? max(root.activeFocusY * 1px, root.floatingItemY) : root.floatingItemY;
+        width: root.verticalPanel
+            ? root.floatingItemWidth
+            : min(root.activeFocusWidth * 1px, root.activeFocusWidth * 1px);
+        height: root.verticalPanel
+            ? min(root.activeFocusHeight * 1px, root.activeFocusHeight * 1px)
+            : root.floatingItemHeight;
+        background: transparent;
+        border-width: root.focusOutlineWidth * 1px;
+        border-color: Theme.highlight;
+        visible: root.panelActive && root.hasActiveFocusItem;
+        z: 1;
+    }
+}

@@ -1,0 +1,167 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ComboBox, Button } from "std-widgets.slint";
+
+export struct WallpaperPluginItem {
+    name: string,
+    plugin-name: string,
+    source: string,
+}
+
+export component ChangeWallpaperModule inherits Rectangle {
+    in-out property <string> current-wallpaper: "";
+    in-out property <string> dialog-current-wallpaper: "";
+    in property <[WallpaperPluginItem]> wallpaper-config-model: [];
+    in property <[string]> wallpaper-plugin-names: [];
+    in-out property <int> current-plugin-index: -1;
+    in property <bool> has-wallpaper-configuration: false;
+    in-out property <string> source-file: "tbd";
+    in property <string> new-stuff-config-file: "wallpaperplugin.knsrc";
+
+    callback configuration-changed();
+    callback save-config();
+    callback apply-wallpaper();
+    callback determine-current-index() -> int;
+    callback wallpaper-plugin-changed(index: int);
+    callback source-file-changed(source-file: string);
+    callback get-new-plugins-clicked(config-file: string);
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        general-config := VerticalLayout {
+            horizontal-stretch: 1;
+            vertical-stretch: 0;
+            spacing: 0px;
+            padding-top: Theme.large-spacing;
+            padding-bottom: Theme.large-spacing;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                height: form-card.height;
+
+                form-card := Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    width: min(max(0px, parent.width - Theme.large-spacing * 2), Theme.grid-unit * 30);
+                    height: form-card-layout.preferred-height;
+                    background: Theme.view-background;
+                    border-radius: Theme.corner-radius;
+                    border-width: 1px;
+                    border-color: Theme.text.with-alpha(0.15);
+                    clip: true;
+
+                    form-card-layout := VerticalLayout {
+                        spacing: 0px;
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            padding-top: Theme.small-spacing * 2;
+                            padding-bottom: Theme.small-spacing * 2;
+                            spacing: Theme.large-spacing;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: Theme.small-spacing / 2;
+
+                                Text {
+                                    text: "Wallpaper Plugin";
+                                    color: Theme.text;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: "The wallpaper plugin to use.";
+                                    color: Theme.disabled-text;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            wallpaper-plugin-select-combo-box := ComboBox {
+                                vertical-stretch: 0;
+                                model: root.wallpaper-plugin-names;
+                                current-index <=> root.current-plugin-index;
+                                selected(value) => {
+                                    if (self.current-index >= 0 && self.current-index < root.wallpaper-config-model.length) {
+                                        root.current-wallpaper = root.wallpaper-config-model[self.current-index].plugin-name;
+                                        root.dialog-current-wallpaper = root.wallpaper-config-model[self.current-index].plugin-name;
+                                        root.source-file = root.wallpaper-config-model[self.current-index].source;
+                                        root.source-file-changed(root.source-file);
+                                    }
+                                    root.wallpaper-plugin-changed(self.current-index);
+                                    root.configuration-changed();
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            horizontal-stretch: 1;
+
+                            Rectangle {
+                                x: Theme.large-spacing;
+                                width: max(0px, parent.width - Theme.large-spacing * 2);
+                                height: 1px;
+                                background: Theme.text.with-alpha(0.12);
+                            }
+                        }
+
+                        wallpaper-plugin-button := Rectangle {
+                            horizontal-stretch: 1;
+
+                            HorizontalLayout {
+                                padding-left: Theme.large-spacing;
+                                padding-right: Theme.large-spacing;
+                                padding-top: Theme.small-spacing * 2;
+                                padding-bottom: Theme.small-spacing * 2;
+                                spacing: Theme.large-spacing;
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: "Wallpaper Plugins";
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                }
+
+                                Button {
+                                    text: "Get New Plugins…";
+                                    icon: @image-url("icons/get-hot-new-stuff.svg");
+                                    colorize-icon: true;
+                                    clicked => {
+                                        root.get-new-plugins-clicked(root.new-stuff-config-file);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        main := Rectangle {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            max-height: max(0px, root.height - general-config.height - Theme.small-spacing);
+            clip: true;
+
+            if !root.has-wallpaper-configuration || root.source-file == "" : empty-config := Rectangle {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                visible: root.has-wallpaper-configuration && root.source-file != "";
+                @children
+            }
+        }
+    }
+}

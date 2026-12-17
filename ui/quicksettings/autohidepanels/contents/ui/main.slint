@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AutoHidePanels inherits Rectangle {
+    in-out property <bool> auto_hide_panels_enabled: false;
+    callback toggle();
+
+    width: 240px;
+    height: 56px;
+    background: transparent;
+
+    Image {
+        x: 12px;
+        y: (parent.height - 24px) / 2;
+        width: 24px;
+        height: 24px;
+        source: @image-url("icons/view-fullscreen.svg");
+        colorize: Theme.text;
+    }
+
+    Text {
+        x: 48px;
+        y: 0px;
+        width: parent.width - 60px;
+        height: parent.height;
+        text: "Auto Hide Panels";
+        font-size: 14px;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.auto_hide_panels_enabled;
+        clicked => {
+            root.toggle();
+        }
+    }
+}

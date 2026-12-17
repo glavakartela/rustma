@@ -1,0 +1,244 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component NavActionButton inherits Rectangle {
+    in property <image> icon-source;
+    in property <bool> enabled: true;
+    in property <length> shrink-size: 0px;
+    in property <string> accessible-label-text;
+    in property <color> icon-color: Theme.text;
+    in property <bool> show-shadow: false;
+
+    callback triggered();
+
+    background: transparent;
+    accessible-role: button;
+    accessible-label: root.accessible-label-text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if (root.enabled) {
+            root.triggered();
+        }
+    }
+
+    animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    pill := Rectangle {
+        width: min(parent.width, parent.height);
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: root.icon-color;
+        opacity: 0;
+        drop-shadow-blur: root.show-shadow ? 4px : 0px;
+        drop-shadow-color: root.show-shadow ? #66000000 : transparent;
+        drop-shadow-offset-y: root.show-shadow ? 1px : 0px;
+
+        animate opacity { duration: Theme.very-short-duration; easing: ease-in-out; }
+    }
+
+    icon-holder := Rectangle {
+        property <length> icon-size: max(0px, min(Theme.icon-small-medium, min(parent.width, parent.height)) - root.shrink-size);
+        width: self.icon-size;
+        height: self.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: transparent;
+
+        animate transform-scale { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.icon-source;
+            colorize: root.icon-color;
+            image-fit: contain;
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+        clicked => {
+            root.triggered();
+        }
+    }
+
+    states [
+        disabled when !root.enabled : {
+            root.opacity: 0.4;
+        }
+        pressed when ta.pressed && root.enabled : {
+            pill.opacity: 0.2;
+            icon-holder.transform-scale: 0.92;
+        }
+    ]
+}
+
+export component NavigationPanelComponent inherits Rectangle {
+    // Whether the bar background should be opaque
+    in property <bool> opaque-bar;
+
+    // Whether the content should be forced to be white
+    in property <bool> forced-complementary;
+
+    // PanelSettingsDBusClient
+    in property <string> screen-name;
+    in property <length> navigation-panel-left-padding: 0px;
+    in property <length> navigation-panel-right-padding: 0px;
+
+    // VirtualDesktopInfo / ActivityInfo / TasksModel
+    in property <int> current-desktop: 0;
+    in property <string> current-activity: "";
+    in property <int> active-task: 0;
+    callback request-close(task-id: int);
+
+    // Plasmoid & ShellDBusClient
+    callback trigger-task-switcher();
+    callback open-home-screen();
+
+    // KWinVirtualKeyboard
+    in property <bool> virtual-keyboard-visible: false;
+    in-out property <bool> virtual-keyboard-active: false;
+    in property <bool> virtual-keyboard-available: false;
+    in property <bool> active-client-supports-text-input: false;
+    callback set-virtual-keyboard-active(active: bool);
+    callback force-activate-virtual-keyboard();
+
+    // WindowUtil
+    in property <bool> has-closeable-active-window: false;
+
+    // ShellSettings
+    in property <bool> always-show-keyboard-toggle-on-navigation-panel: false;
+
+    // RotationUtil
+    in property <bool> show-rotation-button: false;
+    callback rotate-to-suggested-rotation();
+
+    private property <color> foreground-color: root.forced-complementary ? #ffffff : Theme.text;
+    private property <length> corner-slot-width: Theme.grid-unit * 2;
+
+    min-height: Theme.grid-unit * 2.5;
+    preferred-height: Theme.grid-unit * 2.5;
+    background: root.opaque-bar ? Theme.background : transparent;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    // leftCornerAction: rotation button
+    if root.show-rotation-button : rotation-action := NavActionButton {
+        x: root.navigation-panel-left-padding;
+        y: 0px;
+        width: root.corner-slot-width;
+        height: parent.height;
+        z: 1;
+        enabled: true;
+        icon-source: @image-url("icons/rotation-allowed-symbolic.svg");
+        accessible-label-text: @tr("Rotate screen");
+        shrink-size: 4px;
+        icon-color: root.foreground-color;
+        show-shadow: root.forced-complementary;
+
+        triggered => {
+            root.rotate-to-suggested-rotation();
+        }
+    }
+
+    // Center navigation actions: leftAction, middleAction, rightAction
+    HorizontalLayout {
+        x: root.navigation-panel-left-padding + root.corner-slot-width;
+        y: 0px;
+        width: max(0px, parent.width - root.navigation-panel-left-padding - root.navigation-panel-right-padding - root.corner-slot-width * 2);
+        height: parent.height;
+        spacing: Theme.small-spacing;
+
+        // leftAction: toggle task switcher button
+        task-switcher-action := NavActionButton {
+            horizontal-stretch: 1;
+            height: parent.height;
+            enabled: true;
+            icon-source: @image-url("icons/mobile-task-switcher.svg");
+            accessible-label-text: @tr("Task switcher");
+            shrink-size: 4px;
+            icon-color: root.foreground-color;
+            show-shadow: root.forced-complementary;
+
+            triggered => {
+                root.trigger-task-switcher();
+            }
+        }
+
+        // middleAction: home button
+        home-action := NavActionButton {
+            horizontal-stretch: 1;
+            height: parent.height;
+            enabled: true;
+            icon-source: @image-url("icons/start-here-kde-64.png");
+            accessible-label-text: @tr("Home");
+            shrink-size: 0px;
+            icon-color: root.foreground-color;
+            show-shadow: root.forced-complementary;
+
+            triggered => {
+                root.open-home-screen();
+            }
+        }
+
+        // rightAction: close app / hide keyboard button
+        close-app-action := NavActionButton {
+            horizontal-stretch: 1;
+            height: parent.height;
+            enabled: root.virtual-keyboard-visible || root.has-closeable-active-window;
+            icon-source: root.virtual-keyboard-visible
+                ? @image-url("icons/go-down-symbolic.svg")
+                : @image-url("icons/mobile-close-app.svg");
+            accessible-label-text: root.virtual-keyboard-visible
+                ? @tr("Hide keyboard")
+                : @tr("Close app");
+            shrink-size: root.virtual-keyboard-visible ? 0px : 4px;
+            icon-color: root.foreground-color;
+            show-shadow: root.forced-complementary;
+
+            triggered => {
+                if (root.virtual-keyboard-visible) {
+                    root.virtual-keyboard-active = false;
+                    root.set-virtual-keyboard-active(false);
+                } else if (root.has-closeable-active-window) {
+                    if (root.active-task != 0) {
+                        root.request-close(root.active-task);
+                    }
+                }
+            }
+        }
+    }
+
+    // rightCornerAction: virtual keyboard toggle button
+    if root.always-show-keyboard-toggle-on-navigation-panel
+        || (root.virtual-keyboard-available && !root.active-client-supports-text-input) : keyboard-toggle-action := NavActionButton {
+        x: parent.width - root.navigation-panel-right-padding - self.width;
+        y: 0px;
+        width: root.corner-slot-width;
+        height: parent.height;
+        z: 1;
+        enabled: true;
+        icon-source: @image-url("icons/input-keyboard-virtual-symbolic.svg");
+        accessible-label-text: root.virtual-keyboard-active
+            ? @tr("Hide keyboard")
+            : @tr("Show keyboard");
+        shrink-size: 4px;
+        icon-color: root.foreground-color;
+        show-shadow: root.forced-complementary;
+
+        triggered => {
+            if (root.virtual-keyboard-active) {
+                root.virtual-keyboard-active = false;
+                root.set-virtual-keyboard-active(false);
+            } else {
+                root.force-activate-virtual-keyboard();
+            }
+        }
+    }
+}

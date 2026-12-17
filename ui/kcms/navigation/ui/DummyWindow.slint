@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2025 Luis Büchi <luis.buechi@kdemail.net>
+// SPDX-FileCopyrightText: 2026 Micah Stanley <stanleymicah@proton.me>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DummyWindow inherits Rectangle {
+    in property <float> window-scale: 1;
+    in property <float> offset: 0;
+    in property <image> image-source;
+
+    in property <length> base-width: 0px;
+    in property <length> base-height: 0px;
+    in property <length> phone-radius: 0px;
+    in property <length> phone-border-width: 0px;
+
+    width: round(base-width / 1px * window-scale) * 1px;
+    height: round(base-height / 1px * window-scale) * 1px;
+    background: Theme.background;
+    border-radius: max(0px, phone-radius - phone-border-width);
+
+    preview := Image {
+        source: root.image-source;
+
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        width: root.width > root.height * 0.8
+            ? round(root.height / 1px * 0.6) * 1px
+            : round(root.width / 1px * 0.75) * 1px;
+        height: parent.height;
+
+        image-fit: contain;
+    }
+}

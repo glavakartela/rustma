@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Spinner } from "std-widgets.slint";
+
+export component WaydroidLoader inherits Rectangle {
+    in property <string> text;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.large-spacing;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Spinner {
+                indeterminate: true;
+                width: 64px;
+                height: 64px;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+}

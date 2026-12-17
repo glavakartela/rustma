@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2021-2025 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component StatusBar inherits Rectangle {
+    in property <bool> show-second-row: false;
+    in property <bool> show-time: true;
+    in property <bool> show-drop-shadow: false;
+    in property <brush> background-color: transparent;
+
+    background: root.background-color;
+}
+
+export component StatusBarWrapper inherits Rectangle {
+    // The full intended height of the status panel.
+    in property <length> status-panel-height: 0px;
+
+    // Whether the background should be transparent, with content using a complementary theme on top.
+    in property <bool> transparent-background: false;
+
+    // Whether the content should be forced to be white with a drop shadow.
+    in property <bool> forced-complementary: false;
+
+    // Backed by MobileShellState.LockscreenDBusClient.lockscreenActive.
+    in property <bool> lockscreen-active: false;
+
+    // Current panel state: "default", "visible", or "hidden".
+    in-out property <string> state: "default";
+
+    in-out property <length> offset: 0px;
+
+    // Request the panel itself to reapply settings (ex. for updating touch area).
+    callback update-panel-properties-requested();
+
+    changed state => {
+        transition-timer.running = false;
+        transition-timer.running = true;
+    }
+
+    transition-timer := Timer {
+        interval: Theme.long-duration;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.update-panel-properties-requested();
+        }
+    }
+
+    top-panel := StatusBar {
+        x: 0px;
+        y: root.offset;
+        width: parent.width;
+        height: parent.height;
+
+        show-second-row: false;
+        // Don't show time on the lockscreen, since we already have a massive clock.
+        show-time: !root.lockscreen-active;
+
+        show-drop-shadow: root.forced-complementary;
+        background-color: root.transparent-background ? transparent : Theme.background;
+    }
+
+    states [
+        // Default panel state, which is shown in the UI.
+        panel-default when root.state == "default" : {
+            root.offset: 0px;
+            in {
+                animate root.offset {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
+            }
+        }
+        // Panel is forced to be visible and overlaid over content (will be automatically hidden after a duration).
+        panel-visible when root.state == "visible" : {
+            root.offset: 0px;
+            in {
+                animate root.offset {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
+            }
+        }
+        // Panel is hidden and requires a gesture to be shown.
+        panel-hidden when root.state == "hidden" : {
+            root.offset: -root.status-panel-height;
+            in {
+                animate root.offset {
+                    duration: Theme.long-duration;
+                    easing: cubic-bezier(0.7, 0, 0.84, 0);
+                }
+            }
+        }
+    ]
+}

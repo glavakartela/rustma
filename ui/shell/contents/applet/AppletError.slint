@@ -1,0 +1,402 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export enum LayoutType {
+    HorizontalPanel,
+    VerticalPanel,
+    Desktop,
+    DesktopCompact,
+}
+
+export struct ErrorInformation {
+    compact-error: string,
+    errors-text: string,
+}
+
+component PlasmaButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> icon-only: false;
+    in property <bool> checked: false;
+    in property <bool> tooltip-enabled: icon-only;
+    callback clicked();
+
+    min-width: content.preferred-width;
+    min-height: content.preferred-height;
+    preferred-width: content.preferred-width;
+    preferred-height: content.preferred-height;
+
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: root.checked || ta.has-hover ? Theme.highlight : Theme.disabled-text;
+    background: ta.pressed ? Theme.highlight : (root.checked ? Theme.background-alt : Theme.background);
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+    animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+
+    content := HorizontalLayout {
+        padding-left: Theme.small-spacing * 2;
+        padding-right: Theme.small-spacing * 2;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: root.icon-only ? 0px : Theme.small-spacing;
+        alignment: center;
+
+        Rectangle {
+            min-width: Theme.icon-small;
+            min-height: Theme.icon-small;
+            horizontal-stretch: 0;
+
+            Image {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                source: root.icon;
+                colorize: ta.pressed ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        if !root.icon-only : Text {
+            text: root.text;
+            color: ta.pressed ? Theme.highlighted-text : Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    if ta.has-hover && root.tooltip-enabled && root.text != "" : Rectangle {
+        z: 100;
+        x: (parent.width - self.width) / 2;
+        y: parent.height + Theme.small-spacing;
+        width: tip-text.preferred-width + Theme.small-spacing * 2;
+        height: tip-text.preferred-height + Theme.small-spacing * 2;
+        background: Theme.background;
+        border-width: 1px;
+        border-color: Theme.disabled-text;
+        border-radius: Theme.corner-radius;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000040;
+        drop-shadow-offset-y: 2px;
+
+        tip-text := Text {
+            x: Theme.small-spacing;
+            y: Theme.small-spacing;
+            text: root.text;
+            color: Theme.text;
+        }
+    }
+}
+
+component HeadingArea inherits Rectangle {
+    in property <LayoutType> layout-form;
+    in property <length> container-width;
+    in property <length> container-height;
+    in property <length> icon-huge;
+    in property <string> heading-text;
+
+    private property <length> outer-margin: layout-form != LayoutType.Desktop ? 0px : Theme.grid-unit;
+    private property <length> descent-padding: 4px;
+    private property <bool> show-heading: layout-form != LayoutType.VerticalPanel;
+    private property <length> icon-size: min(icon-huge, min(container-width, container-height));
+
+    min-width: outer-margin * 2 + icon-size + (show-heading ? heading-measure.preferred-width + descent-padding * 2 : 0px);
+    min-height: outer-margin * 2 + icon-size;
+    preferred-width: self.min-width;
+    preferred-height: self.min-height;
+
+    heading-measure := Text {
+        visible: false;
+        text: root.heading-text;
+        font-size: 18px;
+    }
+
+    row := HorizontalLayout {
+        padding: root.outer-margin;
+        spacing: 0px;
+
+        icon-box := Rectangle {
+            width: root.icon-size;
+            height: root.icon-size;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+
+            header-icon := Image {
+                width: parent.width;
+                height: parent.height;
+                source: @image-url("icons/dialog-error.svg");
+                colorize: Theme.negative;
+                accessible-role: image;
+                accessible-description: root.heading-text;
+            }
+
+            icon-ta := TouchArea {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            if icon-ta.has-hover && !root.show-heading && root.heading-text != "" : Rectangle {
+                z: 100;
+                x: (parent.width - self.width) / 2;
+                y: parent.height + Theme.small-spacing;
+                width: icon-tip.preferred-width + Theme.small-spacing * 2;
+                height: icon-tip.preferred-height + Theme.small-spacing * 2;
+                background: Theme.background;
+                border-width: 1px;
+                border-color: Theme.disabled-text;
+                border-radius: Theme.corner-radius;
+                drop-shadow-blur: 6px;
+                drop-shadow-color: #00000040;
+                drop-shadow-offset-y: 2px;
+
+                icon-tip := Text {
+                    x: Theme.small-spacing;
+                    y: Theme.small-spacing;
+                    text: root.heading-text;
+                    color: Theme.text;
+                }
+            }
+        }
+
+        if root.show-heading : Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            height: root.icon-size;
+
+            heading-label := Text {
+                x: root.descent-padding;
+                y: 0px;
+                width: max(0px, parent.width - root.descent-padding * 2);
+                height: parent.height;
+                text: root.heading-text;
+                font-size: 18px;
+                color: Theme.text;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component ButtonArea inherits Rectangle {
+    in property <bool> is-vertical: false;
+    in property <bool> icon-only: false;
+    in property <bool> show-details-button: true;
+    in property <bool> details-checked: false;
+    in property <length> grid-spacing: Theme.small-spacing;
+    callback copy-clicked();
+    callback toggle-details-clicked();
+
+    private property <length> layout-w: show-details-button && !is-vertical
+        ? copy-btn.preferred-width + grid-spacing + details-btn.preferred-width
+        : (show-details-button ? max(copy-btn.preferred-width, details-btn.preferred-width) : copy-btn.preferred-width);
+    private property <length> layout-h: show-details-button && is-vertical
+        ? copy-btn.preferred-height + grid-spacing + details-btn.preferred-height
+        : (show-details-button ? max(copy-btn.preferred-height, details-btn.preferred-height) : copy-btn.preferred-height);
+
+    min-width: layout-w;
+    min-height: layout-h;
+    preferred-width: layout-w;
+    preferred-height: layout-h;
+
+    copy-btn := PlasmaButton {
+        x: root.is-vertical ? (parent.width - self.width) / 2 : (parent.width - root.layout-w) / 2;
+        y: root.is-vertical ? (parent.height - root.layout-h) / 2 : (parent.height - self.height) / 2;
+        width: root.is-vertical && root.show-details-button ? root.layout-w : self.preferred-width;
+        height: self.preferred-height;
+        text: "Copy to Clipboard";
+        icon: @image-url("icons/edit-copy.svg");
+        icon-only: root.icon-only;
+        clicked => { root.copy-clicked(); }
+    }
+
+    details-btn := PlasmaButton {
+        visible: root.show-details-button;
+        x: root.is-vertical
+            ? (parent.width - self.width) / 2
+            : (parent.width - root.layout-w) / 2 + copy-btn.width + root.grid-spacing;
+        y: root.is-vertical
+            ? (parent.height - root.layout-h) / 2 + copy-btn.height + root.grid-spacing
+            : (parent.height - self.height) / 2;
+        width: root.is-vertical ? root.layout-w : self.preferred-width;
+        height: self.preferred-height;
+        text: "View Error Details…";
+        icon: @image-url("icons/window-new.svg");
+        icon-only: root.icon-only;
+        checked: root.details-checked;
+        clicked => { root.toggle-details-clicked(); }
+    }
+}
+
+export component ErrorDetailsDialog inherits Window {
+    in property <string> error-text: "No error information.";
+
+    private property <length> text-padding: Theme.small-spacing;
+    private property <length> approx-line-height: Theme.grid-unit;
+
+    title: "Error Details";
+    preferred-width: Theme.grid-unit * 24;
+    preferred-height: Theme.grid-unit * 24;
+    min-width: approx-line-height * 12 + text-padding * 2;
+    min-height: approx-line-height * 12 + text-padding * 2;
+    background: Theme.view-background;
+
+    dialog-scroll := ScrollView {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        viewport-height: dialog-text-area.preferred-height + root.text-padding * 2;
+
+        dialog-text-area := TextInput {
+            x: root.text-padding;
+            y: root.text-padding;
+            width: max(0px, dialog-scroll.width - root.text-padding * 2 - 16px);
+            height: self.preferred-height;
+            text: root.error-text;
+            font-family: "monospace";
+            color: Theme.text;
+            selection-background-color: Theme.highlight;
+            selection-foreground-color: Theme.highlighted-text;
+            read-only: true;
+            single-line: false;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component AppletError inherits Rectangle {
+    in property <ErrorInformation> error-information: { compact-error: "", errors-text: "" };
+    in property <bool> is-vertical-panel: false;
+    in-out property <bool> details-dialog-open: false;
+
+    out property <length> minimum-preferred-width: Theme.grid-unit * 12;
+    out property <length> minimum-preferred-height: Theme.grid-unit * 12;
+
+    private property <length> icon-huge: 64px;
+    private property <length> grid-spacing: Theme.small-spacing;
+
+    out property <LayoutType> layout-form: root.width >= root.minimum-preferred-width
+        ? (root.height >= root.minimum-preferred-height
+            ? LayoutType.Desktop
+            : (root.height >= root.icon-huge + compact-btn-ref.preferred-height
+                ? LayoutType.DesktopCompact
+                : (root.is-vertical-panel ? LayoutType.VerticalPanel : LayoutType.HorizontalPanel)))
+        : (root.is-vertical-panel ? LayoutType.VerticalPanel : LayoutType.HorizontalPanel);
+
+    private property <string> compact-error-text: root.error-information.compact-error != ""
+        ? root.error-information.compact-error
+        : "No error information.";
+    private property <string> full-error-text: root.error-information.errors-text != ""
+        ? root.error-information.errors-text
+        : "No error information.";
+
+    callback copy-to-clipboard(text: string);
+    callback toggle-details-dialog(open: bool);
+
+    min-width: root.layout-form == LayoutType.Desktop || root.layout-form == LayoutType.DesktopCompact
+        ? max(root.minimum-preferred-width, button-area.min-width)
+        : (root.layout-form == LayoutType.VerticalPanel
+            ? max(min(root.icon-huge, min(root.width, root.height)), button-area.min-width)
+            : heading-area.min-width + root.grid-spacing + button-area.min-width);
+    min-height: root.layout-form == LayoutType.Desktop
+        ? heading-area.min-height + root.grid-spacing + button-area.min-height + root.grid-spacing + full-content-frame.min-height
+        : (root.layout-form == LayoutType.VerticalPanel
+            ? heading-area.min-height + root.grid-spacing + button-area.min-height
+            : max(heading-area.min-height, button-area.min-height));
+    preferred-width: Theme.grid-unit * 24;
+    preferred-height: Theme.grid-unit * 24;
+    max-width: Theme.grid-unit * 34;
+    max-height: Theme.grid-unit * 34;
+
+    compact-btn-ref := PlasmaButton {
+        visible: false;
+        x: 0px;
+        y: 0px;
+        text: "Copy to Clipboard";
+        icon: @image-url("icons/edit-copy.svg");
+        icon-only: false;
+    }
+
+    heading-area := HeadingArea {
+        x: 0px;
+        y: root.layout-form == LayoutType.HorizontalPanel ? (parent.height - self.height) / 2 : 0px;
+        width: root.layout-form == LayoutType.HorizontalPanel
+            ? max(0px, parent.width - root.grid-spacing - button-area.width)
+            : parent.width;
+        height: self.preferred-height;
+        layout-form: root.layout-form;
+        container-width: parent.width;
+        container-height: parent.height;
+        icon-huge: root.icon-huge;
+        heading-text: root.compact-error-text;
+    }
+
+    button-area := ButtonArea {
+        x: root.layout-form == LayoutType.HorizontalPanel
+            ? parent.width - self.width
+            : (parent.width - self.width) / 2;
+        y: root.layout-form == LayoutType.HorizontalPanel
+            ? (parent.height - self.height) / 2
+            : heading-area.height + root.grid-spacing;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        is-vertical: root.layout-form == LayoutType.VerticalPanel;
+        icon-only: root.layout-form == LayoutType.HorizontalPanel || root.layout-form == LayoutType.VerticalPanel;
+        show-details-button: root.layout-form != LayoutType.Desktop;
+        details-checked: root.details-dialog-open;
+        grid-spacing: root.grid-spacing;
+        copy-clicked => { root.copy-to-clipboard(root.full-error-text); }
+        toggle-details-clicked => {
+            root.details-dialog-open = !root.details-dialog-open;
+            root.toggle-details-dialog(root.details-dialog-open);
+        }
+    }
+
+    full-content-frame := Rectangle {
+        visible: root.layout-form == LayoutType.Desktop;
+        x: 0px;
+        y: heading-area.height + root.grid-spacing + button-area.height + root.grid-spacing;
+        width: parent.width;
+        height: max(0px, parent.height - self.y);
+        min-height: text-area.preferred-height + root.grid-spacing * 2 + 2px;
+        background: Theme.view-background;
+        border-width: 1px;
+        border-color: Theme.disabled-text;
+        border-radius: Theme.corner-radius;
+
+        full-content-view := ScrollView {
+            x: 1px;
+            y: 1px;
+            width: max(0px, parent.width - 2px);
+            height: max(0px, parent.height - 2px);
+            viewport-height: text-area.preferred-height + root.grid-spacing * 2;
+
+            text-area := TextInput {
+                x: root.grid-spacing;
+                y: root.grid-spacing;
+                width: max(0px, full-content-view.width - root.grid-spacing * 2 - 16px);
+                height: self.preferred-height;
+                text: root.full-error-text;
+                font-family: "monospace";
+                color: Theme.text;
+                selection-background-color: Theme.highlight;
+                selection-foreground-color: Theme.highlighted-text;
+                read-only: true;
+                single-line: false;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

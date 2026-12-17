@@ -1,0 +1,593 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+component FormHeader inherits Rectangle {
+    in property <string> title;
+
+    min-height: layout.preferred-height;
+
+    layout := VerticalLayout {
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.small-spacing;
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormCard inherits Rectangle {
+    background: Theme.view-background;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.text.transparentize(0.88);
+    clip: true;
+
+    VerticalLayout {
+        @children
+    }
+}
+
+component FormDelegateSeparator inherits Rectangle {
+    height: 1px;
+
+    Rectangle {
+        x: Theme.large-spacing;
+        width: max(0px, parent.width - 2 * Theme.large-spacing);
+        height: 1px;
+        background: Theme.text.transparentize(0.9);
+    }
+}
+
+component FormButtonDelegate inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    min-height: content.preferred-height;
+    background: ta.pressed ? Theme.highlight.transparentize(0.8)
+              : ta.has-hover ? Theme.highlight.transparentize(0.9)
+              : transparent;
+    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+
+    content := HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+        alignment: space-between;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        Image {
+            horizontal-stretch: 0;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            source: @image-url("icons/go-next.svg");
+            colorize: Theme.text;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+component FormSwitchDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    min-height: content.preferred-height;
+    background: ta.pressed ? Theme.highlight.transparentize(0.8)
+              : ta.has-hover ? Theme.highlight.transparentize(0.9)
+              : transparent;
+    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    content := HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.small-spacing / 2;
+            alignment: center;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 0;
+            width: 38px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            background: root.checked ? Theme.highlight.transparentize(0.55) : Theme.background;
+            border-width: 1px;
+            border-color: root.checked ? Theme.highlight : Theme.disabled-text;
+            animate background, border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                y: 2px;
+                x: root.checked ? 20px : 2px;
+                border-radius: 8px;
+                background: root.checked ? Theme.highlight : Theme.view-background;
+                border-width: 1px;
+                border-color: root.checked ? Theme.highlight : Theme.disabled-text;
+                animate x, background, border-color { duration: Theme.short-duration; easing: ease-in-out; }
+            }
+        }
+    }
+}
+
+component FormComboBoxDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+    in property <string> current-text;
+    callback clicked();
+
+    min-height: content.preferred-height;
+    background: ta.pressed ? Theme.highlight.transparentize(0.8)
+              : ta.has-hover ? Theme.highlight.transparentize(0.9)
+              : transparent;
+    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => { root.clicked(); }
+    }
+
+    content := HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.small-spacing / 2;
+            alignment: center;
+
+            Text {
+                text: root.text;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            if root.current-text != "" : Text {
+                text: root.current-text;
+                color: Theme.highlight;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+        }
+
+        Image {
+            horizontal-stretch: 0;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            source: @image-url("icons/go-down.svg");
+            colorize: Theme.text;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+export component Main inherits Rectangle {
+    out property <string> title: "Shell";
+
+    // ShellSettings.Settings & ShellSettings.KWinSettings properties
+    in-out property <bool> animations-enabled: true;
+    in-out property <bool> auto-hide-panels-enabled: false;
+    in-out property <bool> double-tap-wakeup: false;
+    in-out property <bool> confirm-close-all-enabled: false;
+    in-out property <bool> date-in-status-bar: false;
+    in-out property <bool> show-battery-percentage: false;
+    in-out property <float> status-bar-scale-factor: 1.25;
+    in-out property <int> action-drawer-top-left-mode: 0;
+    in-out property <int> action-drawer-top-right-mode: 1;
+    in-out property <int> lockscreen-left-button-action: 0;
+    in-out property <int> lockscreen-right-button-action: 0;
+
+    // Translatable option labels matching QML properties
+    in property <string> pinned-string: "Pinned Mode";
+    in property <string> expanded-string: "Expanded Mode";
+    in property <string> none-string: "None";
+    in property <string> flashlight-string: "Flashlight";
+    in property <string> camera-string: "Camera";
+
+    // KCM & ShellSettings callbacks
+    callback push-page(string);
+    callback animations-enabled-changed(bool);
+    callback auto-hide-panels-enabled-changed(bool);
+    callback double-tap-wakeup-changed(bool);
+    callback confirm-close-all-enabled-changed(bool);
+    callback date-in-status-bar-changed(bool);
+    callback show-battery-percentage-changed(bool);
+    callback status-bar-scale-factor-changed(float);
+    callback action-drawer-top-left-mode-changed(int);
+    callback action-drawer-top-right-mode-changed(int);
+    callback lockscreen-left-button-action-changed(int);
+    callback lockscreen-right-button-action-changed(int);
+
+    // Dialog state for FormComboBoxDelegate (dialog.parent = root)
+    private property <bool> dialog-open: false;
+    private property <string> dialog-target: "";
+    private property <string> dialog-title: "";
+    private property <[string]> dialog-options: [];
+    private property <int> dialog-selected-index: 0;
+
+    background: Theme.background;
+
+    function status-bar-index(v: float) -> int {
+        if (v < 1.075) { return 0; }
+        if (v < 1.2) { return 1; }
+        if (v < 1.375) { return 2; }
+        if (v < 1.75) { return 3; }
+        return 4;
+    }
+
+    function status-bar-label(v: float) -> string {
+        if (v < 1.075) { return "Tiny"; }
+        if (v < 1.2) { return "Small"; }
+        if (v < 1.375) { return "Normal"; }
+        if (v < 1.75) { return "Large"; }
+        return "Very Large";
+    }
+
+    function status-bar-value(idx: int) -> float {
+        if (idx == 0) { return 1.0; }
+        if (idx == 1) { return 1.15; }
+        if (idx == 2) { return 1.25; }
+        if (idx == 3) { return 1.5; }
+        return 2.0;
+    }
+
+    function drawer-mode-label(mode: int) -> string {
+        if (mode == 0) { return root.pinned-string; }
+        return root.expanded-string;
+    }
+
+    function lockscreen-action-label(action: int) -> string {
+        if (action == 0) { return root.none-string; }
+        return root.flashlight-string;
+    }
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            padding-top: 0px;
+            padding-bottom: Theme.large-spacing;
+            padding-left: 0px;
+            padding-right: 0px;
+            alignment: start;
+
+            VerticalLayout {
+                x: (parent.width - self.width) / 2;
+                width: min(max(0px, parent.width - 2 * Theme.large-spacing), 30 * Theme.grid-unit);
+                spacing: 0px;
+
+                FormHeader {
+                    title: "General";
+                }
+
+                FormCard {
+                    FormButtonDelegate {
+                        text: "Shell Vibrations";
+                        clicked => { root.push-page("VibrationForm.qml"); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormSwitchDelegate {
+                        text: "Animations";
+                        description: "If this is off, animations will be reduced as much as possible.";
+                        checked <=> root.animations-enabled;
+                        toggled(val) => { root.animations-enabled-changed(val); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormSwitchDelegate {
+                        text: "Auto Hide Panels";
+                        description: "Auto-hide the status and navigation panels to allow applications to always be in fullscreen.";
+                        checked <=> root.auto-hide-panels-enabled;
+                        toggled(val) => { root.auto-hide-panels-enabled-changed(val); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormSwitchDelegate {
+                        text: "Double Tap to Wakeup";
+                        description: "When the screen is off, double tap to wakeup the device.";
+                        checked <=> root.double-tap-wakeup;
+                        toggled(val) => { root.double-tap-wakeup-changed(val); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormSwitchDelegate {
+                        text: "Confirm Close All";
+                        description: "Require confirmation before closing all apps in the task switcher.";
+                        checked <=> root.confirm-close-all-enabled;
+                        toggled(val) => { root.confirm-close-all-enabled-changed(val); }
+                    }
+                }
+
+                FormHeader {
+                    title: "Status Bar";
+                }
+
+                FormCard {
+                    FormSwitchDelegate {
+                        text: "Date in status bar";
+                        description: "If on, date will be shown next to the clock in the status bar.";
+                        checked <=> root.date-in-status-bar;
+                        toggled(val) => { root.date-in-status-bar-changed(val); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormSwitchDelegate {
+                        text: "Battery Percentage";
+                        description: "Show battery percentage in the status bar.";
+                        checked <=> root.show-battery-percentage;
+                        toggled(val) => { root.show-battery-percentage-changed(val); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormComboBoxDelegate {
+                        text: "Status Bar Size";
+                        description: "Size of the top panel (needs restart).";
+                        current-text: root.status-bar-label(root.status-bar-scale-factor);
+                        clicked => {
+                            root.dialog-target = "status-bar";
+                            root.dialog-title = "Status Bar Size";
+                            root.dialog-options = ["Tiny", "Small", "Normal", "Large", "Very Large"];
+                            root.dialog-selected-index = root.status-bar-index(root.status-bar-scale-factor);
+                            root.dialog-open = true;
+                        }
+                    }
+                }
+
+                FormHeader {
+                    title: "Action Drawer";
+                }
+
+                FormCard {
+                    FormButtonDelegate {
+                        text: "Quick Settings";
+                        clicked => { root.push-page("QuickSettingsForm.qml"); }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormComboBoxDelegate {
+                        text: "Top Left Drawer Mode";
+                        description: "Mode when opening from the top left.";
+                        current-text: root.drawer-mode-label(root.action-drawer-top-left-mode);
+                        clicked => {
+                            root.dialog-target = "top-left";
+                            root.dialog-title = "Top Left Drawer Mode";
+                            root.dialog-options = [root.pinned-string, root.expanded-string];
+                            root.dialog-selected-index = root.action-drawer-top-left-mode == 0 ? 0 : 1;
+                            root.dialog-open = true;
+                        }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormComboBoxDelegate {
+                        text: "Top Right Drawer Mode";
+                        description: "Mode when opening from the top right.";
+                        current-text: root.drawer-mode-label(root.action-drawer-top-right-mode);
+                        clicked => {
+                            root.dialog-target = "top-right";
+                            root.dialog-title = "Top Right Drawer Mode";
+                            root.dialog-options = [root.pinned-string, root.expanded-string];
+                            root.dialog-selected-index = root.action-drawer-top-right-mode == 0 ? 0 : 1;
+                            root.dialog-open = true;
+                        }
+                    }
+                }
+
+                FormHeader {
+                    title: "Lock Screen Shortcuts";
+                }
+
+                FormCard {
+                    FormComboBoxDelegate {
+                        text: "Left button";
+                        current-text: root.lockscreen-action-label(root.lockscreen-left-button-action);
+                        clicked => {
+                            root.dialog-target = "lock-left";
+                            root.dialog-title = "Left button";
+                            // Camera option kept disabled as in original source
+                            root.dialog-options = [root.none-string, root.flashlight-string];
+                            root.dialog-selected-index = root.lockscreen-left-button-action == 0 ? 0 : 1;
+                            root.dialog-open = true;
+                        }
+                    }
+
+                    FormDelegateSeparator { }
+
+                    FormComboBoxDelegate {
+                        text: "Right button";
+                        current-text: root.lockscreen-action-label(root.lockscreen-right-button-action);
+                        clicked => {
+                            root.dialog-target = "lock-right";
+                            root.dialog-title = "Right button";
+                            // Camera option kept disabled as in original source
+                            root.dialog-options = [root.none-string, root.flashlight-string];
+                            root.dialog-selected-index = root.lockscreen-right-button-action == 0 ? 0 : 1;
+                            root.dialog-open = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.dialog-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        z: 10;
+        background: #00000080;
+
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.dialog-open = false; }
+        }
+
+        Rectangle {
+            width: min(max(200px, parent.width - 2 * Theme.large-spacing), 22 * Theme.grid-unit);
+            height: min(dialog-layout.preferred-height, parent.height - 2 * Theme.large-spacing);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.text.transparentize(0.85);
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000040;
+            drop-shadow-offset-y: 4px;
+            clip: true;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+            }
+
+            dialog-layout := VerticalLayout {
+                Rectangle {
+                    min-height: title-layout.preferred-height;
+                    background: Theme.background-alt;
+
+                    title-layout := HorizontalLayout {
+                        padding: Theme.large-spacing;
+                        Text {
+                            text: root.dialog-title;
+                            color: Theme.text;
+                            font-size: 15px;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.text.transparentize(0.9);
+                }
+
+                for opt[i] in root.dialog-options : Rectangle {
+                    min-height: opt-layout.preferred-height;
+                    background: opt-ta.pressed ? Theme.highlight.transparentize(0.8)
+                              : opt-ta.has-hover ? Theme.highlight.transparentize(0.9)
+                              : i == root.dialog-selected-index ? Theme.highlight.transparentize(0.92)
+                              : transparent;
+                    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+                    opt-ta := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            if (root.dialog-target == "status-bar") {
+                                root.status-bar-scale-factor = root.status-bar-value(i);
+                                root.status-bar-scale-factor-changed(root.status-bar-scale-factor);
+                            } else if (root.dialog-target == "top-left") {
+                                root.action-drawer-top-left-mode = i;
+                                root.action-drawer-top-left-mode-changed(i);
+                            } else if (root.dialog-target == "top-right") {
+                                root.action-drawer-top-right-mode = i;
+                                root.action-drawer-top-right-mode-changed(i);
+                            } else if (root.dialog-target == "lock-left") {
+                                root.lockscreen-left-button-action = i;
+                                root.lockscreen-left-button-action-changed(i);
+                            } else if (root.dialog-target == "lock-right") {
+                                root.lockscreen-right-button-action = i;
+                                root.lockscreen-right-button-action-changed(i);
+                            }
+                            root.dialog-open = false;
+                        }
+                    }
+
+                    opt-layout := HorizontalLayout {
+                        padding: Theme.large-spacing;
+                        spacing: Theme.large-spacing;
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: opt;
+                            color: i == root.dialog-selected-index ? Theme.highlight : Theme.text;
+                            font-size: 14px;
+                            font-weight: i == root.dialog-selected-index ? 600 : 400;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+
+                        if i == root.dialog-selected-index : Image {
+                            horizontal-stretch: 0;
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                            source: @image-url("icons/checkmark.svg");
+                            colorize: Theme.highlight;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

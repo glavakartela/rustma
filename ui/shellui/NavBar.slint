@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Gesture bar kept above applications at the bottom edge (a window of its own, see
+// recents.rs), matching Plasma Mobile's GesturePanel.qml.
+//   tap / swipe up   -> home
+//   swipe up further -> recent apps
+
+export component Main inherits Window {
+    callback go-home();
+    callback open-recents();
+    callback toggle-keyboard();
+
+    title: "Plasma Mobile Navigation";
+    default-font-family: "Noto Sans";
+    no-frame: true;
+    background: #141618;
+    preferred-width: 360px;
+    preferred-height: 24px;
+
+    private property <length> start-y: 0px;
+    private property <length> drag: 0px;
+    private property <bool> hold-fired: false;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + root.drag;
+        width: clamp(parent.width * 0.22, 72px, 120px);
+        height: 4px;
+        border-radius: 2px;
+        background: #fcfcfc;
+        opacity: ta.pressed ? 1.0 : 0.8;
+        animate y { duration: root.drag == 0px ? 150ms : 0ms; }
+        animate opacity { duration: 100ms; }
+    }
+
+    Timer {
+        interval: 450ms;
+        running: ta.pressed && !root.hold-fired && abs(root.drag) < 4px;
+        triggered => {
+            root.hold-fired = true;
+            root.open-recents();
+        }
+    }
+
+    ta := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.start-y = self.mouse-y;
+                root.drag = 0px;
+                root.hold-fired = false;
+            } else if (e.kind == PointerEventKind.up) {
+                root.drag = 0px;
+                if (!root.hold-fired) {
+                    if (root.start-y - self.mouse-y > 120px) {
+                        root.open-recents();
+                    } else if (root.start-y - self.mouse-y > 16px || abs(root.start-y - self.mouse-y) <= 12px) {
+                        root.go-home();
+                    }
+                }
+            } else if (e.kind == PointerEventKind.cancel) {
+                root.drag = 0px;
+            }
+        }
+        moved => {
+            root.drag = clamp(self.mouse-y - root.start-y, -8px, 0px);
+        }
+    }
+
+    // Subtle keyboard toggle button on the right edge (matches Plasma Mobile TaskPanel
+    // keyboard button when an application is active).
+    kb-btn := Rectangle {
+        x: parent.width - 36px;
+        y: 0px;
+        width: 32px;
+        height: parent.height;
+        border-radius: 4px;
+        background: kb-ta.pressed ? #ffffff26 : transparent;
+
+        Image {
+            width: 16px;
+            height: 16px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("../keyboard/icons/hide-keyboard.png");
+            colorize: #fcfcfc;
+            opacity: kb-ta.pressed ? 1.0 : 0.72;
+            image-fit: contain;
+        }
+
+        kb-ta := TouchArea {
+            clicked => {
+                root.toggle-keyboard();
+            }
+        }
+    }
+}

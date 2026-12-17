@@ -1,0 +1,278 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component StartupFeedbackPanelFill inherits Rectangle {
+    in property <length> full-height: 0px;
+    in property <bool> is-showing: false;
+    in property <color> fill-color: transparent;
+
+    background: root.is-showing ? root.fill-color : transparent;
+}
+
+component NavigationPanelComponent inherits Rectangle {
+    in property <bool> is-vertical: false;
+    in property <bool> opaque-bar: false;
+    in property <bool> forced-complementary: false;
+
+    background: root.opaque-bar ? Theme.background : transparent;
+}
+
+component GesturePanelComponent inherits Rectangle {
+    in property <bool> opaque-bar: false;
+    in property <bool> use-complementary-theme: false;
+
+    background: root.opaque-bar ? Theme.background : transparent;
+}
+
+component ScreenEdgeDragEffect inherits Rectangle {
+    in-out property <length> start-point: 0px;
+    in-out property <length> side-point: 0px;
+    in-out property <length> offset-point: 0px;
+    in property <length> offset-limit: 0px;
+    in property <bool> is-horizontal: false;
+    in property <bool> resetting: false;
+
+    background: transparent;
+
+    animate offset-point {
+        duration: root.resetting ? Theme.long-duration * 1.5 : 0ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+}
+
+export component TaskPanelMain inherits Rectangle {
+    background: transparent;
+
+    // External screen, shell, and tracker inputs wired by Rust
+    in property <length> screen-width: 0px;
+    in property <length> screen-height: 0px;
+    in property <bool> in-landscape: false;
+    in property <length> navigation-panel-height: 0px;
+    in property <length> top-panel-height: 0px;
+    in property <bool> auto-hide-panels-enabled: false;
+    in property <bool> navigation-panel-enabled: true;
+    in property <bool> virtual-keyboard-visible: false;
+    in property <bool> active-window-is-startup-feedback: false;
+    in property <bool> startup-feedback-is-showing: false;
+    in property <int> window-count: 0;
+    in property <bool> showing-window: false;
+    in property <bool> is-current-window-fullscreen: false;
+    in property <bool> is-task-switcher-visible: false;
+    in-out property <string> panel-state: "default";
+    in-out property <bool> panel-location-timer-running: false;
+    in-out property <bool> transition-timer-running: false;
+
+    // Derived panel and visibility state read by Rust
+    out property <bool> passive-status: true;
+    out property <length> intended-window-thickness: root.navigation-panel-height;
+    out property <length> intended-window-offset: root.in-landscape ? root.top-panel-height : 0px;
+    out property <int> intended-window-location: root.in-landscape ? 4 : 3;
+    out property <int> intended-visibility-mode: root.auto-hide-panels-enabled ? 3 : 0;
+
+    out property <bool> showing-startup-feedback: root.active-window-is-startup-feedback
+        && !root.is-current-window-fullscreen
+        && !(root.auto-hide-panels-enabled && root.virtual-keyboard-visible)
+        && root.window-count == 1;
+    out property <bool> opaque-bar: root.virtual-keyboard-visible
+        ? true
+        : ((root.showing-window || root.is-current-window-fullscreen) && !root.showing-startup-feedback);
+    out property <bool> fullscreen: root.is-current-window-fullscreen
+        || (root.auto-hide-panels-enabled && root.opaque-bar);
+
+    out property <length> input-region-x: root.panel-state == "hidden"
+        ? (root.in-landscape ? root.width - Theme.grid-unit : 0px)
+        : 0px;
+    out property <length> input-region-y: root.panel-state == "hidden"
+        ? (root.in-landscape ? 0px : root.height - Theme.grid-unit)
+        : 0px;
+    out property <length> input-region-width: root.panel-state == "hidden"
+        ? (root.in-landscape ? Theme.grid-unit : root.width)
+        : 0px;
+    out property <length> input-region-height: root.panel-state == "hidden"
+        ? (root.in-landscape ? root.height : Theme.grid-unit)
+        : 0px;
+
+    // Backend callbacks for LayerShell/PanelView, haptics, and DBus state
+    callback set-window-properties();
+    callback set-panel-location(int);
+    callback button-vibrate();
+    callback panel-state-changed(string);
+
+    set-panel-location-timer := Timer {
+        interval: 100ms;
+        running: root.panel-location-timer-running;
+        triggered => {
+            root.panel-location-timer-running = false;
+            root.set-panel-location(root.intended-window-location);
+        }
+    }
+
+    transition-done-timer := Timer {
+        interval: Theme.long-duration;
+        running: root.transition-timer-running;
+        triggered => {
+            root.transition-timer-running = false;
+            root.set-window-properties();
+        }
+    }
+
+    startup-feedback-color-animation := StartupFeedbackPanelFill {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.height;
+        full-height: root.height;
+        is-showing: root.startup-feedback-is-showing;
+        visible: !root.fullscreen;
+    }
+
+    navigation-panel := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        private property <length> offset: 0px;
+
+        if root.navigation-panel-enabled : NavigationPanelComponent {
+            x: root.in-landscape ? navigation-panel.offset : 0px;
+            y: root.in-landscape ? 0px : navigation-panel.offset;
+            width: parent.width;
+            height: parent.height;
+            is-vertical: root.in-landscape;
+            opaque-bar: root.opaque-bar;
+            forced-complementary: !root.opaque-bar && !startup-feedback-color-animation.is-showing;
+        }
+
+        if !root.navigation-panel-enabled : GesturePanelComponent {
+            x: root.in-landscape ? navigation-panel.offset : 0px;
+            y: root.in-landscape ? 0px : navigation-panel.offset;
+            width: parent.width;
+            height: parent.height;
+            opaque-bar: root.opaque-bar;
+            use-complementary-theme: !root.opaque-bar && !startup-feedback-color-animation.is-showing;
+        }
+
+        states [
+            panel-default when root.panel-state == "default" : {
+                navigation-panel.offset: 0px;
+                in {
+                    animate navigation-panel.offset {
+                        duration: Theme.long-duration;
+                        easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    }
+                }
+            }
+            panel-visible when root.panel-state == "visible" : {
+                navigation-panel.offset: 0px;
+                in {
+                    animate navigation-panel.offset {
+                        duration: Theme.long-duration;
+                        easing: cubic-bezier(0.16, 1, 0.3, 1);
+                    }
+                }
+            }
+            panel-hidden when root.panel-state == "hidden" : {
+                navigation-panel.offset: root.navigation-panel-height;
+                in {
+                    animate navigation-panel.offset {
+                        duration: Theme.long-duration;
+                        easing: cubic-bezier(0.7, 0, 0.84, 0);
+                    }
+                }
+            }
+        ]
+    }
+
+    swipe-area := TouchArea {
+        x: navigation-panel.x;
+        y: navigation-panel.y;
+        width: navigation-panel.width;
+        height: navigation-panel.height;
+        enabled: root.panel-state == "hidden";
+
+        private property <length> start-x: 0px;
+        private property <length> start-y: 0px;
+        private property <bool> swipe-active: false;
+        private property <bool> resetting-offset: false;
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.set-window-properties();
+                self.resetting-offset = false;
+                self.swipe-active = true;
+                self.start-x = self.mouse-x;
+                self.start-y = self.mouse-y;
+                drag-effect.start-point = root.in-landscape
+                    ? (self.mouse-y - root.screen-height / 2)
+                    : (self.mouse-x - root.screen-width / 2);
+                drag-effect.side-point = 0px;
+                drag-effect.offset-point = 0px;
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                if self.swipe-active {
+                    if drag-effect.offset-point == 0px {
+                        root.button-vibrate();
+                        root.panel-state = "visible";
+                        root.transition-timer-running = true;
+                        root.panel-state-changed("visible");
+                    }
+                    self.swipe-active = false;
+                    self.resetting-offset = true;
+                    drag-effect.offset-point = 0px;
+                }
+            }
+        }
+
+        moved => {
+            if self.swipe-active && self.pressed {
+                drag-effect.side-point = root.in-landscape
+                    ? (self.mouse-y - self.start-y)
+                    : (self.mouse-x - self.start-x);
+                drag-effect.offset-point = min(
+                    0px,
+                    root.in-landscape ? (self.mouse-x - self.start-x) : (self.mouse-y - self.start-y)
+                );
+                if drag-effect.offset-point < -Theme.grid-unit * 5 && root.panel-state == "hidden" {
+                    self.swipe-active = false;
+                    self.resetting-offset = true;
+                    drag-effect.offset-point = 0px;
+                    root.button-vibrate();
+                    root.panel-state = "visible";
+                    root.transition-timer-running = true;
+                    root.panel-state-changed("visible");
+                }
+            }
+        }
+
+        reset-done-timer := Timer {
+            interval: Theme.long-duration * 1.5;
+            running: swipe-area.resetting-offset;
+            triggered => {
+                swipe-area.resetting-offset = false;
+                if root.panel-state == "hidden" {
+                    root.set-window-properties();
+                }
+            }
+        }
+
+        drag-effect := ScreenEdgeDragEffect {
+            offset-limit: root.in-landscape ? swipe-area.width : swipe-area.height;
+            is-horizontal: root.in-landscape;
+            resetting: swipe-area.resetting-offset;
+
+            states [
+                vertical when !root.in-landscape : {
+                    drag-effect.x: (swipe-area.width - drag-effect.width) / 2;
+                    drag-effect.y: swipe-area.height - drag-effect.height;
+                }
+                horizontal when root.in-landscape : {
+                    drag-effect.x: swipe-area.width - drag-effect.width;
+                    drag-effect.y: (swipe-area.height - drag-effect.height) / 2;
+                }
+            ]
+        }
+    }
+}

@@ -1,0 +1,6 @@
+<!-- file: icons/viewimage-symbolic.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" d="M3 4h18v16H3V4zm1 1v14h16V5H4z"/>
+  <circle fill="#000000" cx="8.5" cy="9" r="1.5"/>
+  <path fill="#000000" d="M5 18l4.5-5 3 2.5 3-4L19 18H5z"/>
+</svg>

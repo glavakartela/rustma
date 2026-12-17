@@ -1,0 +1,4 @@
+<!-- file: icons/network-bluetooth.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" fill-rule="evenodd" d="M11.5 3.5h.7l5 5-3.5 3.5 3.5 3.5-5 5h-.7v-7.3l-3.3 3.3-.7-.7 3.8-3.8-3.8-3.8.7-.7 3.3 3.3V3.5zm1 1.7l3.3 3.3-3.3 3.3V5.2zm0 7l3.3 3.3-3.3 3.3v-6.6z"/>
+</svg>

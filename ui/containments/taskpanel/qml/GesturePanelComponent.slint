@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component GesturePanelComponent inherits Rectangle {
+    callback handle-pressed-and-held();
+    callback handle-clicked();
+    callback open-home-screen();
+    callback trigger-task-switcher();
+
+    handle-pressed-and-held => {
+        root.open-home-screen();
+    }
+
+    handle-clicked => {
+        root.trigger-task-switcher();
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            root.handle-clicked();
+        }
+    }
+}

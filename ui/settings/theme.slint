@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+export global Theme {
+    in-out property <bool> dark: true;
+    out property <color> background: dark ? #1b1e20 : #eff0f1;
+    out property <color> surface: dark ? #232629 : #ffffff;
+    out property <color> surface-alt: dark ? #2e3238 : #f7f7f7;
+    out property <color> text: dark ? #eff0f1 : #232629;
+    out property <color> disabled-text: dark ? #8b9298 : #707d8a;
+    out property <color> highlight: #3daee9;
+    out property <color> border: dark ? #ffffff14 : #00000014;
+    out property <color> row-pressed: dark ? #ffffff1f : #00000014;
+    out property <color> row-hover: dark ? #ffffff0a : #0000000a;
+    out property <color> search: dark ? #2e3238 : #ffffff;
+    out property <length> radius: 14px;
+    out property <length> pad: 14px;
+}

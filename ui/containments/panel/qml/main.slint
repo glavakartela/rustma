@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Main inherits Rectangle {
+    background: transparent;
+
+    // Containment / Plasmoid metadata
+    out property <string> plasmoid-status: "passive";
+
+    // External panel view properties (Plasma PanelView / LayerShell)
+    in property <bool> has-panel: false;
+    in-out property <length> panel-width: 0px;
+    in-out property <length> panel-thickness: 0px;
+    in-out property <bool> panel-floating: false;
+    in-out property <int> panel-visibility-mode: 0;
+
+    // Screen geometry for WindowMaximizedTracker
+    in property <length> screen-x: 0px;
+    in property <length> screen-y: 0px;
+    in property <length> screen-width: 0px;
+    in property <length> screen-height: 0px;
+
+    // MobileShellState / ShellSettings / WindowMaximizedTracker inputs
+    in property <bool> active-window-is-startup-feedback: false;
+    in property <bool> window-showing: false;
+    in property <bool> is-current-window-fullscreen: false;
+    in property <bool> is-task-switcher-visible: false;
+    in property <bool> auto-hide-panels-enabled: false;
+    in property <length> panel-height: 0px;
+
+    // Derived state matching main.qml
+    out property <bool> showing-startup-feedback: root.active-window-is-startup-feedback;
+    out property <bool> showing-app: root.window-showing && !root.showing-startup-feedback;
+    out property <bool> fullscreen: root.is-current-window-fullscreen || (root.auto-hide-panels-enabled && root.showing-app);
+    in-out property <string> panel-state: root.fullscreen ? "hidden" : "default";
+
+    private property <length> hidden-touch-area-thickness: Theme.grid-unit;
+
+    // Rust backend callbacks for shell / window / D-Bus side effects
+    callback panel-state-changed(state: string);
+    callback sync-panel-properties(floating: bool, thickness: length, visibility-mode: int);
+    callback set-window-layer(layer: string);
+    callback set-input-region(x: length, y: length, width: length, height: length);
+
+    public function update-touch-area() {
+        if (root.panel-state == "hidden") {
+            root.set-input-region(0px, 0px, root.panel-width, root.hidden-touch-area-thickness);
+        } else {
+            root.set-input-region(0px, 0px, 0px, 0px);
+        }
+    }
+
+    public function set-window-properties() {
+        if (root.has-panel) {
+            root.panel-floating = false;
+            root.panel-thickness = root.panel-height;
+            root.panel-visibility-mode = root.auto-hide-panels-enabled ? 3 : 0;
+            root.sync-panel-properties(false, root.panel-height, root.auto-hide-panels-enabled ? 3 : 0);
+            root.set-window-layer("overlay");
+            root.update-touch-area();
+        }
+    }
+
+    public function on-fullscreen-changed() {
+        root.panel-state = root.fullscreen ? "hidden" : "default";
+        root.panel-state-changed(root.panel-state);
+        root.update-touch-area();
+    }
+
+    public function on-showing-window-changed() {
+        if (root.window-showing && root.is-task-switcher-visible && (root.auto-hide-panels-enabled || root.fullscreen)) {
+            root.panel-state = "hidden";
+            root.panel-state-changed("hidden");
+        }
+    }
+
+    public function on-panel-width-changed() {
+        root.update-touch-area();
+    }
+
+    public function on-panel-thickness-changed() {
+        if (root.panel-thickness != root.panel-height) {
+            root.panel-thickness = root.panel-height;
+            root.sync-panel-properties(root.panel-floating, root.panel-height, root.panel-visibility-mode);
+        }
+    }
+
+    public function on-auto-hide-panels-enabled-changed() {
+        root.set-window-properties();
+    }
+
+    init => {
+        root.set-window-properties();
+    }
+
+    // Slot for LockscreenOverlay (bound to parent window in Rust backend)
+    lockscreen-overlay := Rectangle {
+        width: 0px;
+        height: 0px;
+        background: transparent;
+    }
+
+    // Slot for StatusPanel (anchors.fill: parent)
+    status-panel := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+    }
+}

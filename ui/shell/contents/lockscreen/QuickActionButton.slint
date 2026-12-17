@@ -1,0 +1,98 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component QuickActionButton inherits Rectangle {
+    in property <int> button-action: 0;
+    in property <int> none-action: 0;
+    in property <int> flashlight-action: 1;
+    in property <int> camera-action: 2;
+    in property <string> accessible-name: "";
+    in property <image> action-icon: button-action == flashlight-action
+        ? @image-url("icons/flashlight-on-symbolic.svg")
+        : @image-url("icons/camera-photo-symbolic.svg");
+
+    in-out property <bool> button-held: false;
+    in-out property <float> fill-amount: 0.0;
+    private property <float> button-scale: touch-area.pressed
+        ? (button-held ? 1.7 : 1.5)
+        : 1.0;
+    private property <length> button-padding: round(Theme.grid-unit / 1px * 1.25) * 1px;
+
+    callback toggle-torch();
+    callback launch-app(app: string);
+    callback go-to-open-position();
+    callback button-vibrate();
+
+    function trigger-button-action() {
+        if (button-action == flashlight-action) {
+            toggle-torch();
+        } else if (button-action == camera-action) {
+            launch-app("org.kde.plasma.camera");
+            go-to-open-position();
+        }
+    }
+
+    visible: button-action != none-action;
+    width: Theme.icon-small + 2 * button-padding;
+    height: Theme.icon-small + 2 * button-padding;
+    background: transparent;
+    transform-scale: button-scale;
+
+    animate button-scale {
+        duration: Theme.long-duration;
+        easing: ease-out-back;
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: self.width;
+        background: #ffffff33;
+
+        Rectangle {
+            width: parent.width * root.fill-amount;
+            height: parent.height * root.fill-amount;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: min(self.width, self.height);
+            background: #ffffff33;
+        }
+    }
+
+    Image {
+        source: root.action-icon;
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: Theme.text;
+    }
+
+    TouchArea {
+        touch-area := TouchArea {
+            width: parent.width;
+            height: parent.height;
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.button-held = false;
+                    root.fill-amount = 1.0;
+                } else if (event.kind == PointerEventKind.up) {
+                    root.fill-amount = 0.0;
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: Theme.long-duration;
+        running: touch-area.pressed;
+        triggered => {
+            root.button-vibrate();
+            root.button-held = true;
+            root.trigger-button-action();
+        }
+    }
+}

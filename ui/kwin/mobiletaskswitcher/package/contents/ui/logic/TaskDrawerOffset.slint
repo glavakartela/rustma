@@ -1,0 +1,141 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct TaskSwitcherGeometry {
+    window-width: length,
+}
+
+export struct TaskNavigator {
+    on-home-screen: bool,
+}
+
+export struct TaskSwitcherGesture {
+    touch-x: length,
+    intent: int,
+}
+
+export struct TaskSwitcherState {
+    closing-to-home: bool,
+}
+
+export struct TaskSwitcherController {
+    geometry: TaskSwitcherGeometry,
+    navigator: TaskNavigator,
+    gesture: TaskSwitcherGesture,
+    state: TaskSwitcherState,
+    is-in-task-scrub-mode: bool,
+}
+
+// How far the task drawer is moved out of view, while the task switcher opens and closes.
+export component TaskDrawerOffset inherits Rectangle {
+    visible: false;
+    width: 0px;
+    height: 0px;
+
+    in property <TaskSwitcherController> controller;
+    out property <TaskSwitcherGeometry> geometry: root.controller.geometry;
+    out property <TaskNavigator> navigator: root.controller.navigator;
+
+    // TaskSwitcherPlugin.TaskSwitcherGesture.DrawerPosition enum values
+    in property <int> drawer-position-opened: 0;
+    in property <int> drawer-position-peek: 1;
+    in property <int> drawer-position-offscreen-home: 2;
+    in property <int> drawer-position-offscreen-task: 3;
+
+    // TaskSwitcherPlugin.TaskSwitcherGesture.Intent enum value
+    in property <int> intent-horizontal-swipe: 1;
+
+    // Qt Easing constants (InOutQuart / OutQuart)
+    in property <int> easing-in-out-quart: 23;
+    in property <int> easing-out-quart: 22;
+
+    // the target value, set through set()
+    in-out property <float> value: 0.0;
+
+    // ~~ positions ~~
+
+    // in place
+    out property <float> opened-value: 0.0;
+    // peeking in, when invoked from the home screen
+    out property <float> peek-value: 1.85;
+    // out of view, when invoked from the home screen
+    out property <float> home-value: 2.6;
+    // out of view, when invoked from an app
+    out property <float> app-value: 1.5;
+    // when closing: a bit further than out of view, so that the tasks keep moving while they fade out
+    out property <float> closing-value: root.home-value + 0.25;
+
+    // when opened from the home screen: the touch x position, so that the task drawer follows the finger sideways
+    in-out property <float> home-touch-position-x: 0.0;
+
+    // ~~ animation timing ~~
+
+    in-out property <int> easing: root.easing-in-out-quart;
+
+    // the next change is instant, set through set()
+    in-out property <bool> immediate: true;
+
+    // the touch x position normalized between 0 and 1, 0.5 on the home screen
+    out property <float> touch-position: root.navigator.on-home-screen ? 0.5 : (
+        root.geometry.window-width <= 0px
+            ? 0.5
+            : min(1.0, max(0.0, (root.controller.gesture.touch-x + (root.geometry.window-width / 2)) / root.geometry.window-width))
+    );
+
+    // tasks on the side the finger is on move more slowly
+    function dynamic-duration(left: bool) -> duration {
+        // use the standard duration while closing, and when the touch position is not relevant
+        if (!root.controller.state.closing-to-home
+                && !root.navigator.on-home-screen
+                && root.controller.gesture.intent != root.intent-horizontal-swipe
+                && !root.controller.is-in-task-scrub-mode) {
+            return Theme.long-duration * 1.75 * ((left ? root.touch-position : (1.0 - root.touch-position)) + 1.0);
+        }
+        return Theme.long-duration * 1.75;
+    }
+
+    // the durations for the tasks on the left and right of the current task
+    out property <duration> duration-left: root.immediate ? 0ms : root.dynamic-duration(true);
+    out property <duration> duration-right: root.immediate ? 0ms : root.dynamic-duration(false);
+
+    function default-easing(new-value: float) -> int {
+        return ((!root.navigator.on-home-screen || (new-value != 0.0)) && (root.value != root.app-value))
+            ? root.easing-in-out-quart
+            : root.easing-out-quart;
+    }
+
+    // Set the value, animated unless immediately.
+    callback set(new-value: float, immediately: bool, new-easing: int);
+    set(new-value, immediately, new-easing) => {
+        if (root.value == new-value && immediately) {
+            // change it anyway, so that a running animation towards the value stops
+            root.value = new-value + 1.0;
+        }
+        root.immediate = immediately;
+        root.easing = new-easing;
+        root.value = new-value;
+    }
+
+    // Overload helper using default easing: speeds up and slows down,
+    // except when the task drawer comes into view from the home screen or from out of view.
+    callback set-with-default-easing(new-value: float, immediately: bool);
+    set-with-default-easing(new-value, immediately) => {
+        root.set(new-value, immediately, root.default-easing(new-value));
+    }
+
+    // set the position the gesture asked for
+    callback set-position(position: int, immediately: bool);
+    set-position(position, immediately) => {
+        if (position == root.drawer-position-peek) {
+            root.set-with-default-easing(root.peek-value, immediately);
+        } else if (position == root.drawer-position-offscreen-home) {
+            root.set-with-default-easing(root.home-value, immediately);
+        } else if (position == root.drawer-position-offscreen-task) {
+            root.set-with-default-easing(root.app-value, immediately);
+        } else {
+            root.set-with-default-easing(root.opened-value, immediately);
+        }
+    }
+}

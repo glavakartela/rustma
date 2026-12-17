@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component MobileDataQuickSetting inherits Rectangle {
+    in property <bool> modem-available: false;
+    in property <bool> has-modem: false;
+    in property <bool> modem-needs-apn-added: false;
+    in property <bool> modem-mobile-data-supported: false;
+    in property <bool> modem-sim-empty: false;
+    in-out property <bool> modem-mobile-data-enabled: false;
+
+    out property <string> text: @tr("Mobile Data");
+    out property <string> icon-name: "network-modem";
+    out property <image> icon: @image-url("icons/network-modem.svg");
+    in property <color> icon-color: Theme.text;
+    out property <string> settings-command: "plasma-open-settings kcm_cellular_network";
+    out property <bool> enabled: root.has-modem ? root.modem-mobile-data-enabled : false;
+    out property <string> status: (!root.modem-available || !root.has-modem)
+        ? @tr("Not Available")
+        : root.modem-needs-apn-added
+            ? @tr("APN needs to be configured in the settings")
+            : root.modem-mobile-data-supported
+                ? (root.enabled ? @tr("On") : @tr("Off"))
+                : root.modem-sim-empty
+                    ? @tr("No SIM inserted")
+                    : @tr("Not Available");
+
+    callback execute-command(command: string);
+    callback set-mobile-data-enabled(enabled: bool);
+
+    callback toggle();
+    toggle => {
+        if (!root.has-modem || root.modem-needs-apn-added || !root.modem-mobile-data-supported) {
+            root.execute-command("plasma-open-settings kcm_cellular_network");
+        } else {
+            root.modem-mobile-data-enabled = !root.modem-mobile-data-enabled;
+            root.set-mobile-data-enabled(root.modem-mobile-data-enabled);
+        }
+    }
+}

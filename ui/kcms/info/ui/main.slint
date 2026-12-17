@@ -1,0 +1,373 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct VendorInfoEntry {
+    key: string,
+    value: string,
+}
+
+component FormHeader inherits Rectangle {
+    in property <string> title;
+
+    background: transparent;
+    height: header-layout.preferred-height;
+
+    header-layout := VerticalLayout {
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.small-spacing;
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 700;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormCard inherits Rectangle {
+    background: Theme.view-background;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    border-color: Theme.text.with-alpha(0.12);
+    clip: true;
+
+    VerticalLayout {
+        spacing: 0px;
+        @children
+    }
+}
+
+component FormDelegateSeparator inherits Rectangle {
+    height: 1px;
+    background: transparent;
+
+    Rectangle {
+        x: Theme.large-spacing;
+        y: 0px;
+        width: max(0px, parent.width - Theme.large-spacing * 2);
+        height: 1px;
+        background: Theme.text.with-alpha(0.1);
+    }
+}
+
+component FormTextDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+
+    background: transparent;
+    height: max(Theme.grid-unit * 2.5, content-layout.preferred-height);
+
+    content-layout := VerticalLayout {
+        alignment: center;
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 1.5;
+        padding-bottom: Theme.small-spacing * 1.5;
+        spacing: 2px;
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+
+        if root.description != "" : Text {
+            text: root.description;
+            color: Theme.disabled-text;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component FormButtonDelegate inherits Rectangle {
+    in property <string> text;
+    in property <string> description;
+    callback clicked();
+
+    background: ta.pressed ? Theme.highlight.with-alpha(0.2)
+              : (ta.has-hover ? Theme.highlight.with-alpha(0.08) : transparent);
+    height: max(Theme.grid-unit * 2.5, content-layout.preferred-height);
+
+    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    content-layout := VerticalLayout {
+        alignment: center;
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 1.5;
+        padding-bottom: Theme.small-spacing * 1.5;
+        spacing: 2px;
+
+        Text {
+            text: root.text;
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+
+        if root.description != "" : Text {
+            text: root.description;
+            color: Theme.disabled-text;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component Main inherits Rectangle {
+    in property <string> page-title: "System Information";
+
+    // Distro info (kcm.distroInfo)
+    in property <image> distro-logo: @image-url("icons/kde.svg");
+    in property <bool> has-distro-logo: false;
+    in property <string> distro-name;
+    in property <string> distro-home-url;
+
+    // Vendor info (kcm.vendorInfoTitle / kcm.vendorInfo)
+    in property <string> vendor-info-title;
+    in property <[VendorInfoEntry]> vendor-info: [];
+
+    // Software info (kcm.softwareInfo)
+    in property <string> plasma-version;
+    in property <string> frameworks-version;
+    in property <string> qt-version;
+    in property <string> kernel-release;
+    in property <string> os-type;
+
+    // Hardware info (kcm.hardwareInfo)
+    in property <int> processor-count: 1;
+    in property <string> processors;
+    in property <string> memory: "0 B";
+
+    // KCM & Qt actions
+    callback copy-info-to-clipboard();
+    callback open-url-externally(url: string);
+
+    background: Theme.background;
+    preferred-width: Theme.grid-unit * 36;
+    preferred-height: Theme.grid-unit * 38;
+
+    VerticalLayout {
+        spacing: 0px;
+
+        // KCM.SimpleKCM page header with title and actions
+        Rectangle {
+            height: Theme.grid-unit * 2.5;
+            background: Theme.view-background;
+
+            HorizontalLayout {
+                padding-left: Theme.large-spacing;
+                padding-right: Theme.large-spacing;
+                alignment: space-between;
+
+                Text {
+                    text: root.page-title;
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: copy-layout.preferred-height;
+                    width: copy-layout.preferred-width;
+                    border-radius: Theme.corner-radius;
+                    border-width: 1px;
+                    border-color: copy-ta.has-hover ? Theme.highlight : Theme.text.with-alpha(0.18);
+                    background: copy-ta.pressed ? Theme.highlight.with-alpha(0.2)
+                              : (copy-ta.has-hover ? Theme.highlight.with-alpha(0.08) : Theme.background);
+
+                    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+                    animate border-color { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+                    copy-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.copy-info-to-clipboard();
+                        }
+                    }
+
+                    copy-layout := HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        padding-top: Theme.small-spacing;
+                        padding-bottom: Theme.small-spacing;
+                        spacing: Theme.small-spacing;
+                        alignment: center;
+
+                        Image {
+                            width: Theme.icon-small;
+                            height: Theme.icon-small;
+                            source: @image-url("icons/edit-copy.svg");
+                            colorize: Theme.text;
+                            y: (parent.height - self.height) / 2;
+                        }
+
+                        Text {
+                            text: "Copy";
+                            color: Theme.text;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.text.with-alpha(0.12);
+            }
+        }
+
+        scroll := ScrollView {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                width: scroll.visible-width;
+                padding-left: 0px;
+                padding-right: 0px;
+                padding-top: 0px;
+                padding-bottom: Theme.grid-unit;
+                spacing: 0px;
+                alignment: start;
+
+                // Centered FormCard column
+                HorizontalLayout {
+                    alignment: center;
+
+                    VerticalLayout {
+                        width: min(scroll.visible-width, Theme.grid-unit * 32);
+                        spacing: 0px;
+
+                        // Distro logo
+                        Rectangle {
+                            height: 64px + Theme.grid-unit * 2;
+                            background: transparent;
+
+                            Image {
+                                x: (parent.width - self.width) / 2;
+                                y: Theme.grid-unit;
+                                width: 64px;
+                                height: self.width;
+                                source: root.distro-logo;
+                                colorize: root.has-distro-logo ? transparent : Theme.text;
+                                image-fit: contain;
+                            }
+                        }
+
+                        FormCard {
+                            FormTextDelegate {
+                                text: "Operating System";
+                                description: root.distro-name;
+                            }
+
+                            if root.distro-home-url != "" : FormDelegateSeparator {}
+
+                            if root.distro-home-url != "" : FormButtonDelegate {
+                                text: "Webpage";
+                                description: root.distro-home-url;
+                                clicked => {
+                                    root.open-url-externally(root.distro-home-url);
+                                }
+                            }
+                        }
+
+                        if root.vendor-info-title != "" : FormHeader {
+                            title: root.vendor-info-title;
+                        }
+
+                        if root.vendor-info-title != "" : FormCard {
+                            for item in root.vendor-info : VerticalLayout {
+                                spacing: 0px;
+
+                                FormTextDelegate {
+                                    text: item.key;
+                                    description: item.value;
+                                }
+
+                                FormDelegateSeparator {}
+                            }
+                        }
+
+                        FormHeader {
+                            title: "Software";
+                        }
+
+                        FormCard {
+                            FormTextDelegate {
+                                text: "KDE Plasma Version";
+                                description: root.plasma-version;
+                            }
+
+                            FormDelegateSeparator {}
+
+                            FormTextDelegate {
+                                text: "KDE Frameworks Version";
+                                description: root.frameworks-version;
+                            }
+
+                            FormDelegateSeparator {}
+
+                            FormTextDelegate {
+                                text: "Qt Version";
+                                description: root.qt-version;
+                            }
+
+                            FormDelegateSeparator {}
+
+                            FormTextDelegate {
+                                text: "Kernel Version";
+                                description: root.kernel-release;
+                            }
+
+                            FormDelegateSeparator {}
+
+                            FormTextDelegate {
+                                text: "OS Type";
+                                description: root.os-type != "" ? root.os-type + "-bit" : "";
+                            }
+                        }
+
+                        FormHeader {
+                            title: "Hardware";
+                        }
+
+                        FormCard {
+                            FormTextDelegate {
+                                text: root.processor-count == 1 ? "Processor" : "Processors";
+                                description: root.processors;
+                            }
+
+                            FormDelegateSeparator {}
+
+                            FormTextDelegate {
+                                text: "Memory";
+                                description: root.memory != "0 B" ? root.memory + " of RAM" : "Unknown";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2021-2024 Devin Lin <devin@kde.org>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component EmptyPlaceholder inherits Rectangle {
+    in property <int> tasks-count: 0;
+    in property <bool> state-closing: false;
+    in property <bool> is-task-switcher-intent: false;
+    in property <length> task-switcher-width: 0px;
+
+    opacity: (root.is-task-switcher-intent && root.tasks-count == 0 && !root.state-closing) ? 0.9 : 0.0;
+    animate opacity {
+        duration: Theme.very-long-duration;
+        easing: linear;
+    }
+
+    VerticalLayout {
+        spacing: Theme.grid-unit;
+
+        HorizontalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+                source: @image-url("icons/edit-none-symbolic.svg");
+                colorize: #ffffff;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            Text {
+                horizontal-stretch: 1;
+                max-width: root.task-switcher-width * 0.75;
+                color: #ffffff;
+                font-size: 16px;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                text: @tr("No applications are running.");
+            }
+        }
+    }
+}

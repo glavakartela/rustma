@@ -1,0 +1,162 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct TaskPlacementData {
+    x: length,
+    row-offset: length,
+}
+
+export struct CarouselTaskMotionData {
+    x-offset: length,
+    y-offset: length,
+    scale: float,
+    darken: float,
+}
+
+export struct TaskItemData {
+    current-index: int,
+    minimized: bool,
+    interacting-active: bool,
+}
+
+component TaskContainer inherits Rectangle {
+    in property <int> current-index;
+    in property <bool> is-current-task;
+    in property <bool> show-header;
+    in property <float> darken;
+    in property <bool> interacting-active;
+    in property <TaskPlacementData> placement;
+    in property <CarouselTaskMotionData> motion: { scale: 1.0 };
+    in property <bool> animate-list-x;
+    in property <length> left-margin;
+    in property <length> displayed-scroll-position;
+    in property <length> task-y;
+
+    out property <length> list-x: root.placement.x;
+    out property <length> base-x: root.list-x + root.left-margin - root.displayed-scroll-position;
+
+    callback interacting-active-changed(bool);
+
+    changed interacting-active => {
+        root.interacting-active-changed(root.interacting-active);
+    }
+
+    x: root.base-x + root.motion.x-offset;
+    y: root.task-y + root.placement.row-offset + root.motion.y-offset;
+    transform-scale: root.motion.scale;
+    z: root.is-current-task ? 1 : 0;
+
+    animate list-x {
+        duration: root.animate-list-x ? Theme.long-duration : 0ms;
+        easing: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+    }
+
+    @children
+}
+
+export component TaskList inherits Rectangle {
+    // TaskSwitcherPlugin.MobileTaskSwitcherState
+    in property <bool> closing: false;
+    in property <bool> gesture-in-progress: false;
+
+    // TaskSwitcherGeometry
+    in property <length> resting-task-y: 0px;
+    in property <length> scrub-mode-overrun: 0px;
+    in property <length> task-width: 0px;
+    in property <length> task-height: 0px;
+    in property <length> displayed-scroll-position: 0px;
+
+    // TaskSwitcherController
+    in property <bool> task-drawer-opened: false;
+    in property <bool> is-in-task-scrub-mode: false;
+    in property <bool> opening: false;
+    in property <float> closing-factor: 1.0;
+
+    // TaskSwitcherPlugin.TaskNavigator
+    in property <bool> over-dragged: false;
+    in property <bool> started-in-app: false;
+    in property <length> over-drag-offset: 0px;
+    in property <int> displayed-task-index: 0;
+    in property <float> navigator-scale: 1.0;
+
+    // TaskSwitcher.tasksModel
+    in property <[TaskItemData]> tasks-model: [];
+
+    out property <int> count: root.tasks-model.length;
+
+    // number of tasks being dragged, to know whether a task is being swiped up
+    in-out property <int> task-interacting-count: 0;
+
+    // the y position of the tasks: tracking the finger when dragged further up than the opened position,
+    // and moved up in scrub mode to make space for the scrub icons
+    out property <length> task-y: round(
+        (
+            root.resting-task-y
+            - ((root.over-dragged && (root.started-in-app || root.task-drawer-opened)) ? root.over-drag-offset : 0px)
+            - ((root.is-in-task-scrub-mode && !root.closing) ? root.scrub-mode-overrun : 0px)
+        ) / 1px
+    ) * 1px;
+
+    // where the current task is placed in the layout
+    out property <TaskPlacementData> current-task-placement: root.compute-task-placement(root.displayed-task-index);
+
+    // left margin from root edge such that the task is centered
+    private property <length> left-margin: (root.width / 2) - (root.task-width / 2);
+
+    callback hide();
+    callback cancel-animations();
+    callback close-all();
+    callback minimize-all();
+    pure callback compute-task-placement(int) -> TaskPlacementData;
+    pure callback compute-carousel-motion(int, TaskPlacementData, length) -> CarouselTaskMotionData;
+
+    transform-scale: root.navigator-scale;
+
+    background-touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        // tapping on the background goes home
+        clicked => {
+            root.hide();
+        }
+
+        // stop the animations when touched, unless opening or closing
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && !root.opening && !root.closing) {
+                root.cancel-animations();
+            }
+        }
+    }
+
+    for task-item[i] in root.tasks-model : TaskContainer {
+        width: root.task-width;
+        height: root.task-height;
+
+        current-index: task-item.current-index;
+        is-current-task: task-item.current-index == root.displayed-task-index;
+        interacting-active: task-item.interacting-active;
+
+        placement: root.compute-task-placement(task-item.current-index);
+        motion: root.compute-carousel-motion(task-item.current-index, self.placement, self.base-x);
+
+        animate-list-x: root.task-drawer-opened;
+        left-margin: root.left-margin;
+        displayed-scroll-position: root.displayed-scroll-position;
+        task-y: root.task-y;
+
+        darken: self.motion.darken;
+
+        // only show header once task switcher is opened
+        show-header: !root.gesture-in-progress && !root.closing && !root.is-in-task-scrub-mode;
+
+        // fade out as the task switcher closes
+        opacity: root.closing-factor;
+
+        interacting-active-changed(active) => {
+            root.task-interacting-count = max(0, root.task-interacting-count + (active ? 1 : -1));
+        }
+    }
+}

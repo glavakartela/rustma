@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ActionDrawerTest inherits Window {
+    width: 360px;
+    height: 720px;
+
+    in property <length> top-panel-height: 0px;
+    in-out property <float> drawer-offset: 0;
+    callback action-drawer-open-requested();
+
+    Image {
+        source: @image-url("assets/tests/assets/background.jpg");
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.top-panel-height;
+        background: #00000000;
+        z: 1;
+    }
+
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.top-panel-height;
+        z: 1;
+
+        clicked => {
+            root.action-drawer-open-requested();
+        }
+    }
+
+    if root.drawer-offset != 0 : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #00000000;
+        z: 1;
+    }
+
+    Text {
+        x: 0px;
+        y: parent.height - self.height - Theme.grid-unit;
+        width: parent.width;
+        text: "Pull down the action drawer from the top.";
+        color: #ffffff;
+        horizontal-alignment: center;
+    }
+}

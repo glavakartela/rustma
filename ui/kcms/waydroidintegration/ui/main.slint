@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Button } from "std-widgets.slint";
+import { WaydroidInitialConfigurationForm } from "WaydroidInitialConfigurationForm.slint";
+import { WaydroidDownloadStatus } from "WaydroidDownloadStatus.slint";
+import { WaydroidLoader } from "WaydroidLoader.slint";
+import { WaydroidConfigurationForm } from "WaydroidConfigurationForm.slint";
+
+export component Main inherits Rectangle {
+    out property <string> title: "Waydroid Integration";
+
+    // WaydroidDBusClient.status values:
+    // 0 = NotSupported, 1 = NotInitialized, 2 = Initializing, 3 = Resetting, 4 = Initialized
+    private property <int> status-not-supported: 0;
+    private property <int> status-not-initialized: 1;
+    private property <int> status-initializing: 2;
+    private property <int> status-resetting: 3;
+    private property <int> status-initialized: 4;
+
+    // WaydroidDBusClient.sessionStatus values:
+    // 0 = SessionStopped, 1 = SessionStarting, 2 = SessionRunning
+    private property <int> session-stopped: 0;
+    private property <int> session-starting: 1;
+    private property <int> session-running: 2;
+
+    in property <int> waydroid-status: 0;
+    in property <int> session-status: 0;
+    in property <float> download-downloaded: 0;
+    in property <float> download-total: 0;
+    in property <float> download-speed: 0;
+
+    callback refresh-supports-info();
+    callback start-session();
+    callback push-error-page(title: string, message: string);
+
+    background: Theme.background;
+
+    VerticalLayout {
+        visible: root.waydroid-status == root.status-not-supported;
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: Theme.large-spacing;
+
+        Text {
+            text: "Waydroid is not installed";
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            Button {
+                text: "Check installation";
+                clicked => {
+                    root.refresh-supports-info();
+                }
+            }
+        }
+    }
+
+    WaydroidInitialConfigurationForm {
+        visible: root.waydroid-status == root.status-not-initialized;
+        width: parent.width;
+        height: parent.height;
+    }
+
+    download-status := WaydroidDownloadStatus {
+        visible: root.waydroid-status == root.status-initializing;
+        width: parent.width;
+        height: parent.height;
+        text: "Downloading Android and vendor images.\nIt can take a few minutes.";
+        downloaded: root.download-downloaded;
+        total: root.download-total;
+        speed: root.download-speed;
+    }
+
+    WaydroidLoader {
+        visible: root.waydroid-status == root.status-resetting;
+        width: parent.width;
+        height: parent.height;
+        text: "Waydroid is resetting.\nIt can take a few seconds.";
+    }
+
+    VerticalLayout {
+        visible: root.waydroid-status == root.status-initialized && root.session-status == root.session-stopped;
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: Theme.large-spacing;
+
+        Text {
+            text: "The Waydroid session is not running.";
+            color: Theme.text;
+            horizontal-alignment: center;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            Button {
+                text: "Start the session";
+                clicked => {
+                    root.start-session();
+                }
+            }
+        }
+    }
+
+    WaydroidLoader {
+        visible: root.waydroid-status == root.status-initialized && root.session-status == root.session-starting;
+        width: parent.width;
+        height: parent.height;
+        text: "Waydroid session is starting.\nIt can take a few seconds.";
+    }
+
+    WaydroidConfigurationForm {
+        visible: root.waydroid-status == root.status-initialized && root.session-status == root.session-running;
+        width: parent.width;
+        height: parent.height;
+    }
+}

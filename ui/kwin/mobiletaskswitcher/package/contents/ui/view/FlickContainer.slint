@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2021-2023 Devin Lin <devin@kde.org>
+// SPDX-FileCopyrightText: 2025 Luis Büchi <luis.buechi@kdemail.net>
+// SPDX-License-Identifier: LGPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct TaskSwitcherState {
+    closing: bool,
+}
+
+export struct TaskSwitcherLayoutGeometry {
+    content-width: length,
+}
+
+export struct TaskSwitcherGeometry {
+    layout: TaskSwitcherLayoutGeometry,
+}
+
+export component FlickContainer inherits Rectangle {
+    in property <TaskSwitcherState> task-switcher-state: { closing: false };
+    in property <TaskSwitcherGeometry> geometry: { layout: { content-width: 0px } };
+    in-out property <length> navigator-x-position: 0px;
+
+    out property <length> drag-range: root.geometry.layout.content-width + root.width;
+    out property <length> start-content-x: root.drag-range;
+    out property <length> content-width: flickable.viewport-width;
+    out property <length> content-height: flickable.viewport-height;
+    out property <length> content-x: -flickable.viewport-x;
+
+    in-out property <bool> moving-right: false;
+    in-out property <bool> resetting-position: false;
+    in-out property <length> old-content-x: root.start-content-x;
+    in-out property <bool> dragging: false;
+    in-out property <bool> moving: false;
+
+    callback cancel-animations();
+    callback snap-to-nearest-task-workaround(moving-right: bool);
+    callback cancel-flick();
+    callback movement-started();
+    callback movement-ended();
+    callback flick-started();
+    callback dragging-changed(is-dragging: bool);
+    callback start-content-x-changed();
+    callback reset-position-requested();
+
+    function reset-position() {
+        root.resetting-position = true;
+        root.cancel-flick();
+        root.old-content-x = root.start-content-x;
+        flickable.viewport-x = -root.start-content-x;
+        root.moving-right = false;
+    }
+
+    movement-started => {
+        if (!root.task-switcher-state.closing) {
+            root.old-content-x = -flickable.viewport-x;
+            root.moving-right = false;
+            root.cancel-animations();
+        }
+    }
+
+    movement-ended => {
+        if (!root.task-switcher-state.closing) {
+            root.snap-to-nearest-task-workaround(root.moving-right);
+            root.reset-position();
+        }
+    }
+
+    flick-started => {
+        if (!root.task-switcher-state.closing) {
+            root.cancel-flick();
+        }
+    }
+
+    dragging-changed(is-dragging) => {
+        root.dragging = is-dragging;
+        if (!root.task-switcher-state.closing) {
+            if (is-dragging) {
+                root.old-content-x = -flickable.viewport-x;
+                root.moving-right = false;
+                root.cancel-animations();
+            } else {
+                root.reset-position();
+            }
+        }
+    }
+
+    start-content-x-changed => {
+        if (!root.dragging && !root.moving) {
+            root.reset-position();
+        }
+    }
+
+    reset-position-requested => {
+        root.reset-position();
+    }
+
+    flickable := Flickable {
+        width: parent.width;
+        height: parent.height;
+        viewport-width: root.drag-range * 2 + root.width;
+        viewport-height: root.height;
+        viewport-x: -root.start-content-x;
+        viewport-y: 0px;
+        interactive: !root.task-switcher-state.closing;
+
+        flicked => {
+            if (root.resetting-position) {
+                root.old-content-x = -self.viewport-x;
+            } else if (!root.task-switcher-state.closing) {
+                root.navigator-x-position = root.navigator-x-position + ((-self.viewport-x) - root.old-content-x);
+                root.moving-right = (-self.viewport-x) < root.old-content-x;
+                root.old-content-x = -self.viewport-x;
+            }
+        }
+    }
+
+    reset-timer := Timer {
+        interval: 1ms;
+        running: root.resetting-position;
+        triggered => {
+            root.old-content-x = -flickable.viewport-x;
+            root.resetting-position = false;
+        }
+    }
+}

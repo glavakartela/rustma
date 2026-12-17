@@ -1,0 +1,183 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component LockScreenState inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in property <bool> authenticator-unlocked: false;
+    in property <bool> authenticator-fingerprint-supported: false;
+    in property <bool> authenticator-had-prompt: false;
+    in property <string> authenticator-prompt: "";
+    in property <string> authenticator-prompt-for-secret: "";
+    in property <string> authenticator-info-message: "";
+    in property <string> authenticator-error-message: "";
+
+    in-out property <string> password: "";
+    in-out property <bool> waitingForAuth: false;
+    in-out property <bool> promptReady: authenticator-prompt != "" || authenticator-prompt-for-secret != "";
+    in-out property <bool> responsePending: false;
+    in-out property <string> info: "";
+    out property <bool> canBeUnlocked: authenticator-unlocked;
+    out property <bool> isFingerprintSupported: authenticator-fingerprint-supported;
+    in-out property <bool> isKeyboardMode: false;
+
+    in property <string> enterPinLabel: "Enter PIN";
+    in property <string> wrongPinLabel: "Wrong PIN";
+    in-out property <string> pinLabel: root.enterPinLabel;
+
+    callback reset();
+    callback unlockSucceeded();
+    callback unlockFailed();
+
+    callback startAuthenticating();
+    callback respond(password: string);
+    callback quit();
+
+    callback authenticatorSucceeded();
+    callback authenticatorFailed(kind: int);
+    callback authenticatorInfoMessageChanged();
+    callback authenticatorErrorMessageChanged();
+    callback authenticatorPromptChanged(message: string);
+    callback authenticatorPromptForSecretChanged(message: string);
+
+    private property <bool> deferredResponse: false;
+    private property <bool> deferredRetry: false;
+    private property <bool> initialStartPending: true;
+
+    function tryPassword() {
+        if (root.waitingForAuth) {
+            return;
+        }
+
+        root.waitingForAuth = true;
+        root.responsePending = true;
+        if (root.promptReady) {
+            root.deferredResponse = true;
+        } else {
+            root.retryAuthentication();
+        }
+    }
+
+    function respondToPrompt() {
+        if (!root.responsePending || !root.promptReady) {
+            return;
+        }
+
+        root.responsePending = false;
+        root.promptReady = false;
+        root.respond(root.password);
+    }
+
+    function handlePrompt(message: string) {
+        if (message == "") {
+            return;
+        }
+
+        root.promptReady = true;
+        if (root.responsePending) {
+            root.deferredResponse = true;
+        } else if (root.waitingForAuth) {
+            root.waitingForAuth = false;
+            root.resetPassword();
+            root.pinLabel = message;
+        }
+    }
+
+    function resetPassword() {
+        if (root.responsePending) {
+            root.responsePending = false;
+            root.waitingForAuth = false;
+        }
+        root.password = "";
+        root.reset();
+    }
+
+    function resetPinLabel() {
+        root.pinLabel = root.enterPinLabel;
+    }
+
+    function retryAuthentication() {
+        if (!root.canBeUnlocked && !root.promptReady && (!root.waitingForAuth || root.responsePending)) {
+            root.startAuthenticating();
+        }
+    }
+
+    authenticatorSucceeded => {
+        root.responsePending = false;
+        root.promptReady = false;
+        if (root.authenticator-had-prompt) {
+            root.waitingForAuth = false;
+            root.unlockSucceeded();
+            root.quit();
+        }
+    }
+
+    authenticatorFailed(kind) => {
+        if (kind != 0) {
+            return;
+        }
+
+        root.responsePending = false;
+        root.promptReady = false;
+        root.waitingForAuth = false;
+        root.resetPassword();
+        root.pinLabel = root.wrongPinLabel;
+        root.unlockFailed();
+        root.deferredRetry = true;
+    }
+
+    authenticatorInfoMessageChanged => {
+        root.info += root.authenticator-info-message + " ";
+    }
+
+    authenticatorErrorMessageChanged => {
+        // The source only logs this message; it does not change UI state.
+    }
+
+    authenticatorPromptChanged(message) => {
+        root.handlePrompt(message);
+    }
+
+    authenticatorPromptForSecretChanged(message) => {
+        root.handlePrompt(message);
+    }
+
+    Timer {
+        interval: 1ms;
+        running: root.initialStartPending;
+        triggered => {
+            root.initialStartPending = false;
+            if (!root.promptReady) {
+                root.startAuthenticating();
+            }
+        }
+    }
+
+    Timer {
+        interval: 1ms;
+        running: root.deferredResponse || root.deferredRetry;
+        triggered => {
+            if (root.deferredResponse) {
+                root.deferredResponse = false;
+                root.respondToPrompt();
+            }
+            if (root.deferredRetry) {
+                root.deferredRetry = false;
+                root.retryAuthentication();
+            }
+        }
+    }
+
+    Timer {
+        interval: 1000ms;
+        running: !root.canBeUnlocked && !root.promptReady
+            && (!root.waitingForAuth || root.responsePending);
+        triggered => {
+            root.retryAuthentication();
+        }
+    }
+}

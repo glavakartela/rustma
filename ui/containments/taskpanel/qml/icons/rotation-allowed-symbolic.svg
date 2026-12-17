@@ -1,0 +1,6 @@
+<!-- file: icons/rotation-allowed-symbolic.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M12 3a9 9 0 0 1 8.485 6H22l-2.5 3L17 9h1.35A7.002 7.002 0 0 0 12 5V3z" fill="#000000"/>
+  <path d="M12 21a9 9 0 0 1-8.485-6H2l2.5-3L7 15H5.65A7.002 7.002 0 0 0 12 19v2z" fill="#000000"/>
+  <path d="M9 7c-.554 0-1 .446-1 1v8c0 .554.446 1 1 1h6c.554 0 1-.446 1-1V8c0-.554-.446-1-1-1H9zm1 2h4v6h-4V9z" fill="#000000"/>
+</svg>

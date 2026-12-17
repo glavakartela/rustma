@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct PageAction {
+    text: string,
+    icon-name: string,
+    enabled: bool,
+    visible: bool,
+}
+
+export component ConfigurationKcmPage inherits Rectangle {
+    in property <string> kcm-name;
+    in property <string> internal-page-title;
+    in-out property <bool> needs-save: false;
+    in property <bool> active-focus: false;
+    in property <PageAction> main-action;
+    in property <[PageAction]> contextual-actions;
+    in-out property <length> flickable-viewport-y: 0px;
+    in property <length> flickable-viewport-height: 0px;
+
+    out property <string> title: root.internal-page-title != "" ? root.internal-page-title : root.kcm-name;
+
+    callback load-kcm();
+    callback save-config();
+    callback setting-value-changed();
+    callback request-internal-page-focus();
+    callback kcm-page-pushed();
+    callback kcm-page-removed();
+    callback page-stack-removed();
+
+    background: Theme.background;
+
+    init => {
+        root.load-kcm();
+    }
+
+    content-item := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+
+        @children
+    }
+}

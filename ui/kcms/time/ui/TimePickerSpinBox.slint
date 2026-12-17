@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component TimePickerSpinBox inherits Rectangle {
+    in-out property <int> from: 0;
+    in-out property <int> to: 99;
+    in-out property <int> value: 0;
+    in-out property <int> wheelDelta: 0;
+    in-out property <string> display-text: "00";
+    in property <length> default-font-point-size: 14px;
+    private property <length> content-height: 2 * Theme.grid-unit + text-input.preferred-height;
+
+    callback valueModified();
+    callback applyTextBinding();
+    callback commitText(text: string);
+    callback wheelInput(delta: int);
+
+    width: Theme.grid-unit * 4;
+    height: root.content-height;
+    background: transparent;
+
+    VerticalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        spacing: 0;
+
+        up-btn := Rectangle {
+            width: parent.width;
+            height: Theme.grid-unit;
+            background: Theme.background;
+
+            Image {
+                source: @image-url("icons/arrow-up-symbolic.svg");
+                colorize: Theme.text;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                opacity: up-touch.enabled ? 1 : 0.5;
+            }
+
+            up-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.value < root.to;
+                clicked => {
+                    root.value += 1;
+                    root.valueModified();
+                    root.applyTextBinding();
+                }
+            }
+
+            states [
+                hovered when up-touch.has-hover: {
+                    up-btn.opacity: 0.95;
+                }
+                pressed when up-touch.pressed: {
+                    up-btn.opacity: 0.8;
+                }
+            ]
+        }
+
+        Rectangle {
+            width: parent.width;
+            preferred-height: text-input.preferred-height;
+            background: Theme.background;
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 1px;
+                height: parent.height;
+                background: Theme.text;
+                opacity: 0.15;
+            }
+
+            Rectangle {
+                x: parent.width - 1px;
+                y: 0;
+                width: 1px;
+                height: parent.height;
+                background: Theme.text;
+                opacity: 0.15;
+            }
+
+            text-input := TextInput {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                text: root.display-text;
+                font-size: root.default-font-point-size * 2.5;
+                font-weight: 300;
+                color: Theme.text;
+                selection-background-color: Theme.highlight;
+                selection-foreground-color: Theme.highlighted-text;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                input-type: number;
+
+                accepted => {
+                    root.commitText(text-input.text);
+                    root.applyTextBinding();
+                }
+            }
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                scroll-event(event) => {
+                    root.wheelInput(round(event.delta-y / 1px));
+                    accept
+                }
+            }
+        }
+
+        down-btn := Rectangle {
+            width: parent.width;
+            height: Theme.grid-unit;
+            background: Theme.background;
+
+            Image {
+                source: @image-url("icons/arrow-down-symbolic.svg");
+                colorize: Theme.text;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                opacity: down-touch.enabled ? 1 : 0.5;
+            }
+
+            down-touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.value > root.from;
+                clicked => {
+                    root.value -= 1;
+                    root.valueModified();
+                    root.applyTextBinding();
+                }
+            }
+
+            states [
+                hovered when down-touch.has-hover: {
+                    down-btn.opacity: 0.95;
+                }
+                pressed when down-touch.pressed: {
+                    down-btn.opacity: 0.8;
+                }
+            ]
+        }
+    }
+}

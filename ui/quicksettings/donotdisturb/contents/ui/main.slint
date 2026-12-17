@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DoNotDisturb inherits Rectangle {
+    in property <string> text: "Do Not Disturb";
+    in property <string> status: "";
+    in-out property <bool> enabled: false;
+    out property <image> icon: root.enabled
+        ? @image-url("icons/notifications-disabled.svg")
+        : @image-url("icons/notifications.svg");
+
+    callback toggle();
+
+    min-height: Theme.grid-unit * 3;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.small-spacing;
+        spacing: Theme.small-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: root.icon;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            root.opacity: 0.8;
+            in {
+                animate root.opacity { duration: Theme.very-short-duration; }
+            }
+        }
+    ]
+}

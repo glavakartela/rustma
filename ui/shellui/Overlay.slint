@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// The shell overlay (status strip, action drawer, notifications, power menu) as its
+// own window, kept above applications by the KWin script. The window is only as tall
+// as needed (see ShellState.overlay-mode) so it never blocks the app below it.
+
+import { ShellOverlay, ShellState, QsTile, NotifItem } from "Shell.slint";
+export { ShellState, QsTile, NotifItem } from "Shell.slint";
+
+export component Main inherits Window {
+    public function open-drawer(full: bool) {
+        so.open-drawer(full);
+    }
+
+    public function close-drawer() {
+        so.close();
+    }
+
+    title: "Plasma Mobile Overlay";
+    default-font-family: "Noto Sans";
+    no-frame: true;
+    background: transparent;
+    preferred-width: 360px;
+    preferred-height: 34px;
+
+    so := ShellOverlay {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+    }
+}

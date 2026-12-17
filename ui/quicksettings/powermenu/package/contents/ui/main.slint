@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component PowerMenuQuickSetting inherits Rectangle {
+    in property <string> text: "Shut Down";
+    in property <image> icon: @image-url("icons/system-shutdown-symbolic.svg");
+    in property <string> status: "Open power menu";
+    in-out property <bool> enabled: false;
+
+    callback open-shutdown-screen();
+    callback toggle();
+
+    toggle => {
+        root.open-shutdown-screen();
+    }
+
+    min-width: Theme.grid-unit * 8;
+    min-height: Theme.grid-unit * 3;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-radius: Theme.corner-radius;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.toggle();
+        }
+    }
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: root.icon;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.small-spacing / 2;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    states [
+        pressed when touch.pressed : {
+            root.opacity: 0.75;
+            in {
+                animate root.opacity { duration: Theme.very-short-duration; easing: ease-out; }
+            }
+            out {
+                animate root.opacity { duration: Theme.very-short-duration; easing: ease-in; }
+            }
+        }
+    ]
+}

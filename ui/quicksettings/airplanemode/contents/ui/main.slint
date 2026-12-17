@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component AirplaneMode inherits Rectangle {
+    in-out property <bool> airplane-mode-enabled: false;
+    in property <string> text: "Airplane Mode";
+    in property <string> status: "";
+    out property <bool> enabled: root.airplane-mode-enabled;
+    out property <image> icon: root.airplane-mode-enabled
+        ? @image-url("icons/network-flightmode-on.svg")
+        : @image-url("icons/network-flightmode-off.svg");
+
+    callback toggle();
+
+    min-height: Theme.grid-unit * 3;
+    border-radius: Theme.corner-radius;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    clip: true;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        clicked => {
+            root.toggle();
+        }
+
+        HorizontalLayout {
+            padding: Theme.small-spacing;
+            spacing: Theme.small-spacing;
+            alignment: start;
+
+            VerticalLayout {
+                alignment: center;
+
+                Image {
+                    source: root.icon;
+                    width: Theme.icon-small-medium;
+                    height: Theme.icon-small-medium;
+                    colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+
+                Text {
+                    text: root.text;
+                    color: root.enabled ? Theme.highlighted-text : Theme.text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                if root.status != "" : Text {
+                    text: root.status;
+                    color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                    font-size: 11px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

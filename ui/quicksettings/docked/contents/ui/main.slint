@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DockedQuickSetting inherits Rectangle {
+    in property <string> text: "Docked Mode";
+    in property <image> icon: @image-url("icons/preferences-desktop-display-randr.svg");
+    in-out property <bool> convergence-mode-enabled: false;
+    in property <bool> enabled: root.convergence-mode-enabled;
+
+    callback toggle();
+
+    min-height: Theme.grid-unit * 4;
+    border-radius: Theme.corner-radius;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+
+    animate background {
+        duration: Theme.short-duration;
+        easing: ease-in-out;
+    }
+
+    HorizontalLayout {
+        padding: Theme.large-spacing;
+        spacing: Theme.large-spacing;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                source: root.icon;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.highlighted-text : Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: left;
+            wrap: word-wrap;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+    }
+
+    ta := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.toggle();
+        }
+    }
+}

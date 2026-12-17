@@ -1,0 +1,13 @@
+<!-- file: icons/network-modem.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
+  <path fill="#000000" d="M 4 14 L 20 14 Q 21 14 21 15 L 21 19 Q 21 20 20 20 L 4 20 Q 3 20 3 19 L 3 15 Q 3 14 4 14 Z M 4 15 L 4 19 L 20 19 L 20 15 Z"/>
+  <rect x="6" y="16" width="2" height="2" fill="#000000"/>
+  <rect x="10" y="16" width="2" height="2" fill="#000000"/>
+  <rect x="15" y="16" width="3" height="2" fill="#000000"/>
+  <rect x="17" y="7" width="1" height="7" fill="#000000"/>
+  <circle cx="17.5" cy="6.5" r="1.5" fill="#000000"/>
+  <path fill="#000000" d="M 14.67 3.67 A 4 4 0 0 0 14.67 9.33 L 15.38 8.62 A 3 3 0 0 1 15.38 4.38 Z"/>
+  <path fill="#000000" d="M 20.33 3.67 A 4 4 0 0 1 20.33 9.33 L 19.62 8.62 A 3 3 0 0 0 19.62 4.38 Z"/>
+  <path fill="#000000" d="M 13.26 2.26 A 6 6 0 0 0 13.26 10.74 L 13.96 10.04 A 5 5 0 0 1 13.96 2.96 Z"/>
+  <path fill="#000000" d="M 21.74 2.26 A 6 6 0 0 1 21.74 10.74 L 21.04 10.04 A 5 5 0 0 0 21.04 2.96 Z"/>
+</svg>

@@ -1,0 +1,883 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { ScrollView, ListView } from "std-widgets.slint";
+
+export struct TimeZoneItem {
+    time-zone-id: string,
+    region: string,
+    city: string,
+}
+
+component FormHeader inherits Rectangle {
+    in property <string> title;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.large-spacing;
+        padding-bottom: Theme.small-spacing;
+
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 13px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component FormDelegateSeparator inherits Rectangle {
+    height: 1px;
+    background: transparent;
+
+    Rectangle {
+        x: Theme.large-spacing;
+        width: parent.width - Theme.large-spacing * 2;
+        height: 1px;
+        background: Theme.text;
+        opacity: 0.12;
+    }
+}
+
+component FormCard inherits Rectangle {
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: 0px;
+        padding-bottom: Theme.small-spacing;
+
+        Rectangle {
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+                @children
+            }
+        }
+    }
+}
+
+component FormSwitchDelegate inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> title;
+    in property <string> description;
+    callback toggled(bool);
+
+    background: ta.pressed || ta.has-hover ? Theme.background-alt : transparent;
+    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 1.5;
+        padding-bottom: Theme.small-spacing * 1.5;
+        spacing: Theme.large-spacing;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+
+            track := Rectangle {
+                width: 38px;
+                height: 20px;
+                border-radius: 10px;
+                background: root.checked ? Theme.highlight : Theme.background-alt;
+                border-width: 1px;
+                border-color: root.checked ? Theme.highlight : Theme.disabled-text;
+                animate background { duration: Theme.short-duration; easing: ease-in-out; }
+                animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+                Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-radius: 7px;
+                    y: (parent.height - self.height) / 2;
+                    x: root.checked ? parent.width - self.width - 3px : 3px;
+                    background: root.checked ? Theme.highlighted-text : Theme.text;
+                    animate x { duration: Theme.short-duration; easing: ease-in-out; }
+                }
+            }
+        }
+    }
+}
+
+component FormButtonDelegate inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <image> icon-source;
+    in property <bool> has-icon: false;
+    in property <string> title;
+    in property <string> description;
+    callback clicked();
+
+    background: root.enabled && (ta.pressed || ta.has-hover) ? Theme.background-alt : transparent;
+    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing * 1.5;
+        padding-bottom: Theme.small-spacing * 1.5;
+        spacing: Theme.large-spacing;
+
+        if root.has-icon : VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon-source;
+                width: Theme.icon-small-medium;
+                height: Theme.icon-small-medium;
+                colorize: root.enabled ? Theme.text : Theme.disabled-text;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            alignment: center;
+
+            Text {
+                text: root.title;
+                color: root.enabled ? Theme.text : Theme.disabled-text;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                color: Theme.disabled-text;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    callback clicked();
+
+    min-width: Theme.grid-unit * 4;
+    height: Theme.grid-unit * 1.8;
+    border-radius: Theme.corner-radius;
+    background: root.primary
+        ? (ta.pressed ? Theme.highlight : Theme.highlight)
+        : (ta.pressed || ta.has-hover ? Theme.background-alt : Theme.view-background);
+    border-width: 1px;
+    border-color: root.primary ? Theme.highlight : Theme.background-alt;
+    opacity: ta.pressed ? 0.85 : 1.0;
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+
+        Text {
+            text: root.text;
+            color: root.primary ? Theme.highlighted-text : Theme.text;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component StepperBox inherits Rectangle {
+    in-out property <int> value: 0;
+    in property <int> min-val: 0;
+    in property <int> max-val: 59;
+    in property <bool> wrap-around: true;
+    in property <bool> two-digits: true;
+    in property <string> caption: "";
+    callback changed(int);
+
+    function format-val(v: int) -> string {
+        if (root.two-digits && v >= 0 && v < 10) {
+            return "0" + v;
+        }
+        return "" + v;
+    }
+
+    background: transparent;
+
+    VerticalLayout {
+        spacing: Theme.small-spacing;
+        alignment: center;
+
+        if root.caption != "" : Text {
+            text: root.caption;
+            color: Theme.disabled-text;
+            font-size: 11px;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            height: 28px;
+            border-radius: Theme.corner-radius;
+            background: inc-ta.has-hover ? Theme.background-alt : Theme.view-background;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+
+            inc-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.value < root.max-val) {
+                        root.value += 1;
+                    } else if (root.wrap-around) {
+                        root.value = root.min-val;
+                    }
+                    root.changed(root.value);
+                }
+            }
+
+            Text {
+                text: "+";
+                color: Theme.text;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            height: 36px;
+            border-radius: Theme.corner-radius;
+            background: Theme.view-background;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+
+            Text {
+                text: root.format-val(root.value);
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle {
+            height: 28px;
+            border-radius: Theme.corner-radius;
+            background: dec-ta.has-hover ? Theme.background-alt : Theme.view-background;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+
+            dec-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.value > root.min-val) {
+                        root.value -= 1;
+                    } else if (root.wrap-around) {
+                        root.value = root.max-val;
+                    }
+                    root.changed(root.value);
+                }
+            }
+
+            Text {
+                text: "-";
+                color: Theme.text;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component TimeModule inherits Rectangle {
+    in-out property <bool> twenty-four: true;
+    in property <string> time-zone: "UTC";
+    in-out property <bool> use-ntp: true;
+    in-out property <int> current-hours: 0;
+    in-out property <int> current-minutes: 0;
+    in property <string> current-time-text: "";
+    in property <string> current-date-text: "";
+    in-out property <int> current-year: 2026;
+    in-out property <int> current-month: 1;
+    in-out property <int> current-day: 1;
+    in property <[TimeZoneItem]> time-zones-model: [];
+    in-out property <string> time-zone-filter: "";
+
+    callback set-twenty-four(bool);
+    callback set-use-ntp(bool);
+    callback timezone-filter-changed(string);
+    callback save-time-zone(string);
+    callback save-time(int, int);
+    callback save-date(int, int, int);
+
+    private property <bool> time-zone-dialog-open: false;
+    private property <bool> time-dialog-open: false;
+    private property <bool> date-dialog-open: false;
+    private property <string> selected-time-zone-id: "";
+    private property <int> picker-hours: 0;
+    private property <int> picker-minutes: 0;
+    private property <bool> time-picker-user-configuring: false;
+    private property <int> picker-year: 2026;
+    private property <int> picker-month: 1;
+    private property <int> picker-day: 1;
+
+    function pad2(v: int) -> string {
+        return (v < 10 ? "0" : "") + v;
+    }
+
+    function display-time() -> string {
+        if (root.current-time-text != "") {
+            return root.current-time-text;
+        }
+        if (root.twenty-four) {
+            return root.pad2(root.current-hours) + ":" + root.pad2(root.current-minutes);
+        }
+        return root.pad2(root.current-hours == 0 ? 12 : (root.current-hours > 12 ? root.current-hours - 12 : root.current-hours))
+            + ":" + root.pad2(root.current-minutes)
+            + (root.current-hours >= 12 ? " pm" : " am");
+    }
+
+    function display-date() -> string {
+        if (root.current-date-text != "") {
+            return root.current-date-text;
+        }
+        return root.current-year + "-" + root.pad2(root.current-month) + "-" + root.pad2(root.current-day);
+    }
+
+    background: Theme.background;
+    preferred-width: Theme.grid-unit * 30;
+    preferred-height: Theme.grid-unit * 28;
+
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            alignment: start;
+            spacing: 0px;
+            padding: 0px;
+
+            FormHeader {
+                title: "Display";
+            }
+
+            FormCard {
+                hourFormatSwitch := FormSwitchDelegate {
+                    title: "24-Hour Format";
+                    description: "Whether to use a 24-hour format for clocks.";
+                    checked <=> root.twenty-four;
+                    toggled(val) => {
+                        root.set-twenty-four(val);
+                    }
+                }
+
+                FormDelegateSeparator {}
+
+                timeZoneSelect := FormButtonDelegate {
+                    title: "Timezone";
+                    description: root.time-zone;
+                    clicked => {
+                        root.selected-time-zone-id = root.time-zone;
+                        root.time-zone-dialog-open = true;
+                    }
+                }
+            }
+
+            FormHeader {
+                title: "Time and Date";
+            }
+
+            FormCard {
+                ntpCheckBox := FormSwitchDelegate {
+                    title: "Automatic Time Synchronization";
+                    description: "Whether to set the time automatically.";
+                    checked <=> root.use-ntp;
+                    toggled(val) => {
+                        root.set-use-ntp(val);
+                    }
+                }
+
+                FormDelegateSeparator {}
+
+                timeSelect := FormButtonDelegate {
+                    enabled: !ntpCheckBox.checked;
+                    has-icon: true;
+                    icon-source: @image-url("icons/clock.svg");
+                    title: "System Time";
+                    description: root.display-time();
+                    clicked => {
+                        root.time-picker-user-configuring = false;
+                        root.picker-hours = root.current-hours;
+                        root.picker-minutes = root.current-minutes;
+                        root.time-dialog-open = true;
+                    }
+                }
+
+                FormDelegateSeparator {}
+
+                dateSelect := FormButtonDelegate {
+                    enabled: !ntpCheckBox.checked;
+                    has-icon: true;
+                    icon-source: @image-url("icons/view-calendar.svg");
+                    title: "System Date";
+                    description: root.display-date();
+                    clicked => {
+                        root.picker-year = root.current-year;
+                        root.picker-month = root.current-month;
+                        root.picker-day = root.current-day;
+                        root.date-dialog-open = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.time-zone-dialog-open : Rectangle {
+        z: 10;
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+
+        TouchArea {
+            clicked => {
+                root.time-zone-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: Math.min(Theme.grid-unit * 18, parent.width - Theme.large-spacing * 2);
+            height: Math.min(Theme.grid-unit * 24, parent.height - Theme.large-spacing * 2);
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            clip: true;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000040;
+            drop-shadow-offset-y: 4px;
+
+            TouchArea {}
+
+            VerticalLayout {
+                spacing: 0px;
+
+                Rectangle {
+                    background: Theme.background;
+                    HorizontalLayout {
+                        padding: Theme.large-spacing;
+                        Text {
+                            text: "Pick Timezone";
+                            color: Theme.text;
+                            font-size: 15px;
+                            font-weight: 700;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    z: 1;
+                    background: Theme.background;
+
+                    VerticalLayout {
+                        padding-top: Theme.small-spacing;
+                        padding-bottom: 0px;
+                        padding-left: Theme.small-spacing;
+                        padding-right: Theme.small-spacing;
+                        spacing: Theme.small-spacing;
+
+                        Rectangle {
+                            height: Theme.grid-unit * 1.8;
+                            background: Theme.view-background;
+                            border-radius: Theme.corner-radius;
+                            border-width: 1px;
+                            border-color: tz-search.has-focus ? Theme.highlight : Theme.background-alt;
+
+                            if tz-search.text == "" : Text {
+                                x: Theme.small-spacing * 2;
+                                width: parent.width - Theme.small-spacing * 4;
+                                height: parent.height;
+                                text: "Search...";
+                                color: Theme.disabled-text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+
+                            tz-search := TextInput {
+                                x: Theme.small-spacing * 2;
+                                width: parent.width - Theme.small-spacing * 4;
+                                height: parent.height;
+                                text <=> root.time-zone-filter;
+                                color: Theme.text;
+                                font-size: 13px;
+                                single-line: true;
+                                vertical-alignment: center;
+                                edited => {
+                                    root.timezone-filter-changed(self.text);
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.text;
+                            opacity: 0.15;
+                        }
+                    }
+                }
+
+                ListView {
+                    vertical-stretch: 1;
+
+                    for item[i] in root.time-zones-model : Rectangle {
+                        height: Theme.grid-unit * 2.2;
+                        background: tz-item-ta.pressed || tz-item-ta.has-hover ? Theme.background-alt : transparent;
+
+                        tz-item-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.selected-time-zone-id = item.time-zone-id;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: Theme.large-spacing;
+                            padding-right: Theme.large-spacing;
+                            spacing: Theme.small-spacing * 2;
+
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 16px;
+                                    height: 16px;
+                                    border-radius: 8px;
+                                    background: Theme.view-background;
+                                    border-width: 1px;
+                                    border-color: root.selected-time-zone-id == item.time-zone-id ? Theme.highlight : Theme.disabled-text;
+
+                                    if root.selected-time-zone-id == item.time-zone-id : Rectangle {
+                                        width: 8px;
+                                        height: 8px;
+                                        border-radius: 4px;
+                                        x: 4px;
+                                        y: 4px;
+                                        background: Theme.highlight;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                horizontal-stretch: 1;
+                                text: item.region != "" ? item.region + " / " + item.city : item.city;
+                                color: Theme.text;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.text;
+                    opacity: 0.15;
+                }
+
+                HorizontalLayout {
+                    padding: Theme.large-spacing;
+                    spacing: Theme.small-spacing * 2;
+                    alignment: end;
+
+                    ActionButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.time-zone-dialog-open = false;
+                        }
+                    }
+
+                    ActionButton {
+                        text: "OK";
+                        primary: true;
+                        clicked => {
+                            root.save-time-zone(root.selected-time-zone-id);
+                            root.time-zone-dialog-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.time-dialog-open : Rectangle {
+        z: 10;
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+
+        TouchArea {
+            clicked => {
+                root.time-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: Math.min(Theme.grid-unit * 15, parent.width - Theme.large-spacing * 2);
+            height: time-dlg-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            clip: true;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000040;
+            drop-shadow-offset-y: 4px;
+
+            TouchArea {}
+
+            time-dlg-layout := VerticalLayout {
+                spacing: 0px;
+
+                HorizontalLayout {
+                    padding: Theme.large-spacing;
+                    Text {
+                        text: "Pick System Time";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.large-spacing;
+                    padding-right: Theme.large-spacing;
+                    padding-bottom: Theme.large-spacing;
+                    spacing: Theme.small-spacing * 2;
+                    alignment: center;
+
+                    StepperBox {
+                        width: 64px;
+                        caption: "Hour";
+                        min-val: 0;
+                        max-val: 23;
+                        value <=> root.picker-hours;
+                        changed => {
+                            root.time-picker-user-configuring = true;
+                        }
+                    }
+
+                    Text {
+                        text: ":";
+                        color: Theme.text;
+                        font-size: 20px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    StepperBox {
+                        width: 64px;
+                        caption: "Minute";
+                        min-val: 0;
+                        max-val: 59;
+                        value <=> root.picker-minutes;
+                        changed => {
+                            root.time-picker-user-configuring = true;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.text;
+                    opacity: 0.15;
+                }
+
+                HorizontalLayout {
+                    padding: Theme.large-spacing;
+                    spacing: Theme.small-spacing * 2;
+                    alignment: end;
+
+                    ActionButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.time-picker-user-configuring = false;
+                            root.time-dialog-open = false;
+                        }
+                    }
+
+                    ActionButton {
+                        text: "Save";
+                        primary: true;
+                        clicked => {
+                            root.current-hours = root.picker-hours;
+                            root.current-minutes = root.picker-minutes;
+                            root.time-picker-user-configuring = false;
+                            root.save-time(root.picker-hours, root.picker-minutes);
+                            root.time-dialog-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.date-dialog-open : Rectangle {
+        z: 10;
+        width: parent.width;
+        height: parent.height;
+        background: #00000080;
+
+        TouchArea {
+            clicked => {
+                root.date-dialog-open = false;
+            }
+        }
+
+        Rectangle {
+            width: Math.min(Theme.grid-unit * 18, parent.width - Theme.large-spacing * 2);
+            height: date-dlg-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.background;
+            border-radius: Theme.corner-radius;
+            border-width: 1px;
+            border-color: Theme.background-alt;
+            clip: true;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000040;
+            drop-shadow-offset-y: 4px;
+
+            TouchArea {}
+
+            date-dlg-layout := VerticalLayout {
+                spacing: 0px;
+
+                HorizontalLayout {
+                    padding: Theme.large-spacing;
+                    Text {
+                        text: "System Date";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: Theme.large-spacing;
+                    padding-right: Theme.large-spacing;
+                    padding-bottom: Theme.large-spacing;
+                    spacing: Theme.small-spacing * 2;
+                    alignment: center;
+
+                    StepperBox {
+                        width: 76px;
+                        caption: "Year";
+                        min-val: 1970;
+                        max-val: 2099;
+                        wrap-around: false;
+                        two-digits: false;
+                        value <=> root.picker-year;
+                    }
+
+                    StepperBox {
+                        width: 56px;
+                        caption: "Month";
+                        min-val: 1;
+                        max-val: 12;
+                        value <=> root.picker-month;
+                    }
+
+                    StepperBox {
+                        width: 56px;
+                        caption: "Day";
+                        min-val: 1;
+                        max-val: 31;
+                        value <=> root.picker-day;
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.text;
+                    opacity: 0.15;
+                }
+
+                HorizontalLayout {
+                    padding: Theme.large-spacing;
+                    spacing: Theme.small-spacing * 2;
+                    alignment: end;
+
+                    ActionButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.date-dialog-open = false;
+                        }
+                    }
+
+                    ActionButton {
+                        text: "OK";
+                        primary: true;
+                        clicked => {
+                            root.current-year = root.picker-year;
+                            root.current-month = root.picker-month;
+                            root.current-day = root.picker-day;
+                            root.save-date(root.picker-year, root.picker-month, root.picker-day);
+                            root.date-dialog-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

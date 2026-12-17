@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component HotspotQuickSetting inherits Rectangle {
+    in property <string> text: "Hotspot";
+    in property <image> icon: @image-url("icons/network-wireless-hotspot.svg");
+    in property <string> hotspot-ssid: "";
+    in property <string> settings-command: "plasma-open-settings kcm_mobile_hotspot";
+
+    out property <bool> enabled: root.hotspot-ssid != "";
+    out property <string> status: root.enabled ? root.hotspot-ssid : "";
+
+    private property <bool> long-pressed: false;
+
+    callback toggle();
+    callback create-hotspot();
+    callback stop-hotspot();
+    callback open-settings(string);
+
+    min-width: Theme.grid-unit * 8;
+    min-height: Theme.grid-unit * 3.5;
+    border-radius: Theme.corner-radius;
+    background: root.enabled ? Theme.highlight : Theme.background-alt;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.highlight : Theme.disabled-text;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+    animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+    content := HorizontalLayout {
+        padding-left: Theme.large-spacing;
+        padding-right: Theme.large-spacing;
+        padding-top: Theme.small-spacing;
+        padding-bottom: Theme.small-spacing;
+        spacing: Theme.large-spacing;
+        alignment: start;
+
+        VerticalLayout {
+            alignment: center;
+
+            Image {
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: root.icon;
+                image-fit: contain;
+                colorize: root.enabled ? Theme.highlighted-text : Theme.text;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.small-spacing / 2;
+
+            Text {
+                text: root.text;
+                color: root.enabled ? Theme.highlighted-text : Theme.text;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            if root.status != "" : Text {
+                text: root.status;
+                color: root.enabled ? Theme.highlighted-text : Theme.disabled-text;
+                font-size: 11px;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    long-press-timer := Timer {
+        interval: 500ms;
+        running: ta.pressed && !root.long-pressed;
+        triggered => {
+            root.long-pressed = true;
+            root.open-settings(root.settings-command);
+        }
+    }
+
+    ta := TouchArea {
+        width: 100%;
+        height: 100%;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.long-pressed = false;
+                if (event.button == PointerEventButton.right) {
+                    root.long-pressed = true;
+                    root.open-settings(root.settings-command);
+                }
+            }
+        }
+
+        clicked => {
+            if (root.long-pressed) {
+                root.long-pressed = false;
+            } else {
+                if (!root.enabled) {
+                    root.create-hotspot();
+                } else {
+                    root.stop-hotspot();
+                }
+                root.toggle();
+            }
+        }
+    }
+
+    states [
+        pressed when ta.pressed : {
+            root.opacity: 0.8;
+            in {
+                animate root.opacity { duration: Theme.very-short-duration; easing: ease-out; }
+            }
+            out {
+                animate root.opacity { duration: Theme.very-short-duration; easing: ease-in; }
+            }
+        }
+    ]
+}

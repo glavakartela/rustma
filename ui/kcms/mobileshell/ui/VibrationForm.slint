@@ -1,0 +1,385 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component VibrationForm inherits Rectangle {
+    in-out property <string> title: "Shell Vibrations";
+    in-out property <bool> vibrations-enabled: true;
+    in-out property <int> vibration-duration: 50;
+
+    callback vibrations-enabled-changed(bool);
+    callback vibration-duration-modified(int);
+    callback reset-vibration-duration();
+
+    background: Theme.background;
+
+    Flickable {
+        width: parent.width;
+        height: parent.height;
+        viewport-height: page-content.preferred-height;
+
+        page-content := VerticalLayout {
+            width: parent.width;
+            padding-left: Theme.large-spacing;
+            padding-right: Theme.large-spacing;
+            padding-top: Theme.grid-unit;
+            padding-bottom: Theme.grid-unit;
+            alignment: start;
+
+            HorizontalLayout {
+                alignment: center;
+
+                card-container := VerticalLayout {
+                    width: min(parent.width, Theme.grid-unit * 30);
+                    spacing: Theme.small-spacing;
+
+                    form-card := Rectangle {
+                        background: Theme.view-background;
+                        border-radius: Theme.corner-radius;
+                        border-width: 1px;
+                        border-color: Theme.background-alt;
+                        clip: true;
+
+                        VerticalLayout {
+                            spacing: 0px;
+
+                            // FormSwitchDelegate#shellVibrationsSwitch
+                            switch-delegate := Rectangle {
+                                background: transparent;
+                                min-height: Theme.grid-unit * 3.2;
+
+                                animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+                                switch-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.vibrations-enabled = !root.vibrations-enabled;
+                                        root.vibrations-enabled-changed(root.vibrations-enabled);
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    padding-top: Theme.small-spacing * 1.5;
+                                    padding-bottom: Theme.small-spacing * 1.5;
+                                    spacing: Theme.large-spacing;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        alignment: center;
+
+                                        Text {
+                                            text: "Shell Vibrations";
+                                            color: Theme.text;
+                                            font-size: 14px;
+                                            wrap: word-wrap;
+                                        }
+
+                                        Text {
+                                            text: "Whether to have vibrations enabled in the shell.";
+                                            color: Theme.disabled-text;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        switch-track := Rectangle {
+                                            width: 40px;
+                                            height: 22px;
+                                            border-radius: self.height / 2;
+                                            border-width: 1px;
+                                            border-color: root.vibrations-enabled ? Theme.highlight : Theme.disabled-text;
+                                            background: root.vibrations-enabled ? Theme.highlight : Theme.background-alt;
+
+                                            animate background { duration: Theme.short-duration; easing: ease-in-out; }
+                                            animate border-color { duration: Theme.short-duration; easing: ease-in-out; }
+
+                                            switch-knob := Rectangle {
+                                                width: 16px;
+                                                height: 16px;
+                                                border-radius: self.height / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                x: root.vibrations-enabled ? (parent.width - self.width - 3px) : 3px;
+                                                background: root.vibrations-enabled ? Theme.highlighted-text : Theme.view-background;
+                                                border-width: root.vibrations-enabled ? 0px : 1px;
+                                                border-color: Theme.disabled-text;
+
+                                                animate x { duration: Theme.short-duration; easing: ease-in-out; }
+                                                animate background { duration: Theme.short-duration; easing: ease-in-out; }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                states [
+                                    pressed when switch-ta.pressed : {
+                                        switch-delegate.background: Theme.background-alt;
+                                    }
+                                    hovered when switch-ta.has-hover : {
+                                        switch-delegate.background: Theme.background;
+                                    }
+                                ]
+                            }
+
+                            // FormDelegateSeparator
+                            Rectangle {
+                                height: 1px;
+                                HorizontalLayout {
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    Rectangle {
+                                        height: 1px;
+                                        background: Theme.text;
+                                        opacity: 0.12;
+                                    }
+                                }
+                            }
+
+                            // FormSpinBoxDelegate#vibrationDurationDelegate
+                            duration-delegate := Rectangle {
+                                background: transparent;
+                                min-height: Theme.grid-unit * 3.2;
+                                opacity: root.vibrations-enabled ? 1.0 : 0.5;
+
+                                animate opacity { duration: Theme.short-duration; easing: ease-in-out; }
+
+                                HorizontalLayout {
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    padding-top: Theme.small-spacing * 1.5;
+                                    padding-bottom: Theme.small-spacing * 1.5;
+                                    spacing: Theme.large-spacing;
+                                    alignment: space-between;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        alignment: center;
+
+                                        Text {
+                                            text: "Vibration duration (ms)";
+                                            color: root.vibrations-enabled ? Theme.text : Theme.disabled-text;
+                                            font-size: 14px;
+                                            wrap: word-wrap;
+                                        }
+
+                                        Text {
+                                            text: "How long shell vibrations should be.";
+                                            color: Theme.disabled-text;
+                                            font-size: 12px;
+                                            wrap: word-wrap;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        spinbox := Rectangle {
+                                            height: 32px;
+                                            background: Theme.background;
+                                            border-radius: Theme.corner-radius;
+                                            border-width: 1px;
+                                            border-color: Theme.disabled-text;
+                                            clip: true;
+
+                                            HorizontalLayout {
+                                                spacing: 0px;
+
+                                                dec-btn := Rectangle {
+                                                    width: 30px;
+                                                    height: parent.height;
+                                                    background: transparent;
+
+                                                    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+                                                    dec-ta := TouchArea {
+                                                        enabled: root.vibrations-enabled && root.vibration-duration > 1;
+                                                        mouse-cursor: self.enabled ? pointer : default;
+                                                        clicked => {
+                                                            if (root.vibration-duration > 1) {
+                                                                root.vibration-duration -= 1;
+                                                                root.vibration-duration-modified(root.vibration-duration);
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Text {
+                                                        text: "−";
+                                                        color: (root.vibrations-enabled && root.vibration-duration > 1) ? Theme.text : Theme.disabled-text;
+                                                        font-size: 15px;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+
+                                                    states [
+                                                        pressed when dec-ta.enabled && dec-ta.pressed : {
+                                                            dec-btn.background: Theme.highlight;
+                                                        }
+                                                        hovered when dec-ta.enabled && dec-ta.has-hover : {
+                                                            dec-btn.background: Theme.background-alt;
+                                                        }
+                                                    ]
+                                                }
+
+                                                Rectangle {
+                                                    width: 1px;
+                                                    background: Theme.text;
+                                                    opacity: 0.12;
+                                                }
+
+                                                Rectangle {
+                                                    min-width: 44px;
+                                                    background: Theme.view-background;
+
+                                                    Text {
+                                                        text: root.vibration-duration;
+                                                        color: root.vibrations-enabled ? Theme.text : Theme.disabled-text;
+                                                        font-size: 14px;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    width: 1px;
+                                                    background: Theme.text;
+                                                    opacity: 0.12;
+                                                }
+
+                                                inc-btn := Rectangle {
+                                                    width: 30px;
+                                                    height: parent.height;
+                                                    background: transparent;
+
+                                                    animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+
+                                                    inc-ta := TouchArea {
+                                                        enabled: root.vibrations-enabled && root.vibration-duration < 200;
+                                                        mouse-cursor: self.enabled ? pointer : default;
+                                                        clicked => {
+                                                            if (root.vibration-duration < 200) {
+                                                                root.vibration-duration += 1;
+                                                                root.vibration-duration-modified(root.vibration-duration);
+                                                            }
+                                                        }
+                                                    }
+
+                                                    Text {
+                                                        text: "+";
+                                                        color: (root.vibrations-enabled && root.vibration-duration < 200) ? Theme.text : Theme.disabled-text;
+                                                        font-size: 15px;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                    }
+
+                                                    states [
+                                                        pressed when inc-ta.enabled && inc-ta.pressed : {
+                                                            inc-btn.background: Theme.highlight;
+                                                        }
+                                                        hovered when inc-ta.enabled && inc-ta.has-hover : {
+                                                            inc-btn.background: Theme.background-alt;
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // FormDelegateSeparator
+                            Rectangle {
+                                height: 1px;
+                                HorizontalLayout {
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    Rectangle {
+                                        height: 1px;
+                                        background: Theme.text;
+                                        opacity: 0.12;
+                                    }
+                                }
+                            }
+
+                            // FormButtonDelegate#resetDurationButton
+                            reset-delegate := Rectangle {
+                                background: transparent;
+                                min-height: Theme.grid-unit * 2.6;
+                                opacity: root.vibrations-enabled ? 1.0 : 0.5;
+
+                                animate background { duration: Theme.very-short-duration; easing: ease-in-out; }
+                                animate opacity { duration: Theme.short-duration; easing: ease-in-out; }
+
+                                reset-ta := TouchArea {
+                                    enabled: root.vibrations-enabled;
+                                    mouse-cursor: self.enabled ? pointer : default;
+                                    clicked => {
+                                        root.reset-vibration-duration();
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: Theme.large-spacing;
+                                    padding-right: Theme.large-spacing;
+                                    padding-top: Theme.small-spacing * 1.5;
+                                    padding-bottom: Theme.small-spacing * 1.5;
+                                    spacing: Theme.large-spacing;
+                                    alignment: start;
+
+                                    VerticalLayout {
+                                        alignment: center;
+
+                                        Image {
+                                            source: @image-url("icons/edit-reset.svg");
+                                            width: Theme.icon-small-medium;
+                                            height: Theme.icon-small-medium;
+                                            colorize: root.vibrations-enabled ? Theme.text : Theme.disabled-text;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Reset to default duration";
+                                        color: root.vibrations-enabled ? Theme.text : Theme.disabled-text;
+                                        font-size: 14px;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                states [
+                                    pressed when reset-ta.enabled && reset-ta.pressed : {
+                                        reset-delegate.background: Theme.background-alt;
+                                    }
+                                    hovered when reset-ta.enabled && reset-ta.has-hover : {
+                                        reset-delegate.background: Theme.background;
+                                    }
+                                ]
+                            }
+                        }
+                    }
+
+                    // FormSectionText
+                    HorizontalLayout {
+                        padding-left: Theme.large-spacing;
+                        padding-right: Theme.large-spacing;
+                        padding-top: Theme.small-spacing;
+
+                        Text {
+                            text: "Keyboard vibrations are controlled separately in the keyboard settings module.";
+                            color: Theme.disabled-text;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

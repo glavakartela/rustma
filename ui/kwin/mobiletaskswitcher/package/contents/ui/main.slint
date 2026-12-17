@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Main inherits Rectangle {
+    background: transparent;
+
+    // ShellSettings.Settings & MobileShellState.ShellDBusClient inputs
+    in property <bool> navigation-panel-enabled: false;
+    in property <bool> is-action-drawer-open: false;
+    in property <bool> is-volume-osd-open: false;
+    in property <bool> is-notification-popup-drawer-open: false;
+
+    // TaskSwitcherPlugin.MobileTaskSwitcherState state
+    out property <bool> gesture-enabled: !root.navigation-panel-enabled
+        && !root.is-action-drawer-open
+        && !root.is-volume-osd-open
+        && !root.is-notification-popup-drawer-open;
+
+    // ShortcutHandler properties
+    in property <string> shortcut-name: "Mobile Task Switcher";
+    in property <string> shortcut-text: "Toggle Mobile Task Switcher";
+    in property <string> shortcut-sequence: "Meta+C";
+
+    // Per-screen TaskSwitcher ("view") delegate count
+    in property <int> screen-count: 0;
+
+    // Rust backend callbacks
+    callback init-state();
+    callback toggle-task-switcher();
+    callback shortcut-activated();
+    callback create-task-switcher-delegate(screen-index: int);
+
+    shortcut-activated => {
+        root.toggle-task-switcher();
+    }
+
+    for screen-index in root.screen-count : Rectangle {
+        width: root.width;
+        height: root.height;
+        background: transparent;
+    }
+}

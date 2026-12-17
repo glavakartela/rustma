@@ -1,0 +1,1259 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Rust/Slint port of the phone layout of Plasma Settings. The category list
+// follows Kirigami's RoundedItemDelegate and ListSectionHeader metrics; the
+// detail pages use the same Breeze colours and rounded form cards.
+
+import { Theme } from "theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct SettingsEntry {
+    kind: int,          // 0 = section header, 1 = row
+    title: string,
+    target: string,
+    icon: image,
+    tint: bool,
+    arrow: bool,
+}
+
+component ToggleSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled(bool);
+
+    // Exact Plasma 6 Breeze SwitchIndicator (36x18, 12px groove, 18x18 circular handle)
+    width: 36px;
+    height: 18px;
+    background: transparent;
+
+    // Inactive groove
+    Rectangle {
+        x: 0px;
+        y: 3px;
+        width: parent.width;
+        height: 12px;
+        border-radius: 6px;
+        background: Theme.dark ? #3c4045 : #d5d9dc;
+        border-width: 1px;
+        border-color: root.checked ? Theme.highlight : (Theme.dark ? #565b61 : #8c949c);
+        animate border-color { duration: 100ms; }
+    }
+
+    // Active fill from left to handle
+    Rectangle {
+        visible: handle.x > 0.5px;
+        x: 0px;
+        y: 3px;
+        width: handle.x + handle.width / 2;
+        height: 12px;
+        border-radius: 6px;
+        background: #3daee980;
+        border-width: 1px;
+        border-color: Theme.highlight;
+    }
+
+    // 18x18 circular Breeze handle (#292c30 dark / #fcfcfc light)
+    handle := Rectangle {
+        width: 18px;
+        height: 18px;
+        y: 0px;
+        x: root.checked ? parent.width - self.width : 0px;
+        border-radius: 9px;
+        background: Theme.dark ? #292c30 : #fcfcfc;
+        border-width: 1px;
+        border-color: (ta.pressed || ta.has-hover)
+            ? Theme.highlight
+            : (Theme.dark ? #565b61 : #8c949c);
+        animate x { duration: 100ms; easing: ease-out; }
+        animate border-color { duration: 100ms; }
+    }
+
+    ta := TouchArea {
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+component Section inherits Rectangle {
+    in property <string> title: "";
+    border-radius: Theme.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: Theme.pad;
+        spacing: 1px;
+        alignment: start;
+
+        Text {
+            height: 28px;
+            text: root.title;
+            color: Theme.highlight;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        @children
+    }
+}
+
+component SwitchRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <bool> checked: false;
+    callback toggled(bool);
+
+    height: root.subtitle == "" ? 48px : 60px;
+    background: transparent;
+
+    Text {
+        x: 0px;
+        y: root.subtitle == "" ? (parent.height - self.height) / 2 : 8px;
+        width: parent.width - 60px;
+        height: 20px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 0px;
+        y: 28px;
+        width: parent.width - 60px;
+        height: 16px;
+        text: root.subtitle;
+        color: Theme.disabled-text;
+        font-size: 11px;
+        vertical-alignment: center;
+        visible: root.subtitle != "";
+        overflow: elide;
+    }
+
+    ToggleSwitch {
+        x: parent.width - self.width;
+        y: (parent.height - self.height) / 2;
+        checked: root.checked;
+        toggled(value) => { root.toggled(value); }
+    }
+}
+
+component SliderRow inherits Rectangle {
+    in property <string> title: "";
+    in property <float> value: 0.5;
+    in property <string> value-text: "";
+    callback changed(float);
+
+    height: 64px;
+    background: transparent;
+
+    Text {
+        x: 0px;
+        y: 5px;
+        width: parent.width - 60px;
+        height: 20px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: parent.width - 58px;
+        y: 5px;
+        width: 58px;
+        height: 20px;
+        text: root.value-text;
+        color: Theme.disabled-text;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 34px;
+        width: parent.width;
+        height: 18px;
+        background: transparent;
+
+        Rectangle {
+            y: 6px;
+            width: parent.width;
+            height: 6px;
+            border-radius: 3px;
+            background: #ffffff24;
+
+            Rectangle {
+                width: parent.width * root.value;
+                height: parent.height;
+                border-radius: 3px;
+                background: Theme.highlight;
+            }
+        }
+
+        Rectangle {
+            x: clamp(root.value * (parent.width - 16px), 0px, parent.width - 16px);
+            y: 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: #ffffff;
+            drop-shadow-blur: 3px;
+            drop-shadow-color: #00000055;
+        }
+
+        TouchArea {
+            function apply() {
+                if (self.width > 0px) {
+                    root.changed(clamp(self.mouse-x / self.width, 0.0, 1.0));
+                }
+            }
+            moved => { if (self.pressed) { apply(); } }
+            clicked => { apply(); }
+        }
+    }
+}
+
+component ChoiceChip inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> selected: false;
+    callback picked();
+
+    height: 34px;
+    border-radius: 9px;
+    background: root.selected ? Theme.highlight : #ffffff12;
+    border-width: 1px;
+    border-color: root.selected ? Theme.highlight : Theme.border;
+
+    Text {
+        text: root.label;
+        color: root.selected ? #ffffff : Theme.text;
+        font-size: 12px;
+        font-weight: root.selected ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.picked(); }
+    }
+}
+
+component ChoiceRow inherits Rectangle {
+    in property <string> title: "";
+    in property <[string]> options: [];
+    in property <int> selected: 0;
+    callback chosen(int);
+
+    height: 72px;
+    background: transparent;
+
+    Text {
+        x: 0px;
+        y: 4px;
+        width: parent.width;
+        height: 20px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    HorizontalLayout {
+        x: 0px;
+        y: 30px;
+        width: parent.width;
+        height: 34px;
+        spacing: 6px;
+
+        for option[i] in root.options : ChoiceChip {
+            label: option;
+            selected: i == root.selected;
+            picked => { root.chosen(i); }
+        }
+    }
+}
+
+component ActionRow inherits Rectangle {
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    callback activated();
+
+    height: 52px;
+    background: transparent;
+
+    Text {
+        x: 0px;
+        y: 4px;
+        width: parent.width - 30px;
+        height: 22px;
+        text: root.title;
+        color: Theme.text;
+        font-size: 14px;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: 0px;
+        y: 26px;
+        width: parent.width - 30px;
+        height: 16px;
+        text: root.subtitle;
+        color: Theme.disabled-text;
+        font-size: 11px;
+        vertical-alignment: center;
+        visible: root.subtitle != "";
+        overflow: elide;
+    }
+
+    Path {
+        x: parent.width - 16px;
+        y: (parent.height - 10px) / 2;
+        width: 7px;
+        height: 12px;
+        viewbox-width: 7;
+        viewbox-height: 12;
+        fill: transparent;
+        stroke: Theme.disabled-text;
+        stroke-width: 1.6px;
+        stroke-line-cap: round;
+        MoveTo { x: 1; y: 1; }
+        LineTo { x: 6; y: 6; }
+        LineTo { x: 1; y: 11; }
+    }
+
+    TouchArea {
+        clicked => { root.activated(); }
+    }
+}
+
+component SectionHeader inherits Rectangle {
+    in property <string> title: "";
+
+    height: 46px;
+    background: transparent;
+
+    header-text := Text {
+        x: 16px;
+        y: 16px;
+        width: min(self.preferred-width, parent.width - 64px);
+        height: 18px;
+        text: root.title;
+        color: Theme.text;
+        opacity: 0.75;
+        font-size: 12px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: header-text.x + header-text.width + 12px;
+        y: (parent.height - self.height) / 2 + 2px;
+        width: max(0px, parent.width - self.x - 16px);
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+component EntryRow inherits Rectangle {
+    in property <string> title: "";
+    in property <image> icon;
+    in property <bool> tint: false;
+    in property <bool> show-arrow: false;
+    callback picked();
+
+    height: 60px;
+    background: transparent;
+
+    Rectangle {
+        x: 6px;
+        y: 2px;
+        width: parent.width - 12px;
+        height: parent.height - 4px;
+        border-radius: 8px;
+        background: touch.pressed
+            ? Theme.row-pressed
+            : touch.has-hover ? Theme.row-hover : #00000000;
+    }
+
+    Image {
+        x: 18px;
+        y: (parent.height - self.height) / 2;
+        width: 24px;
+        height: 24px;
+        source: root.icon;
+        image-fit: contain;
+        colorize: root.tint ? Theme.text : #00000000;
+    }
+
+    Text {
+        x: 54px;
+        y: 0px;
+        width: root.show-arrow ? parent.width - 88px : parent.width - 70px;
+        height: parent.height;
+        text: root.title;
+        color: Theme.text;
+        font-size: 15px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.show-arrow : Image {
+        x: parent.width - 34px;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        source: @image-url("icons/arrow.png");
+        image-fit: contain;
+        colorize: Theme.text;
+        opacity: 0.55;
+    }
+
+    touch := TouchArea {
+        clicked => { root.picked(); }
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> title: "";
+    in property <image> icon;
+    callback picked();
+
+    height: 46px;
+    border-radius: 8px;
+    background: touch.pressed ? Theme.row-pressed : #00000000;
+
+    Image {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        source: root.icon;
+        image-fit: contain;
+        colorize: Theme.text;
+        opacity: 0.8;
+    }
+
+    Text {
+        x: 42px;
+        y: 0px;
+        width: parent.width - 52px;
+        height: parent.height;
+        text: root.title;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        clicked => { root.picked(); }
+    }
+}
+
+export component Main inherits Window {
+    preferred-width: 420px;
+    preferred-height: 760px;
+    title: "Settings — Plasma Mobile";
+    background: Theme.background;
+    default-font-family: "Noto Sans";
+
+    in-out property <bool> dark-mode: true;
+    in-out property <bool> wifi: true;
+    in-out property <bool> bluetooth: false;
+    in-out property <bool> dnd: false;
+    in-out property <bool> muted: false;
+    in-out property <bool> keyboard-vibration: true;
+    in-out property <float> brightness: 0.6;
+    in-out property <float> volume: 0.6;
+    in-out property <int> navigation: 0; // 0 gestures, 1 buttons
+    in-out property <int> recents-layout: 0; // 0 stacked, 1 horizontal, 2 vertical
+    in-out property <int> keyboard-language: 0; // 0 English, 1 Russian
+
+    in property <string> device-name: "";
+    in property <string> os-name: "";
+    in property <string> kernel: "";
+    in property <string> version: "";
+    in property <int> battery-level: -1;
+    in property <bool> battery-charging: false;
+    in property <bool> battery-present: false;
+
+    in-out property <string> page: "";
+    in-out property <string> page-title: "";
+    in-out property <string> search-text: "";
+    in-out property <bool> menu-open: false;
+    in-out property <[SettingsEntry]> entries: [
+        { kind: 0, title: "CONNECTIONS", target: "", icon: @image-url("icons/wifi.png"), tint: false, arrow: false },
+        { kind: 1, title: "Wi-Fi & Internet", target: "wifi", icon: @image-url("icons/wifi.png"), tint: true, arrow: true },
+        { kind: 1, title: "Bluetooth & Devices", target: "bluetooth", icon: @image-url("icons/bluetooth.png"), tint: true, arrow: true },
+        { kind: 1, title: "Cellular & Hotspot", target: "cellular", icon: @image-url("icons/cellular.png"), tint: true, arrow: true },
+        { kind: 0, title: "PERSONALIZATION", target: "", icon: @image-url("icons/appearance.png"), tint: false, arrow: false },
+        { kind: 1, title: "Appearance & Style", target: "appearance", icon: @image-url("icons/appearance.png"), tint: true, arrow: true },
+        { kind: 1, title: "Display & Monitor", target: "display", icon: @image-url("icons/display.png"), tint: true, arrow: true },
+        { kind: 1, title: "Keyboard", target: "keyboard", icon: @image-url("icons/keyboard.png"), tint: false, arrow: true },
+        { kind: 1, title: "Navigation & Gestures", target: "navigation", icon: @image-url("icons/navigation.png"), tint: true, arrow: true },
+        { kind: 0, title: "SYSTEM", target: "", icon: @image-url("icons/about.png"), tint: false, arrow: false },
+        { kind: 1, title: "Sound", target: "sound", icon: @image-url("icons/sound.png"), tint: true, arrow: true },
+        { kind: 1, title: "Notifications", target: "notifications", icon: @image-url("icons/notifications.png"), tint: true, arrow: true },
+        { kind: 1, title: "Battery", target: "battery", icon: @image-url("icons/battery.png"), tint: true, arrow: true },
+        { kind: 1, title: "About", target: "about", icon: @image-url("icons/about.png"), tint: true, arrow: true },
+    ];
+
+    callback dismiss();
+    callback search-changed(string);
+    pure callback matches(string, string) -> bool;
+    callback set-dark-mode(bool);
+    callback set-wifi(bool);
+    callback set-bluetooth(bool);
+    callback set-dnd(bool);
+    callback set-mute(bool);
+    callback set-brightness(float);
+    callback set-volume(float);
+    callback set-navigation(int);
+    callback set-recents-layout(int);
+    callback set-keyboard-language(int);
+    callback set-keyboard-vibration(bool);
+    callback open-keyboard();
+
+    changed search-text => {
+        root.search-changed(root.search-text);
+    }
+
+    changed dark-mode => {
+        Theme.dark = root.dark-mode;
+    }
+
+    init => {
+        Theme.dark = root.dark-mode;
+    }
+
+    // ---- top bar -----------------------------------------------------------
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 62px;
+        background: Theme.surface;
+
+        if root.page == "" : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+
+            Rectangle {
+                x: 12px;
+                y: 10px;
+                width: parent.width - 72px;
+                height: 42px;
+                border-radius: 21px;
+                background: Theme.search;
+                border-width: 1px;
+                border-color: Theme.border;
+
+                Image {
+                    x: 14px;
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("icons/search.png");
+                    image-fit: contain;
+                    colorize: Theme.disabled-text;
+                }
+
+                TextInput {
+                    x: 40px;
+                    y: 0px;
+                    width: parent.width - 54px;
+                    height: parent.height;
+                    text <=> root.search-text;
+                    color: Theme.text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    single-line: true;
+                }
+
+                if root.search-text == "" : Text {
+                    x: 40px;
+                    y: 0px;
+                    width: parent.width - 54px;
+                    height: parent.height;
+                    text: "Search…";
+                    color: Theme.disabled-text;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+
+                if root.search-text != "" : Rectangle {
+                    x: parent.width - 34px;
+                    y: (parent.height - self.height) / 2;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 12px;
+                    background: clear-touch.pressed ? Theme.row-pressed : #00000000;
+
+                    Path {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 10px;
+                        height: 10px;
+                        viewbox-width: 10;
+                        viewbox-height: 10;
+                        fill: transparent;
+                        stroke: Theme.disabled-text;
+                        stroke-width: 1.8px;
+                        stroke-line-cap: round;
+                        MoveTo { x: 1; y: 1; }
+                        LineTo { x: 9; y: 9; }
+                        MoveTo { x: 9; y: 1; }
+                        LineTo { x: 1; y: 9; }
+                    }
+
+                    clear-touch := TouchArea {
+                        clicked => { root.search-text = ""; }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 52px;
+                y: 10px;
+                width: 42px;
+                height: 42px;
+                border-radius: 21px;
+                background: menu-touch.pressed ? Theme.row-pressed : #00000000;
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    source: @image-url("icons/menu.png");
+                    image-fit: contain;
+                    colorize: Theme.text;
+                }
+
+                menu-touch := TouchArea {
+                    clicked => { root.menu-open = true; }
+                }
+            }
+        }
+
+        if root.page != "" : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+
+            Rectangle {
+                x: 8px;
+                y: 9px;
+                width: 44px;
+                height: 44px;
+                border-radius: 22px;
+                background: back-touch.pressed ? Theme.row-pressed : #00000000;
+
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 18px;
+                    height: 18px;
+                    source: @image-url("icons/back.png");
+                    image-fit: contain;
+                    colorize: Theme.text;
+                }
+
+                back-touch := TouchArea {
+                    clicked => { root.page = ""; }
+                }
+            }
+
+            Text {
+                x: 62px;
+                y: 0px;
+                width: parent.width - 74px;
+                height: parent.height;
+                text: root.page-title;
+                color: Theme.text;
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        Rectangle {
+            y: parent.height - 1px;
+            width: parent.width;
+            height: 1px;
+            background: Theme.border;
+        }
+    }
+
+    // ---- category list -----------------------------------------------------
+    if root.page == "" : category-scroll := ScrollView {
+        x: 0px;
+        y: 62px;
+        width: parent.width;
+        height: parent.height - 62px;
+
+        VerticalLayout {
+            width: category-scroll.visible-width;
+            padding-top: 6px;
+            padding-bottom: 20px;
+            spacing: 0px;
+            alignment: start;
+
+            for entry in root.entries : Rectangle {
+                width: parent.width;
+                height: self.visible ? (entry.kind == 0 ? 46px : 60px) : 0px;
+                background: transparent;
+                visible: (entry.kind == 0 && root.search-text == "")
+                    || (entry.kind == 1 && (root.search-text == "" || root.matches(entry.title, root.search-text)));
+
+                if entry.kind == 0 : SectionHeader {
+                    width: parent.width;
+                    height: 46px;
+                    title: entry.title;
+                }
+
+                if entry.kind == 1 : EntryRow {
+                    width: parent.width;
+                    height: 60px;
+                    title: entry.title;
+                    icon: entry.icon;
+                    tint: entry.tint;
+                    show-arrow: entry.arrow;
+                    picked => {
+                        root.page = entry.target;
+                        root.page-title = entry.title;
+                    }
+                }
+            }
+
+            if root.entries.length == 0 : Text {
+                height: 120px;
+                text: "No settings found";
+                color: Theme.disabled-text;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // ---- detail pages ------------------------------------------------------
+    if root.page != "" : detail-scroll := ScrollView {
+        x: 0px;
+        y: 62px;
+        width: parent.width;
+        height: parent.height - 62px;
+
+        VerticalLayout {
+            width: detail-scroll.visible-width;
+            spacing: 0px;
+            alignment: start;
+
+        if root.page == "wifi" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "WI-FI";
+
+                SwitchRow {
+                    title: "Wi-Fi";
+                    subtitle: "Wireless networks";
+                    checked: root.wifi;
+                    toggled(value) => {
+                        root.wifi = value;
+                        root.set-wifi(value);
+                    }
+                }
+
+                ActionRow {
+                    title: "Available networks";
+                    subtitle: "Managed by NetworkManager";
+                }
+            }
+        }
+
+        if root.page == "bluetooth" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "BLUETOOTH";
+
+                SwitchRow {
+                    title: "Bluetooth";
+                    subtitle: "Headphones, keyboards and other devices";
+                    checked: root.bluetooth;
+                    toggled(value) => {
+                        root.bluetooth = value;
+                        root.set-bluetooth(value);
+                    }
+                }
+
+                ActionRow {
+                    title: "Paired devices";
+                    subtitle: "No devices connected";
+                }
+            }
+        }
+
+        if root.page == "cellular" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "CELLULAR";
+
+                ActionRow {
+                    title: "Mobile network";
+                    subtitle: "Managed by NetworkManager";
+                }
+
+                ActionRow {
+                    title: "Hotspot";
+                    subtitle: "Share the mobile connection";
+                }
+            }
+        }
+
+        if root.page == "appearance" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "COLORS & THEMES";
+
+                SwitchRow {
+                    title: "Dark mode";
+                    subtitle: "Use the Breeze Dark colour scheme";
+                    checked: root.dark-mode;
+                    toggled(value) => {
+                        root.dark-mode = value;
+                        root.set-dark-mode(value);
+                    }
+                }
+
+                SwitchRow {
+                    title: "Accent colour";
+                    subtitle: "Keep the KDE Plasma blue accent";
+                    checked: true;
+                    toggled(value) => {}
+                }
+            }
+        }
+
+        if root.page == "connections" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "WI-FI";
+
+                SwitchRow {
+                    title: "Wi-Fi";
+                    subtitle: "Wireless networks";
+                    checked: root.wifi;
+                    toggled(value) => {
+                        root.wifi = value;
+                        root.set-wifi(value);
+                    }
+                }
+            }
+
+            Section {
+                title: "BLUETOOTH";
+
+                SwitchRow {
+                    title: "Bluetooth";
+                    subtitle: "Headphones, keyboards and other devices";
+                    checked: root.bluetooth;
+                    toggled(value) => {
+                        root.bluetooth = value;
+                        root.set-bluetooth(value);
+                    }
+                }
+            }
+
+            Section {
+                title: "MOBILE";
+
+                ActionRow {
+                    title: "Cellular & hotspot";
+                    subtitle: "Managed by NetworkManager";
+                }
+            }
+        }
+
+        if root.page == "display" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "DISPLAY & MONITOR";
+
+                SliderRow {
+                    title: "Brightness";
+                    value: root.brightness;
+                    value-text: "\{round(root.brightness * 100)}%";
+                    changed(value) => {
+                        root.brightness = value;
+                        root.set-brightness(value);
+                    }
+                }
+            }
+        }
+
+        if root.page == "sound" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "SOUND & NOTIFICATIONS";
+
+                SliderRow {
+                    title: "Volume";
+                    value: root.volume;
+                    value-text: "\{round(root.volume * 100)}%";
+                    changed(value) => {
+                        root.volume = value;
+                        root.set-volume(value);
+                    }
+                }
+
+                SwitchRow {
+                    title: "Mute";
+                    subtitle: "";
+                    checked: root.muted;
+                    toggled(value) => {
+                        root.muted = value;
+                        root.set-mute(value);
+                    }
+                }
+
+                SwitchRow {
+                    title: "Do not disturb";
+                    subtitle: "Hide notification popups";
+                    checked: root.dnd;
+                    toggled(value) => {
+                        root.dnd = value;
+                        root.set-dnd(value);
+                    }
+                }
+            }
+        }
+
+        if root.page == "notifications" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "NOTIFICATIONS";
+
+                SwitchRow {
+                    title: "Do not disturb";
+                    subtitle: "Hide notification popups";
+                    checked: root.dnd;
+                    toggled(value) => {
+                        root.dnd = value;
+                        root.set-dnd(value);
+                    }
+                }
+
+                ActionRow {
+                    title: "Notification history";
+                    subtitle: "Recent notifications";
+                }
+            }
+        }
+
+        if root.page == "keyboard" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "KEYBOARD";
+
+                ChoiceRow {
+                    title: "Language";
+                    options: ["English", "Русский"];
+                    selected: root.keyboard-language;
+                    chosen(index) => {
+                        root.keyboard-language = index;
+                        root.set-keyboard-language(index);
+                    }
+                }
+
+                SwitchRow {
+                    title: "Vibration";
+                    subtitle: "Haptic feedback on key press";
+                    checked: root.keyboard-vibration;
+                    toggled(value) => {
+                        root.keyboard-vibration = value;
+                        root.set-keyboard-vibration(value);
+                    }
+                }
+
+                ActionRow {
+                    title: "Open keyboard";
+                    subtitle: "Show the on-screen keyboard";
+                    activated => { root.open-keyboard(); }
+                }
+            }
+        }
+
+        if root.page == "navigation" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "NAVIGATION & GESTURES";
+
+                ChoiceRow {
+                    title: "System navigation";
+                    options: ["Gestures", "Buttons"];
+                    selected: root.navigation;
+                    chosen(index) => {
+                        root.navigation = index;
+                        root.set-navigation(index);
+                    }
+                }
+
+                ChoiceRow {
+                    title: "Recent applications";
+                    options: ["Stacked", "Horizontal", "Vertical"];
+                    selected: root.recents-layout;
+                    chosen(index) => {
+                        root.recents-layout = index;
+                        root.set-recents-layout(index);
+                    }
+                }
+            }
+        }
+
+        if root.page == "battery" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "BATTERY";
+
+                Rectangle {
+                    height: 76px;
+                    background: transparent;
+
+                    Text {
+                        x: 0px;
+                        y: 4px;
+                        width: parent.width - 70px;
+                        height: 22px;
+                        text: root.battery-present ? "Battery level" : "No battery detected";
+                        color: Theme.text;
+                        font-size: 14px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        x: parent.width - 70px;
+                        y: 4px;
+                        width: 70px;
+                        height: 22px;
+                        text: root.battery-present ? "\{root.battery-level}%" : "—";
+                        color: Theme.disabled-text;
+                        font-size: 13px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        y: 34px;
+                        width: parent.width;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: #ffffff24;
+                        visible: root.battery-present;
+
+                        Rectangle {
+                            width: parent.width * clamp(root.battery-level / 100.0, 0.0, 1.0);
+                            height: parent.height;
+                            border-radius: 4px;
+                            background: root.battery-charging
+                                ? #2fbf71
+                                : root.battery-level <= 15 ? #e5a50a : Theme.highlight;
+                            animate width { duration: 180ms; easing: ease-out; }
+                        }
+                    }
+
+                    Text {
+                        y: 48px;
+                        width: parent.width;
+                        height: 20px;
+                        text: root.battery-charging ? "Charging" : "On battery power";
+                        color: Theme.disabled-text;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        visible: root.battery-present;
+                    }
+                }
+            }
+        }
+
+        if root.page == "about" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "ABOUT";
+
+                Rectangle {
+                    height: 104px;
+                    background: transparent;
+
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: 0px;
+                        width: 80px;
+                        height: 80px;
+                        source: @image-url("../assets/plasma-settings-logo.png");
+                        image-fit: contain;
+                    }
+
+                    Text {
+                        y: 82px;
+                        width: parent.width;
+                        height: 22px;
+                        text: "Plasma Mobile Settings";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                ActionRow {
+                    title: "Version";
+                    subtitle: "\{root.version}";
+                }
+
+                ActionRow {
+                    title: "Operating system";
+                    subtitle: root.os-name;
+                }
+
+                ActionRow {
+                    title: "Device";
+                    subtitle: "\{root.device-name} · kernel \{root.kernel}";
+                }
+            }
+
+            Section {
+                title: "KDE";
+
+                ActionRow {
+                    title: "About KDE";
+                    subtitle: "The community behind Plasma";
+                    activated => {
+                        root.page = "about-kde";
+                        root.page-title = "About KDE";
+                    }
+                }
+            }
+        }
+
+        if root.page == "about-kde" : VerticalLayout {
+            padding: 12px;
+            spacing: 10px;
+
+            Section {
+                title: "KDE";
+
+                Rectangle {
+                    height: 132px;
+                    background: transparent;
+
+                    Image {
+                        x: (parent.width - self.width) / 2;
+                        y: 4px;
+                        width: 96px;
+                        height: 96px;
+                        source: @image-url("../containments/taskpanel/qml/icons/start-here-kde-256.png");
+                        image-fit: contain;
+                    }
+                }
+
+                Text {
+                    height: 110px;
+                    text: "KDE is an international community that develops free and open-source software. Plasma Mobile is built on KDE Frameworks, Plasma and Qt.";
+                    color: Theme.text;
+                    font-size: 13px;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                }
+            }
+        }
+        }
+    }
+
+    // ---- overflow menu -----------------------------------------------------
+    if root.menu-open : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #00000033;
+        z: 1000;
+
+        TouchArea {
+            clicked => { root.menu-open = false; }
+        }
+
+        Rectangle {
+            x: parent.width - 228px;
+            y: 64px;
+            width: 216px;
+            height: 104px;
+            border-radius: 12px;
+            background: Theme.surface-alt;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 12px;
+            drop-shadow-color: #00000080;
+
+            MenuItem {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                title: "About Plasma Settings";
+                icon: @image-url("../assets/plasma-settings-logo.png");
+                picked => {
+                    root.menu-open = false;
+                    root.page = "about";
+                    root.page-title = "About Plasma Mobile";
+                }
+            }
+
+            MenuItem {
+                x: 4px;
+                y: 52px;
+                width: parent.width - 8px;
+                title: "About KDE";
+                icon: @image-url("../containments/taskpanel/qml/icons/start-here-kde-256.png");
+                picked => {
+                    root.menu-open = false;
+                    root.page = "about-kde";
+                    root.page-title = "About KDE";
+                }
+            }
+        }
+    }
+}

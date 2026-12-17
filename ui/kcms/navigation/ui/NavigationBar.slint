@@ -1,0 +1,202 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-FileCopyrightText: 2026 Micah Stanley <stanleymicah@proton.me>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NavigationBar inherits Rectangle {
+    in-out property <bool> task-switcher: false;
+    in-out property <length> phone-radius: 0px;
+    in-out property <length> phone-border-width: 0px;
+
+    // one-shot flash flags driving the QML NumberAnimations
+    private property <bool> task-flash: false;
+    private property <bool> home-flash: false;
+    private property <bool> close-flash: false;
+    // when true the next transition is instant (QML stopAnimations sets opacity to 0 directly)
+    private property <bool> snap: false;
+
+    private property <length> bar-height: Theme.large-spacing * 2;
+    private property <length> buttons-width: min(root.width * 0.7, root.bar-height * 9);
+    private property <length> cell-width: root.buttons-width / 3;
+    private property <length> icon-size: root.bar-height * 0.4;
+
+    public function animate-task-switcher() {
+        root.task-flash = true;
+    }
+
+    public function animate-home() {
+        root.home-flash = true;
+    }
+
+    public function animate-close() {
+        root.close-flash = true;
+    }
+
+    public function stop-animations() {
+        root.snap = true;
+        root.task-flash = false;
+        root.home-flash = false;
+        root.close-flash = false;
+    }
+
+    // restart() semantics: enter the flash state, then leave it one frame later so the
+    // 0.1 -> 0 fade runs over Theme.short-duration
+    Timer {
+        interval: 1ms;
+        running: root.task-flash;
+        triggered => { root.task-flash = false; }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.home-flash;
+        triggered => { root.home-flash = false; }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.close-flash;
+        triggered => { root.close-flash = false; }
+    }
+    Timer {
+        interval: 1ms;
+        running: root.snap;
+        triggered => { root.snap = false; }
+    }
+
+    navbar-base := Rectangle {
+        x: 0;
+        y: parent.height - self.height;
+        width: parent.width;
+        height: root.bar-height;
+        border-radius: root.phone-radius - root.phone-border-width;
+        background: root.task-switcher ? black : Theme.background;
+        opacity: root.task-switcher ? 0.1 : 1;
+
+        // squares off the top corners (QML: inner Rectangle of height == radius)
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.border-radius;
+            background: parent.background;
+        }
+    }
+
+    navbar-buttons := Rectangle {
+        x: (navbar-base.width - self.width) / 2;
+        y: navbar-base.y;
+        width: root.buttons-width;
+        height: navbar-base.height;
+
+        // task switcher button
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.cell-width;
+            height: parent.height;
+
+            task-feedback := Rectangle {
+                x: -self.height / 2;
+                y: 0;
+                width: parent.width + self.height;
+                height: parent.height;
+                border-radius: self.height / 2;
+                background: Theme.text;
+                opacity: 0;
+            }
+
+            Image {
+                source: @image-url("icons/mobile-task-switcher.svg");
+                colorize: Theme.text;
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        // home button
+        Rectangle {
+            x: root.cell-width;
+            y: 0;
+            width: root.cell-width;
+            height: parent.height;
+
+            home-feedback := Rectangle {
+                x: -self.height / 2;
+                y: 0;
+                width: parent.width + self.height;
+                height: parent.height;
+                border-radius: self.height / 2;
+                background: Theme.text;
+                opacity: 0;
+            }
+
+            Image {
+                source: @image-url("icons/start-here-kde-32.png");
+                colorize: Theme.text;
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        // close app button
+        Rectangle {
+            x: root.cell-width * 2;
+            y: 0;
+            width: root.cell-width;
+            height: parent.height;
+
+            close-feedback := Rectangle {
+                x: -self.height / 2;
+                y: 0;
+                width: parent.width + self.height;
+                height: parent.height;
+                border-radius: self.height / 2;
+                background: Theme.text;
+                opacity: 0;
+            }
+
+            Image {
+                source: @image-url("icons/mobile-close-app.svg");
+                colorize: Theme.text;
+                width: root.icon-size;
+                height: root.icon-size;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+    }
+
+    states [
+        task-flash-state when root.task-flash: {
+            task-feedback.opacity: 0.1;
+            out {
+                animate task-feedback.opacity {
+                    duration: root.snap ? 0ms : Theme.short-duration;
+                    easing: ease-in-out;
+                }
+            }
+        }
+        home-flash-state when root.home-flash: {
+            home-feedback.opacity: 0.1;
+            out {
+                animate home-feedback.opacity {
+                    duration: root.snap ? 0ms : Theme.short-duration;
+                    easing: ease-in-out;
+                }
+            }
+        }
+        close-flash-state when root.close-flash: {
+            close-feedback.opacity: 0.1;
+            out {
+                animate close-feedback.opacity {
+                    duration: root.snap ? 0ms : Theme.short-duration;
+                    easing: ease-in-out;
+                }
+            }
+        }
+    ]
+}

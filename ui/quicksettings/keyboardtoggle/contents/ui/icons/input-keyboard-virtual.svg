@@ -1,0 +1,18 @@
+<!-- file: icons/input-keyboard-virtual.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path fill="#000000" d="M 3 4 C 2.446 4 2 4.446 2 5 L 2 15 C 2 15.554 2.446 16 3 16 L 21 16 C 21.554 16 22 15.554 22 15 L 22 5 C 22 4.446 21.554 4 21 4 L 3 4 z M 3 5 L 21 5 L 21 15 L 3 15 L 3 5 z"/>
+  <rect fill="#000000" x="5" y="6" width="2" height="2"/>
+  <rect fill="#000000" x="8" y="6" width="2" height="2"/>
+  <rect fill="#000000" x="11" y="6" width="2" height="2"/>
+  <rect fill="#000000" x="14" y="6" width="2" height="2"/>
+  <rect fill="#000000" x="17" y="6" width="2" height="2"/>
+  <rect fill="#000000" x="4" y="9" width="3" height="2"/>
+  <rect fill="#000000" x="8" y="9" width="2" height="2"/>
+  <rect fill="#000000" x="11" y="9" width="2" height="2"/>
+  <rect fill="#000000" x="14" y="9" width="2" height="2"/>
+  <rect fill="#000000" x="17" y="9" width="3" height="2"/>
+  <rect fill="#000000" x="4" y="12" width="3" height="2"/>
+  <rect fill="#000000" x="8" y="12" width="8" height="2"/>
+  <rect fill="#000000" x="17" y="12" width="3" height="2"/>
+  <path fill="#000000" d="M 9 18 L 12 21 L 15 18 L 13.6 18 L 12 19.6 L 10.4 18 Z"/>
+</svg>
