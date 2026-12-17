@@ -1,0 +1,6 @@
+**/target/
+*.pkg.tar.*
+packaging/**/pkg/
+packaging/**/src/
+.a2r/
+.opencode-reference/

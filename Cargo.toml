@@ -1,0 +1,38 @@
+[package]
+name = "plasma_mobile"
+version = "0.1.0"
+edition = "2021"
+default-run = "plasma_mobile"
+autobins = false
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+license = "GPL-2.0-or-later"
+
+[[bin]]
+name = "plasma_mobile"
+path = "src/main.rs"
+
+[[bin]]
+name = "plasma-mobile-envmanager"
+path = "src/envmanager/main.rs"
+
+[[bin]]
+name = "plasma-mobile-initial-start"
+path = "src/bin/initialstart.rs"
+
+[[bin]]
+name = "plasma-mobile-keyboard"
+path = "src/bin/keyboard.rs"
+
+[dependencies]
+zbus = "4"
+serde = "1"
+serde_json = "1"
+slint = { version = "1", default-features = false, features = ["backend-winit-wayland", "renderer-femtovg", "compat-1-2", "image-default-formats", "renderer-software"] }
+libc = "0.2"
+png = "0.18"
+resvg = { version = "0.49", default-features = false }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+
+[build-dependencies]
+slint-build = "1"
