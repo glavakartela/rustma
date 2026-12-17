@@ -437,15 +437,51 @@ var NAV = 24;
 function dbg(m) {{ callDBus("{SERVICE}", "{PATH}", "{SERVICE}", "Log", String(m)); }}
 {JS_WINDOW_PREDICATES}
 var lastFocus = null;
+function applyGeometry(w, tx, ty, tw, th) {{
+    if (!w || w.deleted || w._fitting) return;
+    var now = Date.now();
+    var targetKey = tx + "," + ty + "," + tw + "," + th;
+    if (w._lastFitTarget !== targetKey) {{
+        w._lastFitTarget = targetKey;
+        w._fitTries = 0;
+        w._fitBlockedUntil = 0;
+    }}
+    if (w._fitBlockedUntil && now < w._fitBlockedUntil) {{
+        return;
+    }}
+    if (w._fitBurstStart && (now - w._fitBurstStart) > 1200) {{
+        w._fitBurstCount = 0;
+        w._fitBurstStart = now;
+    }} else if (!w._fitBurstStart) {{
+        w._fitBurstStart = now;
+        w._fitBurstCount = 0;
+    }}
+    if (w._fitLastMs && (now - w._fitLastMs) > 1500) {{
+        w._fitTries = 0;
+    }}
+    w._fitTries = (w._fitTries || 0) + 1;
+    w._fitBurstCount = (w._fitBurstCount || 0) + 1;
+    w._fitLastMs = now;
+    if (w._fitTries > 4 || w._fitBurstCount > 8) {{
+        w._fitBlockedUntil = now + 5000;
+        dbg("fit cooldown " + w.caption + " tries=" + w._fitTries + " burst=" + w._fitBurstCount);
+        return;
+    }}
+    w._fitting = true;
+    try {{
+        w.frameGeometry = {{ x: tx, y: ty, width: tw, height: th }};
+    }} finally {{
+        w._fitting = false;
+    }}
+}}
 function fit(w) {{
-    if (!manage || !w || w._fitting) return;
+    if (!manage || !w || w.deleted || w._fitting) return;
+    if (w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
     if (isInitialStart(w)) {{
         var ia = workspace.clientArea(3, w);
         var ig = w.frameGeometry;
         if (ig.x !== ia.x || ig.y !== ia.y || ig.width !== ia.width || ig.height !== ia.height) {{
-            w._fitting = true;
-            w.frameGeometry = {{ x: ia.x, y: ia.y, width: ia.width, height: ia.height }};
-            w._fitting = false;
+            applyGeometry(w, ia.x, ia.y, ia.width, ia.height);
         }}
         return;
     }}
@@ -454,9 +490,7 @@ function fit(w) {{
         var oa = workspace.clientArea(3, w);
         var og = w.frameGeometry;
         if (og.x !== oa.x || og.y !== oa.y || og.width !== oa.width) {{
-            w._fitting = true;
-            w.frameGeometry = {{ x: oa.x, y: oa.y, width: oa.width, height: og.height }};
-            w._fitting = false;
+            applyGeometry(w, oa.x, oa.y, oa.width, og.height);
         }}
         return;
     }}
@@ -466,9 +500,7 @@ function fit(w) {{
         var kg = w.frameGeometry;
         var ky = ka.y + ka.height - kg.height;
         if (kg.x !== ka.x || kg.y !== ky || kg.width !== ka.width) {{
-            w._fitting = true;
-            w.frameGeometry = {{ x: ka.x, y: ky, width: ka.width, height: kg.height }};
-            w._fitting = false;
+            applyGeometry(w, ka.x, ky, ka.width, kg.height);
         }}
         return;
     }}
@@ -478,9 +510,7 @@ function fit(w) {{
         var ng = w.frameGeometry;
         var ny = na.y + na.height - ng.height;
         if (ng.x !== na.x || ng.y !== ny || ng.width !== na.width) {{
-            w._fitting = true;
-            w.frameGeometry = {{ x: na.x, y: ny, width: na.width, height: ng.height }};
-            w._fitting = false;
+            applyGeometry(w, na.x, ny, na.width, ng.height);
         }}
         return;
     }}
@@ -492,14 +522,12 @@ function fit(w) {{
     var bottom = shell ? 0 : NAV;
     var g = w.frameGeometry;
     if (g.x !== a.x || g.y !== a.y + top || g.width !== a.width || g.height !== a.height - top - bottom) {{
-        w._fitting = true;
-        w.frameGeometry = {{ x: a.x, y: a.y + top, width: a.width, height: a.height - top - bottom }};
-        w._fitting = false;
+        applyGeometry(w, a.x, a.y + top, a.width, a.height - top - bottom);
         dbg("fit " + w.caption + " -> " + w.frameGeometry.x + "," + w.frameGeometry.y + " " + w.frameGeometry.width + "x" + w.frameGeometry.height);
     }}
 }}
 function applyPolicy(w) {{
-    if (!manage || !w) return;
+    if (!manage || !w || w.deleted) return;
     try {{
         dbg("policy " + w.caption + " normal=" + w.normalWindow + " skip=" + w.skipTaskbar + " shell=" + isShell(w) + " nb=" + w.noBorder);
         if (isInitialStart(w)) {{
@@ -531,11 +559,19 @@ function applyPolicy(w) {{
     }}
 }}
 function setup(w) {{
-    if (!manage || !w) return;
+    if (!manage || !w || w._policySetup) return;
+    w._policySetup = true;
     applyPolicy(w);
     // The window type / size is often only final after the first commits.
-    w.frameGeometryChanged.connect(function () {{ applyPolicy(w); }});
-    w.captionChanged.connect(function () {{ applyPolicy(w); }});
+    w.frameGeometryChanged.connect(function () {{
+        if (!w || w.deleted || w._fitting || w.minimized) return;
+        if (w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
+        applyPolicy(w);
+    }});
+    w.captionChanged.connect(function () {{
+        if (!w || w.deleted) return;
+        applyPolicy(w);
+    }});
 }}
 function goHome() {{
     var wins = workspace.windowList();
@@ -699,22 +735,23 @@ pub fn start_with_wake(wake: WakeCallback) -> Recents {
         return Recents { updates: rx };
     }
 
-    ensure_desktop_entry();
-
-    // Keep a fresh thumbnail of whatever application is in front.
-    thread::spawn(|| loop {
-        thread::sleep(Duration::from_millis(2500));
-        let visible: Vec<String> = latest()
-            .lock()
-            .map(|l| {
-                l.iter()
-                    .filter(|w| !w.minimized)
-                    .map(|w| w.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        for id in visible {
-            refresh_thumbnail(&id);
+    // Keep a fresh thumbnail of whatever application is in front (async, off UI thread).
+    thread::spawn(|| {
+        ensure_desktop_entry();
+        loop {
+            thread::sleep(Duration::from_millis(2500));
+            let visible: Vec<String> = latest()
+                .lock()
+                .map(|l| {
+                    l.iter()
+                        .filter(|w| !w.minimized)
+                        .map(|w| w.id.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            for id in visible {
+                refresh_thumbnail(&id);
+            }
         }
     });
 
@@ -782,22 +819,11 @@ fn run_action(source: String) {
     });
 }
 
-/// Minimises every external application window (including dialogs/utility/secondary
-/// windows, clearing `keepAbove`), after taking fresh thumbnails of what is on screen.
+/// Minimises every external application window immediately (including dialogs/utility/secondary
+/// windows, clearing `keepAbove`). Thumbnails are captured asynchronously in the background
+/// while windows are active/unminimized so `go_home()` never stalls on `ScreenShot2`.
 pub fn go_home() {
     thread::spawn(|| {
-        let visible: Vec<String> = latest()
-            .lock()
-            .map(|l| {
-                l.iter()
-                    .filter(|w| !w.minimized)
-                    .map(|w| w.id.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
-        for id in visible {
-            refresh_thumbnail(&id);
-        }
         let pid = std::process::id();
         let name = format!("plasma-mobile-rust-home-{pid}");
         run_kwin_script(

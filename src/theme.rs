@@ -505,6 +505,30 @@ pub fn theme_stamp() -> (Option<SystemTime>, Option<SystemTime>, String) {
     (cfg_mtime, dir_mtime, active_theme_id())
 }
 
+/// Content-aware theme stamp: tracks the active theme ID plus `(filename, mtime, len)`
+/// of any `*.json` files in `~/.local/share/rustma/themes/`.
+///
+/// Unlike raw `plasmamobilerc` mtime, this ignores unrelated writes to other groups
+/// (layout, DND, rotation, etc.) so self-writes never cause reload loops.
+pub fn theme_content_stamp() -> (String, Vec<(String, Option<SystemTime>, u64)>) {
+    let mut json_files: Vec<(String, Option<SystemTime>, u64)> = fs::read_dir(custom_themes_dir())
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !name.to_ascii_lowercase().ends_with(".json") {
+                return None;
+            }
+            let meta = entry.metadata().ok()?;
+            Some((name, meta.modified().ok(), meta.len()))
+        })
+        .collect();
+    json_files.sort_by(|a, b| a.0.cmp(&b.0));
+    (active_theme_id(), json_files)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

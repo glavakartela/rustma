@@ -14,19 +14,26 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::{folio_ui, halcyon_ui, icontheme, keyboard_ui, navbar_ui, overlay_ui, recents, shellbackend, svgicon};
 
-/// Registers a Linux inotify watcher over `plasmamobilerc`'s config directory
-/// and the custom JSON themes directory (0% idle CPU, zero polling timers).
+/// Registers a Linux inotify watcher over `plasmamobilerc` / `kdeglobals` in the config
+/// directory and `*.json` files in the custom themes directory (0% idle CPU, zero polling timers).
+/// Unrelated writes in `~/.config` (Firefox, KWin, PipeWire, ...) are ignored in-kernel/inotify.
 pub(crate) fn watch_config_and_themes(on_change: impl Fn() + Send + 'static) {
     let cfg_dir = plasma_mobile::appconfig::config_dir();
     let themes_dir = plasma_mobile::theme::custom_themes_dir();
     let _ = fs::create_dir_all(&cfg_dir);
     let _ = fs::create_dir_all(&themes_dir);
-    rustma_kit::inotify::watch_paths(vec![cfg_dir, themes_dir], on_change);
+    rustma_kit::inotify::watch_files(
+        vec![
+            (cfg_dir, vec!["plasmamobilerc".into(), "kdeglobals".into()]),
+            (themes_dir, vec!["*.json".into()]),
+        ],
+        on_change,
+    );
 }
 
 pub(crate) fn apply_shell_theme(window: &overlay_ui::Main, pal: &plasma_mobile::theme::ThemePalette) {
@@ -103,7 +110,9 @@ macro_rules! shell_glue {
             let popup_timer = Rc::new(slint::Timer::default());
 
             let state = window.global::<ShellState>();
-            apply_shell_theme(window, &plasma_mobile::theme::active_theme().to_palette());
+            let initial_pal = plasma_mobile::theme::active_theme().to_palette();
+            apply_shell_theme(window, &initial_pal);
+            let last_pal = Rc::new(RefCell::new(initial_pal));
             state.set_status_bar_height(plasma_mobile::appconfig::statusbar_height());
             state.set_user_name(shellbackend::current_user_name().into());
             state.set_tiles(ModelRc::from(tiles.clone()));
@@ -303,6 +312,7 @@ macro_rules! shell_glue {
                 let tile_signature = tile_signature.clone();
                 let out_dev_sig = out_dev_sig.clone();
                 let in_dev_sig = in_dev_sig.clone();
+                let last_pal = last_pal.clone();
                 let home_size = home_size.clone();
                 timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
                     let Some(ui) = weak.upgrade() else { return };
@@ -325,7 +335,10 @@ macro_rules! shell_glue {
                     }
                     if let Some(snap) = latest {
                         let pal = plasma_mobile::theme::active_theme().to_palette();
-                        apply_shell_theme(&ui, &pal);
+                        if *last_pal.borrow() != pal {
+                            *last_pal.borrow_mut() = pal;
+                            apply_shell_theme(&ui, &pal);
+                        }
                         let dark = !pal.is_light;
                         state.set_dark(dark);
                         state.set_dnd(backend.dnd());
@@ -607,7 +620,7 @@ impl KeyboardPanel {
             });
         }
         window.on_open_settings(|| {
-            shellbackend::open_settings("kcm_plasmakeyboard");
+            std::thread::spawn(|| shellbackend::open_settings("kcm_plasmakeyboard"));
         });
         let shown = Arc::new(AtomicBool::new(false));
         // Event-driven config & theme watch via Linux inotify (replaces 2s polling timer).
@@ -617,7 +630,29 @@ impl KeyboardPanel {
             let last_default_lang = last_default_lang.clone();
             let haptics_enabled = haptics_enabled.clone();
             let sound_enabled = sound_enabled.clone();
+            let last_stamp = Arc::new(Mutex::new((
+                plasma_mobile::theme::theme_content_stamp(),
+                plasma_mobile::appconfig::keyboard_config(),
+            )));
             watch_config_and_themes(move || {
+                let now = (
+                    plasma_mobile::theme::theme_content_stamp(),
+                    plasma_mobile::appconfig::keyboard_config(),
+                );
+                let changed = last_stamp
+                    .lock()
+                    .map(|mut prev| {
+                        if *prev != now {
+                            *prev = now;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(true);
+                if !changed {
+                    return;
+                }
                 let weak = weak.clone();
                 let shown_flag = shown_flag.clone();
                 let last_default_lang = last_default_lang.clone();
@@ -940,30 +975,6 @@ pub(crate) fn backdrop_image() -> Option<slint::Image> {
     Some(plasma_mobile::standalone::procedural_blurred_wallpaper_image(is_light))
 }
 
-#[derive(Clone)]
-pub(crate) struct ForegroundApp {
-    pub(crate) window_id: String,
-    pub(crate) storage_id: String,
-    #[allow(dead_code)]
-    pub(crate) app_name: String,
-    pub(crate) icon: slint::Image,
-    pub(crate) thumbnail: Option<slint::Image>,
-}
-
-pub(crate) fn thumb_image_for(window_id: &str) -> Option<slint::Image> {
-    if window_id.is_empty() {
-        return None;
-    }
-    recents::thumbnail(window_id).map(|(width, height, rgba)| {
-        let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
-        let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
-        slint::Image::from_rgba8(
-            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height),
-        )
-    })
-}
-
-
 /// Static icons of the shade, power menu, volume OSD and notification list,
 /// each rasterised at its exact logical display size (1:1 pixel match).
 pub(crate) fn load_shell_icons(ic: &mut shellbackend::IconCache, state: &overlay_ui::ShellState<'_>) {
@@ -1128,13 +1139,16 @@ pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
 
 
 pub(crate) fn launch_desktop_entry(storage_id: &str) {
-    if let Some(desktop_file) = find_desktop_file(storage_id) {
-        if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
-            eprintln!("Could not launch {storage_id}: {error}");
+    let storage_id = storage_id.to_owned();
+    std::thread::spawn(move || {
+        if let Some(desktop_file) = find_desktop_file(&storage_id) {
+            if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
+                eprintln!("Could not launch {storage_id}: {error}");
+            }
+        } else {
+            eprintln!("Could not find desktop entry: {storage_id}");
         }
-    } else {
-        eprintln!("Could not find desktop entry: {storage_id}");
-    }
+    });
 }
 
 

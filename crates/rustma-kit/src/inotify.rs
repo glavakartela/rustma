@@ -7,6 +7,7 @@
 //! Blocks in the kernel inside `libc::read()` with 0% CPU and zero timer wakeups
 //! while idle, and debounces rapid bursts (~120 ms) before invoking the callback.
 
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -18,6 +19,9 @@ const WATCH_MASK: u32 =
     libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_DELETE | libc::IN_ATTRIB;
 
 const DEBOUNCE_WINDOW: Duration = Duration::from_millis(120);
+
+#[repr(align(4))]
+struct AlignedBuf([u8; 4096]);
 
 struct OwnedInotifyFd(RawFd);
 
@@ -31,34 +35,109 @@ impl Drop for OwnedInotifyFd {
     }
 }
 
-/// Watches `dirs` (directories or files) for filesystem changes using Linux inotify
-/// and calls `on_change()` after debouncing bursts (~120 ms).
+fn matches_filter(name: &str, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    if name.is_empty() {
+        return false;
+    }
+    allowed.iter().any(|pattern| {
+        if let Some(suffix) = pattern.strip_prefix('*') {
+            !suffix.is_empty()
+                && name
+                    .to_ascii_lowercase()
+                    .ends_with(&suffix.to_ascii_lowercase())
+        } else {
+            name == pattern
+        }
+    })
+}
+
+fn buffer_has_matching_event(bytes: &[u8], filters: &HashMap<libc::c_int, Vec<String>>) -> bool {
+    let hdr_size = std::mem::size_of::<libc::inotify_event>();
+    let mut offset = 0usize;
+    while offset + hdr_size <= bytes.len() {
+        let ev = unsafe {
+            std::ptr::read_unaligned(bytes.as_ptr().add(offset) as *const libc::inotify_event)
+        };
+        let name_start = offset + hdr_size;
+        let name_end = (name_start + ev.len as usize).min(bytes.len());
+        offset = name_end;
+
+        if (ev.mask & libc::IN_Q_OVERFLOW) != 0 {
+            return true;
+        }
+        if (ev.mask & libc::IN_IGNORED) != 0 {
+            continue;
+        }
+        let Some(allowed) = filters.get(&ev.wd) else {
+            continue;
+        };
+        if allowed.is_empty() {
+            return true;
+        }
+        let raw_name = &bytes[name_start..name_end];
+        let nul_pos = raw_name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(raw_name.len());
+        let name = std::str::from_utf8(&raw_name[..nul_pos]).unwrap_or("");
+        if matches_filter(name, allowed) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Watches `(dir, allowed_filenames)` pairs using Linux inotify and calls `on_change()`
+/// after debouncing bursts (~120 ms), ONLY when a changed filename matches the directory's
+/// filter rules:
+/// - Empty `allowed` list: any event in that directory triggers `on_change`.
+/// - Entry starting with `"*"` (e.g. `"*.json"`): matches filenames ending with that suffix.
+/// - Otherwise: exact filename match (e.g. `"plasmamobilerc"`, `"kdeglobals"`).
 ///
 /// All inotify watches are registered synchronously before spawning the background
-/// daemon thread, so changes occurring immediately after `watch_paths()` returns
+/// daemon thread, so changes occurring immediately after `watch_files()` returns
 /// are never missed.
 ///
 /// If inotify initialization fails or none of the supplied paths can be watched,
 /// returns silently without spawning a thread.
-pub fn watch_paths(dirs: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
+pub fn watch_files(
+    specs: Vec<(PathBuf, Vec<String>)>,
+    on_change: impl Fn() + Send + 'static,
+) {
     let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
     if fd < 0 {
         return;
     }
     let owned_fd = OwnedInotifyFd(fd);
 
-    let mut watched_count = 0usize;
-    for path in dirs {
+    let mut filters: HashMap<libc::c_int, Vec<String>> = HashMap::new();
+    for (path, allowed) in specs {
         let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
             continue;
         };
         let wd = unsafe { libc::inotify_add_watch(owned_fd.0, c_path.as_ptr(), WATCH_MASK) };
         if wd >= 0 {
-            watched_count += 1;
+            filters
+                .entry(wd)
+                .and_modify(|existing| {
+                    if existing.is_empty() || allowed.is_empty() {
+                        existing.clear();
+                    } else {
+                        for item in &allowed {
+                            if !existing.contains(item) {
+                                existing.push(item.clone());
+                            }
+                        }
+                    }
+                })
+                .or_insert(allowed);
         }
     }
 
-    if watched_count == 0 {
+    if filters.is_empty() {
         return;
     }
 
@@ -67,15 +146,15 @@ pub fn watch_paths(dirs: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
         .spawn(move || {
             let _fd_guard = owned_fd;
             let fd = _fd_guard.0;
-            let mut buf = [0u8; 4096];
+            let mut buf = AlignedBuf([0u8; 4096]);
 
             loop {
                 // Sleep in the kernel until an inotify event arrives (0% CPU, zero timers).
                 let n = unsafe {
                     libc::read(
                         fd,
-                        buf.as_mut_ptr() as *mut libc::c_void,
-                        buf.len(),
+                        buf.0.as_mut_ptr() as *mut libc::c_void,
+                        buf.0.len(),
                     )
                 };
                 if n < 0 {
@@ -87,6 +166,10 @@ pub fn watch_paths(dirs: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
                 }
                 if n == 0 {
                     break;
+                }
+
+                if !buffer_has_matching_event(&buf.0[..n as usize], &filters) {
+                    continue;
                 }
 
                 // Debounce bursts (~120ms): drain any follow-up events that arrive within
@@ -125,8 +208,8 @@ pub fn watch_paths(dirs: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
                         let drained = unsafe {
                             libc::read(
                                 fd,
-                                buf.as_mut_ptr() as *mut libc::c_void,
-                                buf.len(),
+                                buf.0.as_mut_ptr() as *mut libc::c_void,
+                                buf.0.len(),
                             )
                         };
                         if drained <= 0 {
@@ -140,6 +223,20 @@ pub fn watch_paths(dirs: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
                 on_change();
             }
         });
+}
+
+/// Watches `dirs` (directories or files) for filesystem changes using Linux inotify
+/// and calls `on_change()` after debouncing bursts (~120 ms).
+///
+/// All inotify watches are registered synchronously before spawning the background
+/// daemon thread, so changes occurring immediately after `watch_paths()` returns
+/// are never missed.
+///
+/// If inotify initialization fails or none of the supplied paths can be watched,
+/// returns silently without spawning a thread.
+pub fn watch_paths(dirs: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
+    let specs = dirs.into_iter().map(|dir| (dir, Vec::new())).collect();
+    watch_files(specs, on_change);
 }
 
 #[cfg(test)]
@@ -199,5 +296,65 @@ mod tests {
     fn watch_paths_ignores_missing_directories_gracefully() {
         let missing = std::env::temp_dir().join("rustma-kit-definitely-nonexistent-dir-999999");
         watch_paths(vec![missing], || {});
+    }
+
+    #[test]
+    fn watch_files_ignores_unrelated_files_and_fires_on_allowed() {
+        let dir = unique_temp_dir("filtered");
+        let hits = Arc::new(AtomicUsize::new(0));
+        let (tx, rx) = mpsc::channel::<()>();
+
+        let hits_clone = Arc::clone(&hits);
+        watch_files(
+            vec![(
+                dir.clone(),
+                vec![
+                    "plasmamobilerc".to_string(),
+                    "kdeglobals".to_string(),
+                    "*.json".to_string(),
+                ],
+            )],
+            move || {
+                hits_clone.fetch_add(1, Ordering::SeqCst);
+                let _ = tx.send(());
+            },
+        );
+
+        // Unrelated files in the same directory must NOT trigger on_change.
+        fs::write(dir.join("firefox.sqlite"), b"noise").expect("write firefox.sqlite");
+        fs::write(dir.join("pipewire.conf"), b"noise").expect("write pipewire.conf");
+        fs::write(dir.join("kwinrc"), b"noise").expect("write kwinrc");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(260)).is_err(),
+            "unrelated files in watched directory must NOT trigger on_change"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+        // Allowed exact filename must trigger on_change.
+        fs::write(dir.join("plasmamobilerc"), b"[Theme]\nactiveTheme=nordic\n")
+            .expect("write plasmamobilerc");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(500)).is_ok(),
+            "expected allowed filename plasmamobilerc to trigger on_change"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // More unrelated noise must still be ignored.
+        fs::write(dir.join("other.tmp"), b"more noise").expect("write other.tmp");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(260)).is_err(),
+            "subsequent unrelated files must NOT trigger on_change"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+
+        // Allowed wildcard suffix (*.json) must trigger on_change.
+        fs::write(dir.join("custom-theme.json"), b"{}").expect("write custom-theme.json");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(500)).is_ok(),
+            "expected *.json glob to trigger on_change"
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

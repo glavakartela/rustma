@@ -269,29 +269,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = fs::create_dir_all(&cfg_dir);
         let _ = fs::create_dir_all(&themes_dir);
         let weak = window.as_weak();
-        let last_stamp = Arc::new(Mutex::new(plasma_mobile::theme::theme_stamp()));
-        rustma_kit::inotify::watch_paths(vec![cfg_dir, themes_dir], move || {
-            let now = plasma_mobile::theme::theme_stamp();
-            let changed = last_stamp
-                .lock()
-                .map(|mut prev| {
-                    if *prev != now {
-                        *prev = now;
-                        true
-                    } else {
-                        false
-                    }
-                })
-                .unwrap_or(true);
-            if changed {
-                let weak = weak.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        apply_keyboard_theme(&ui);
-                    }
-                });
-            }
-        });
+        let last_stamp = Arc::new(Mutex::new((
+            plasma_mobile::theme::theme_content_stamp(),
+            appconfig::keyboard_config(),
+        )));
+        rustma_kit::inotify::watch_files(
+            vec![
+                (cfg_dir, vec!["plasmamobilerc".into(), "kdeglobals".into()]),
+                (themes_dir, vec!["*.json".into()]),
+            ],
+            move || {
+                let now = (
+                    plasma_mobile::theme::theme_content_stamp(),
+                    appconfig::keyboard_config(),
+                );
+                let changed = last_stamp
+                    .lock()
+                    .map(|mut prev| {
+                        if *prev != now {
+                            *prev = now;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(true);
+                if changed {
+                    let weak = weak.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            let lang = Cell::new(Some(ui.get_language()));
+                            apply_keyboard_config(&ui, &lang);
+                        }
+                    });
+                }
+            },
+        );
     }
 
     // Open virtual uinput keyboard when running interactively (not in headless snapshot mode).
