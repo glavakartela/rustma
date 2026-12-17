@@ -1,0 +1,1460 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// On-screen keyboard for Plasma Mobile Rust.
+// Visual design & behaviour follow Plasma Keyboard / Maliit Breeze Dark:
+// - 7 language layouts (EN, RU, UK, DE, FR, ES, PL) + &123 / =\< symbols + Emoji layer
+// - Shift / Caps-Lock state machine + auto-capitalize after sentence punctuation & Enter
+// - Press key-magnifier bubble, long-press extended-character selector, long-press Globe layout picker
+// - Backspace auto-repeat, live settings (number hints, magnifier, auto-cap, height presets)
+
+export global KeyboardTheme {
+    in-out property <bool> is-light: false;
+    in-out property <color> bg: #1b1e20;
+    in-out property <color> key-bg: #292c30;
+    in-out property <color> key-pressed: #3e444b;
+    in-out property <color> action-bg: #232629;
+    in-out property <color> action-pressed: #353a40;
+    in-out property <color> popup-bg: #232629;
+    in-out property <color> border: #3b4046;
+    in-out property <color> text: #fcfcfc;
+    in-out property <color> hint: #a1a9b1;
+    in-out property <color> accent: #3daee9;
+    in-out property <color> accent-pressed: #2a95cc;
+    in-out property <color> on-accent: #ffffff;
+}
+
+struct KeySpec {
+    label: string,
+    shifted: string,
+    hint: string,
+    extended: [string],
+    extended-shifted: [string],
+}
+
+component CharKeyButton inherits Rectangle {
+    in property <string> label: "";
+    in property <string> hint: "";
+    in property <[string]> extended: [];
+    in property <bool> action-style: false;
+    in property <bool> active: false;
+    in property <bool> no-magnifier: false;
+    in property <bool> magnifier-enabled: true;
+    in property <length> key-height: 48px;
+    in property <length> font-size: 18px;
+    in property <int> font-weight: 400;
+    in property <color> text-color: KeyboardTheme.text;
+
+    callback committed(string);
+    callback magnifier-show(string, length, length);
+    callback magnifier-hide();
+    callback extended-open([string], length, length);
+
+    private property <bool> hold-triggered: false;
+    private property <bool> key-down: false;
+
+    height: root.key-height;
+    border-radius: 4px;
+    background: root.active
+        ? (touch.pressed ? KeyboardTheme.accent-pressed : KeyboardTheme.accent)
+        : root.action-style
+            ? (touch.pressed ? KeyboardTheme.action-pressed : KeyboardTheme.action-bg)
+            : (touch.pressed ? KeyboardTheme.key-pressed : KeyboardTheme.key-bg);
+    border-width: 1px;
+    border-color: root.active
+        ? KeyboardTheme.accent
+        : (touch.pressed ? KeyboardTheme.accent.transparentize(0.4) : KeyboardTheme.border.transparentize(0.35));
+
+    animate background { duration: 60ms; }
+
+    // Subtle 1px bottom bevel shadow
+    Rectangle {
+        x: 1px;
+        y: parent.height - 1px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: KeyboardTheme.is-light ? #00000024 : #00000055;
+    }
+
+    // Top-right hint annotation (e.g. 1..0 on top row, !? on '.')
+    if root.hint != "" : Text {
+        x: 0px;
+        y: 2px;
+        width: parent.width - 4px;
+        text: root.hint;
+        color: root.active ? KeyboardTheme.on-accent.transparentize(0.25) : KeyboardTheme.hint;
+        font-size: 9.5px;
+        font-weight: 400;
+        horizontal-alignment: right;
+        vertical-alignment: top;
+    }
+
+    Text {
+        x: 2px;
+        y: 0px;
+        width: parent.width - 4px;
+        height: parent.height;
+        text: root.label;
+        color: root.active ? KeyboardTheme.on-accent : root.text-color;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    hold-timer := Timer {
+        interval: 380ms;
+        running: root.key-down && !root.hold-triggered && root.extended.length > 0;
+        triggered => {
+            root.hold-triggered = true;
+            root.magnifier-hide();
+            root.extended-open(
+                root.extended,
+                root.absolute-position.x + root.width / 2,
+                root.absolute-position.y,
+            );
+        }
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.key-down = true;
+                    root.hold-triggered = false;
+                    if (root.magnifier-enabled && !root.no-magnifier && root.label != "") {
+                        root.magnifier-show(
+                            root.label,
+                            root.absolute-position.x + root.width / 2,
+                            root.absolute-position.y,
+                        );
+                    }
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    root.key-down = false;
+                    root.magnifier-hide();
+                }
+            }
+        }
+
+        clicked => {
+            if (!root.hold-triggered) {
+                root.committed(root.label);
+            }
+        }
+    }
+}
+
+component IconActionKey inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 20px;
+    in property <color> icon-color: KeyboardTheme.text;
+    in property <bool> active: false;
+    in property <bool> accent-style: false;
+    in property <bool> repeat-on-hold: false;
+    in property <length> key-height: 48px;
+    in property <duration> hold-interval: 380ms;
+
+    callback triggered();
+    callback long-pressed();
+
+    private property <bool> repeating: false;
+    private property <bool> long-fired: false;
+    private property <bool> lit: root.active || root.accent-style;
+
+    height: root.key-height;
+    border-radius: 4px;
+    background: root.lit
+        ? (touch.pressed ? KeyboardTheme.accent-pressed : KeyboardTheme.accent)
+        : (touch.pressed ? KeyboardTheme.action-pressed : KeyboardTheme.action-bg);
+    border-width: 1px;
+    border-color: root.lit
+        ? KeyboardTheme.accent
+        : (touch.pressed ? KeyboardTheme.accent.transparentize(0.4) : KeyboardTheme.border.transparentize(0.35));
+
+    animate background { duration: 60ms; }
+
+    Rectangle {
+        x: 1px;
+        y: parent.height - 1px;
+        width: parent.width - 2px;
+        height: 1px;
+        background: KeyboardTheme.is-light ? #00000024 : #00000055;
+    }
+
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        colorize: root.lit ? KeyboardTheme.on-accent : root.icon-color;
+        image-fit: contain;
+    }
+
+    // Initial hold delay before auto-repeat or long-press callback
+    hold-delay := Timer {
+        interval: root.hold-interval;
+        running: touch.pressed && !root.repeating && !root.long-fired;
+        triggered => {
+            if (root.repeat-on-hold) {
+                root.repeating = true;
+                root.triggered();
+            } else {
+                root.long-fired = true;
+                root.long-pressed();
+            }
+        }
+    }
+
+    // Fast repeat tick while held (65ms)
+    repeat-tick := Timer {
+        interval: 65ms;
+        running: touch.pressed && root.repeating;
+        triggered => {
+            root.triggered();
+        }
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    root.repeating = false;
+                    root.long-fired = false;
+                    if (root.repeat-on-hold) {
+                        root.triggered();
+                    }
+                } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                    root.repeating = false;
+                }
+            }
+        }
+
+        clicked => {
+            if (!root.repeat-on-hold && !root.long-fired) {
+                root.triggered();
+            }
+        }
+    }
+}
+
+export component VirtualKeyboard inherits Rectangle {
+    preferred-width: 360px;
+    preferred-height: root.kb-height + 6px;
+    background: transparent;
+
+    // Keyboard state:
+    // layer: 0 = letters, 1 = &123 symbols, 2 = =\< secondary symbols, 3 = Emoji
+    // shift-state: 0 = lowercase, 1 = shifted (single char), 2 = caps-lock
+    // language: 0 = EN, 1 = RU, 2 = UK, 3 = DE, 4 = FR, 5 = ES, 6 = PL
+    in-out property <int> layer: 0;
+    in-out property <int> shift-state: 1;
+    in-out property <int> language: 0;
+    in property <[int]> enabled-languages: [0, 1, 2];
+    in-out property <bool> lang-picker-visible: false;
+    in-out property <int> emoji-category: 0;
+
+    // Live keyboard settings (synced from [Keyboard] in ~/.config/plasmamobilerc)
+    in property <bool> show-number-hints: true;
+    in property <bool> magnifier-enabled: true;
+    in property <bool> auto-capitalize: true;
+    // 0 = Compact (212px), 1 = Normal (236px), 2 = Tall (264px)
+    in property <int> kb-height-preset: 1;
+
+    out property <string> layout-name: root.language-label(root.language);
+    out property <length> effective-height: root.kb-height + 6px;
+    in property <bool> show-gesture-pill: false;
+
+    // Magnifier bubble state (also controllable for headless preview/tests)
+    in-out property <bool> magnifier-visible: false;
+    in-out property <string> magnifier-text: "";
+    in-out property <length> magnifier-anchor-x: 0px;
+    in-out property <length> magnifier-anchor-y: 0px;
+
+    // Long-press extended characters popup state
+    in-out property <bool> extended-visible: false;
+    in-out property <[string]> extended-chars: [];
+    in-out property <length> extended-anchor-x: 0px;
+    in-out property <length> extended-anchor-y: 0px;
+
+    // Double-tap shift -> Caps Lock window & sentence auto-cap state
+    private property <bool> shift-double-tap-armed: false;
+    private property <bool> pending-sentence-cap: false;
+
+    // Keyboard panel dimensions driven by height preset
+    private property <length> gesture-clearance: 18px;
+    private property <length> kb-height: root.kb-height-preset == 0 ? 212px : (root.kb-height-preset == 2 ? 264px : 236px);
+    private property <length> key-h: root.kb-height-preset == 0 ? 42px : (root.kb-height-preset == 2 ? 55px : 48px);
+    private property <bool> is-shifted: root.shift-state > 0;
+
+    callback key-pressed(string);
+    callback language-changed(int);
+    callback hide-requested();
+    callback open-settings();
+
+    changed auto-capitalize => {
+        if (!root.auto-capitalize && root.shift-state == 1) {
+            root.shift-state = 0;
+        }
+    }
+
+    pure function language-label(id: int) -> string {
+        if (id == 1) { return "Русский"; }
+        if (id == 2) { return "Українська"; }
+        if (id == 3) { return "Deutsch"; }
+        if (id == 4) { return "Français"; }
+        if (id == 5) { return "Español"; }
+        if (id == 6) { return "Polski"; }
+        return "American English";
+    }
+
+    pure function language-code(id: int) -> string {
+        if (id == 1) { return "RU"; }
+        if (id == 2) { return "UK"; }
+        if (id == 3) { return "DE"; }
+        if (id == 4) { return "FR"; }
+        if (id == 5) { return "ES"; }
+        if (id == 6) { return "PL"; }
+        return "EN";
+    }
+
+    function next-enabled-language() -> int {
+        if (root.enabled-languages.length == 0) {
+            return root.language == 0 ? 1 : 0;
+        }
+        if (root.enabled-languages.length > 1 && root.enabled-languages[0] == root.language) { return root.enabled-languages[1]; }
+        if (root.enabled-languages.length > 2 && root.enabled-languages[1] == root.language) { return root.enabled-languages[2]; }
+        if (root.enabled-languages.length > 3 && root.enabled-languages[2] == root.language) { return root.enabled-languages[3]; }
+        if (root.enabled-languages.length > 4 && root.enabled-languages[3] == root.language) { return root.enabled-languages[4]; }
+        if (root.enabled-languages.length > 5 && root.enabled-languages[4] == root.language) { return root.enabled-languages[5]; }
+        if (root.enabled-languages.length > 6 && root.enabled-languages[5] == root.language) { return root.enabled-languages[6]; }
+        return root.enabled-languages[0];
+    }
+
+    // --- 0: American English (QWERTY) ---
+    private property <[KeySpec]> en-row1: [
+        { label: "q", shifted: "Q", hint: "1", extended: ["1"], extended-shifted: ["1"] },
+        { label: "w", shifted: "W", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "e", shifted: "E", hint: "3", extended: ["3", "è", "é", "ê", "ë", "€"], extended-shifted: ["3", "È", "É", "Ê", "Ë", "€"] },
+        { label: "r", shifted: "R", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "t", shifted: "T", hint: "5", extended: ["5", "þ"], extended-shifted: ["5", "Þ"] },
+        { label: "y", shifted: "Y", hint: "6", extended: ["6", "ý", "¥"], extended-shifted: ["6", "Ý", "¥"] },
+        { label: "u", shifted: "U", hint: "7", extended: ["7", "û", "ù", "ú", "ü"], extended-shifted: ["7", "Û", "Ù", "Ú", "Ü"] },
+        { label: "i", shifted: "I", hint: "8", extended: ["8", "î", "ï", "ì", "í"], extended-shifted: ["8", "Î", "Ï", "Ì", "Í"] },
+        { label: "o", shifted: "O", hint: "9", extended: ["9", "ö", "ô", "ò", "ó"], extended-shifted: ["9", "Ö", "Ô", "Ò", "Ó"] },
+        { label: "p", shifted: "P", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+    ];
+    private property <[KeySpec]> en-row2: [
+        { label: "a", shifted: "A", hint: "", extended: ["ä", "à", "â", "ª", "á", "å", "æ"], extended-shifted: ["Ä", "À", "Â", "ª", "Á", "Å", "Æ"] },
+        { label: "s", shifted: "S", hint: "", extended: ["ß", "$"], extended-shifted: ["$"] },
+        { label: "d", shifted: "D", hint: "", extended: ["ð"], extended-shifted: ["Ð"] },
+        { label: "f", shifted: "F", hint: "", extended: [], extended-shifted: [] },
+        { label: "g", shifted: "G", hint: "", extended: [], extended-shifted: [] },
+        { label: "h", shifted: "H", hint: "", extended: [], extended-shifted: [] },
+        { label: "j", shifted: "J", hint: "", extended: [], extended-shifted: [] },
+        { label: "k", shifted: "K", hint: "", extended: [], extended-shifted: [] },
+        { label: "l", shifted: "L", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> en-row3: [
+        { label: "z", shifted: "Z", hint: "", extended: [], extended-shifted: [] },
+        { label: "x", shifted: "X", hint: "", extended: [], extended-shifted: [] },
+        { label: "c", shifted: "C", hint: "", extended: ["ç"], extended-shifted: ["Ç"] },
+        { label: "v", shifted: "V", hint: "", extended: [], extended-shifted: [] },
+        { label: "b", shifted: "B", hint: "", extended: [], extended-shifted: [] },
+        { label: "n", shifted: "N", hint: "", extended: ["ñ"], extended-shifted: ["Ñ"] },
+        { label: "m", shifted: "M", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- 1: Русский (ЙЦУКЕН, 12/11/9 rows) ---
+    private property <[KeySpec]> ru-row1: [
+        { label: "й", shifted: "Й", hint: "1", extended: ["1"], extended-shifted: ["1"] },
+        { label: "ц", shifted: "Ц", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "у", shifted: "У", hint: "3", extended: ["3", "ў"], extended-shifted: ["3", "Ў"] },
+        { label: "к", shifted: "К", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "е", shifted: "Е", hint: "5", extended: ["5", "ё", "€"], extended-shifted: ["5", "Ё", "€"] },
+        { label: "н", shifted: "Н", hint: "6", extended: ["6"], extended-shifted: ["6"] },
+        { label: "г", shifted: "Г", hint: "7", extended: ["7"], extended-shifted: ["7"] },
+        { label: "ш", shifted: "Ш", hint: "8", extended: ["8"], extended-shifted: ["8"] },
+        { label: "щ", shifted: "Щ", hint: "9", extended: ["9"], extended-shifted: ["9"] },
+        { label: "з", shifted: "З", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+        { label: "х", shifted: "Х", hint: "", extended: [], extended-shifted: [] },
+        { label: "ъ", shifted: "Ъ", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> ru-row2: [
+        { label: "ф", shifted: "Ф", hint: "", extended: [], extended-shifted: [] },
+        { label: "ы", shifted: "Ы", hint: "", extended: [], extended-shifted: [] },
+        { label: "в", shifted: "В", hint: "", extended: [], extended-shifted: [] },
+        { label: "а", shifted: "А", hint: "", extended: [], extended-shifted: [] },
+        { label: "п", shifted: "П", hint: "", extended: [], extended-shifted: [] },
+        { label: "р", shifted: "Р", hint: "", extended: [], extended-shifted: [] },
+        { label: "о", shifted: "О", hint: "", extended: [], extended-shifted: [] },
+        { label: "л", shifted: "Л", hint: "", extended: [], extended-shifted: [] },
+        { label: "д", shifted: "Д", hint: "", extended: [], extended-shifted: [] },
+        { label: "ж", shifted: "Ж", hint: "", extended: [], extended-shifted: [] },
+        { label: "э", shifted: "Э", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> ru-row3: [
+        { label: "я", shifted: "Я", hint: "", extended: [], extended-shifted: [] },
+        { label: "ч", shifted: "Ч", hint: "", extended: [], extended-shifted: [] },
+        { label: "с", shifted: "С", hint: "", extended: [], extended-shifted: [] },
+        { label: "м", shifted: "М", hint: "", extended: [], extended-shifted: [] },
+        { label: "и", shifted: "И", hint: "", extended: ["і"], extended-shifted: ["І"] },
+        { label: "т", shifted: "Т", hint: "", extended: [], extended-shifted: [] },
+        { label: "ь", shifted: "Ь", hint: "", extended: [], extended-shifted: [] },
+        { label: "б", shifted: "Б", hint: "", extended: [], extended-shifted: [] },
+        { label: "ю", shifted: "Ю", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- 2: Українська (ЙЦУКЕН з ґ, є, і, ї, ') ---
+    private property <[KeySpec]> uk-row1: [
+        { label: "й", shifted: "Й", hint: "1", extended: ["1"], extended-shifted: ["1"] },
+        { label: "ц", shifted: "Ц", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "у", shifted: "У", hint: "3", extended: ["3"], extended-shifted: ["3"] },
+        { label: "к", shifted: "К", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "е", shifted: "Е", hint: "5", extended: ["5", "€"], extended-shifted: ["5", "€"] },
+        { label: "н", shifted: "Н", hint: "6", extended: ["6"], extended-shifted: ["6"] },
+        { label: "г", shifted: "Г", hint: "7", extended: ["7", "ґ", "₴"], extended-shifted: ["7", "Ґ", "₴"] },
+        { label: "ш", shifted: "Ш", hint: "8", extended: ["8"], extended-shifted: ["8"] },
+        { label: "щ", shifted: "Щ", hint: "9", extended: ["9"], extended-shifted: ["9"] },
+        { label: "з", shifted: "З", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+        { label: "х", shifted: "Х", hint: "", extended: [], extended-shifted: [] },
+        { label: "ї", shifted: "Ї", hint: "'", extended: ["'", "ʼ"], extended-shifted: ["'", "ʼ"] },
+    ];
+    private property <[KeySpec]> uk-row2: [
+        { label: "ф", shifted: "Ф", hint: "", extended: [], extended-shifted: [] },
+        { label: "і", shifted: "І", hint: "", extended: [], extended-shifted: [] },
+        { label: "в", shifted: "В", hint: "", extended: [], extended-shifted: [] },
+        { label: "а", shifted: "А", hint: "", extended: [], extended-shifted: [] },
+        { label: "п", shifted: "П", hint: "", extended: [], extended-shifted: [] },
+        { label: "р", shifted: "Р", hint: "", extended: [], extended-shifted: [] },
+        { label: "о", shifted: "О", hint: "", extended: [], extended-shifted: [] },
+        { label: "л", shifted: "Л", hint: "", extended: [], extended-shifted: [] },
+        { label: "д", shifted: "Д", hint: "", extended: [], extended-shifted: [] },
+        { label: "ж", shifted: "Ж", hint: "", extended: [], extended-shifted: [] },
+        { label: "є", shifted: "Є", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> uk-row3: [
+        { label: "я", shifted: "Я", hint: "", extended: [], extended-shifted: [] },
+        { label: "ч", shifted: "Ч", hint: "", extended: [], extended-shifted: [] },
+        { label: "с", shifted: "С", hint: "", extended: [], extended-shifted: [] },
+        { label: "м", shifted: "М", hint: "", extended: [], extended-shifted: [] },
+        { label: "и", shifted: "И", hint: "", extended: ["і", "ї"], extended-shifted: ["І", "Ї"] },
+        { label: "т", shifted: "Т", hint: "", extended: [], extended-shifted: [] },
+        { label: "ь", shifted: "Ь", hint: "", extended: ["'", "ʼ"], extended-shifted: ["'", "ʼ"] },
+        { label: "б", shifted: "Б", hint: "", extended: [], extended-shifted: [] },
+        { label: "ю", shifted: "Ю", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- 3: Deutsch (QWERTZ: q..p ü, a..l ö ä, y..m, extended ß) ---
+    private property <[KeySpec]> de-row1: [
+        { label: "q", shifted: "Q", hint: "1", extended: ["1"], extended-shifted: ["1"] },
+        { label: "w", shifted: "W", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "e", shifted: "E", hint: "3", extended: ["3", "è", "é", "ë", "ê", "€"], extended-shifted: ["3", "È", "É", "Ë", "Ê", "€"] },
+        { label: "r", shifted: "R", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "t", shifted: "T", hint: "5", extended: ["5", "þ"], extended-shifted: ["5", "Þ"] },
+        { label: "z", shifted: "Z", hint: "6", extended: ["6"], extended-shifted: ["6"] },
+        { label: "u", shifted: "U", hint: "7", extended: ["7", "ü", "ù", "ú", "û"], extended-shifted: ["7", "Ü", "Ù", "Ú", "Û"] },
+        { label: "i", shifted: "I", hint: "8", extended: ["8", "ì", "í", "î", "ï"], extended-shifted: ["8", "Ì", "Í", "Î", "Ï"] },
+        { label: "o", shifted: "O", hint: "9", extended: ["9", "ö", "ò", "ó", "ô", "ø"], extended-shifted: ["9", "Ö", "Ò", "Ó", "Ô", "Ø"] },
+        { label: "p", shifted: "P", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+        { label: "ü", shifted: "Ü", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> de-row2: [
+        { label: "a", shifted: "A", hint: "", extended: ["ä", "à", "á", "â", "å", "æ"], extended-shifted: ["Ä", "À", "Á", "Â", "Å", "Æ"] },
+        { label: "s", shifted: "S", hint: "", extended: ["ß", "ş", "$"], extended-shifted: ["ẞ", "Ş", "$"] },
+        { label: "d", shifted: "D", hint: "", extended: [], extended-shifted: [] },
+        { label: "f", shifted: "F", hint: "", extended: [], extended-shifted: [] },
+        { label: "g", shifted: "G", hint: "", extended: ["ğ"], extended-shifted: ["Ğ"] },
+        { label: "h", shifted: "H", hint: "", extended: [], extended-shifted: [] },
+        { label: "j", shifted: "J", hint: "", extended: [], extended-shifted: [] },
+        { label: "k", shifted: "K", hint: "", extended: [], extended-shifted: [] },
+        { label: "l", shifted: "L", hint: "", extended: ["ł", "£"], extended-shifted: ["Ł", "£"] },
+        { label: "ö", shifted: "Ö", hint: "", extended: [], extended-shifted: [] },
+        { label: "ä", shifted: "Ä", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> de-row3: [
+        { label: "y", shifted: "Y", hint: "", extended: ["ÿ", "¥"], extended-shifted: ["Ÿ", "¥"] },
+        { label: "x", shifted: "X", hint: "", extended: [], extended-shifted: [] },
+        { label: "c", shifted: "C", hint: "", extended: ["ç", "¢"], extended-shifted: ["Ç", "¢"] },
+        { label: "v", shifted: "V", hint: "", extended: [], extended-shifted: [] },
+        { label: "b", shifted: "B", hint: "", extended: [], extended-shifted: [] },
+        { label: "n", shifted: "N", hint: "", extended: ["ñ"], extended-shifted: ["Ñ"] },
+        { label: "m", shifted: "M", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- 4: Français (AZERTY: a..p, q..m, w..n + ç, extended é è ê ç à ù) ---
+    private property <[KeySpec]> fr-row1: [
+        { label: "a", shifted: "A", hint: "1", extended: ["1", "à", "â", "æ", "á", "ä"], extended-shifted: ["1", "À", "Â", "Æ", "Á", "Ä"] },
+        { label: "z", shifted: "Z", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "e", shifted: "E", hint: "3", extended: ["3", "é", "è", "ê", "ë", "€"], extended-shifted: ["3", "É", "È", "Ê", "Ë", "€"] },
+        { label: "r", shifted: "R", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "t", shifted: "T", hint: "5", extended: ["5"], extended-shifted: ["5"] },
+        { label: "y", shifted: "Y", hint: "6", extended: ["6", "ÿ", "¥"], extended-shifted: ["6", "Ÿ", "¥"] },
+        { label: "u", shifted: "U", hint: "7", extended: ["7", "ù", "û", "ú", "ü"], extended-shifted: ["7", "Ù", "Û", "Ú", "Ü"] },
+        { label: "i", shifted: "I", hint: "8", extended: ["8", "î", "ï", "ì", "í"], extended-shifted: ["8", "Î", "Ï", "Ì", "Í"] },
+        { label: "o", shifted: "O", hint: "9", extended: ["9", "ô", "œ", "ò", "ó"], extended-shifted: ["9", "Ô", "Œ", "Ò", "Ó"] },
+        { label: "p", shifted: "P", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+    ];
+    private property <[KeySpec]> fr-row2: [
+        { label: "q", shifted: "Q", hint: "", extended: [], extended-shifted: [] },
+        { label: "s", shifted: "S", hint: "", extended: ["ß", "$"], extended-shifted: ["$"] },
+        { label: "d", shifted: "D", hint: "", extended: ["ð"], extended-shifted: ["Ð"] },
+        { label: "f", shifted: "F", hint: "", extended: [], extended-shifted: [] },
+        { label: "g", shifted: "G", hint: "", extended: [], extended-shifted: [] },
+        { label: "h", shifted: "H", hint: "", extended: [], extended-shifted: [] },
+        { label: "j", shifted: "J", hint: "", extended: [], extended-shifted: [] },
+        { label: "k", shifted: "K", hint: "", extended: [], extended-shifted: [] },
+        { label: "l", shifted: "L", hint: "", extended: [], extended-shifted: [] },
+        { label: "m", shifted: "M", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> fr-row3: [
+        { label: "w", shifted: "W", hint: "", extended: [], extended-shifted: [] },
+        { label: "x", shifted: "X", hint: "", extended: [], extended-shifted: [] },
+        { label: "c", shifted: "C", hint: "", extended: ["ç"], extended-shifted: ["Ç"] },
+        { label: "v", shifted: "V", hint: "", extended: [], extended-shifted: [] },
+        { label: "b", shifted: "B", hint: "", extended: [], extended-shifted: [] },
+        { label: "n", shifted: "N", hint: "", extended: ["ñ"], extended-shifted: ["Ñ"] },
+        { label: "ç", shifted: "Ç", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- 5: Español (QWERTY with ñ on row 2, extended ¿ ¡ á é í ó ú ü) ---
+    private property <[KeySpec]> es-row1: [
+        { label: "q", shifted: "Q", hint: "1", extended: ["1"], extended-shifted: ["1"] },
+        { label: "w", shifted: "W", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "e", shifted: "E", hint: "3", extended: ["3", "é", "è", "ê", "ë", "€"], extended-shifted: ["3", "É", "È", "Ê", "Ë", "€"] },
+        { label: "r", shifted: "R", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "t", shifted: "T", hint: "5", extended: ["5"], extended-shifted: ["5"] },
+        { label: "y", shifted: "Y", hint: "6", extended: ["6", "ý", "ÿ"], extended-shifted: ["6", "Ý", "Ÿ"] },
+        { label: "u", shifted: "U", hint: "7", extended: ["7", "ú", "ü", "ù", "û"], extended-shifted: ["7", "Ú", "Ü", "Ù", "Û"] },
+        { label: "i", shifted: "I", hint: "8", extended: ["8", "í", "ì", "î", "ï"], extended-shifted: ["8", "Í", "Ì", "Î", "Ï"] },
+        { label: "o", shifted: "O", hint: "9", extended: ["9", "ó", "ò", "ô", "ö", "º"], extended-shifted: ["9", "Ó", "Ò", "Ô", "Ö", "º"] },
+        { label: "p", shifted: "P", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+    ];
+    private property <[KeySpec]> es-row2: [
+        { label: "a", shifted: "A", hint: "", extended: ["á", "à", "â", "ä", "ª"], extended-shifted: ["Á", "À", "Â", "Ä", "ª"] },
+        { label: "s", shifted: "S", hint: "", extended: ["ß", "$"], extended-shifted: ["$"] },
+        { label: "d", shifted: "D", hint: "", extended: [], extended-shifted: [] },
+        { label: "f", shifted: "F", hint: "", extended: [], extended-shifted: [] },
+        { label: "g", shifted: "G", hint: "", extended: [], extended-shifted: [] },
+        { label: "h", shifted: "H", hint: "", extended: [], extended-shifted: [] },
+        { label: "j", shifted: "J", hint: "", extended: [], extended-shifted: [] },
+        { label: "k", shifted: "K", hint: "", extended: [], extended-shifted: [] },
+        { label: "l", shifted: "L", hint: "", extended: [], extended-shifted: [] },
+        { label: "ñ", shifted: "Ñ", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> es-row3: [
+        { label: "z", shifted: "Z", hint: "", extended: [], extended-shifted: [] },
+        { label: "x", shifted: "X", hint: "", extended: [], extended-shifted: [] },
+        { label: "c", shifted: "C", hint: "", extended: ["ç"], extended-shifted: ["Ç"] },
+        { label: "v", shifted: "V", hint: "", extended: [], extended-shifted: [] },
+        { label: "b", shifted: "B", hint: "", extended: [], extended-shifted: [] },
+        { label: "n", shifted: "N", hint: "", extended: ["ñ"], extended-shifted: ["Ñ"] },
+        { label: "m", shifted: "M", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- 6: Polski (QWERTY with Polish extended ą ć ę ł ń ó ś ź ż) ---
+    private property <[KeySpec]> pl-row1: [
+        { label: "q", shifted: "Q", hint: "1", extended: ["1"], extended-shifted: ["1"] },
+        { label: "w", shifted: "W", hint: "2", extended: ["2"], extended-shifted: ["2"] },
+        { label: "e", shifted: "E", hint: "3", extended: ["3", "ę", "€"], extended-shifted: ["3", "Ę", "€"] },
+        { label: "r", shifted: "R", hint: "4", extended: ["4"], extended-shifted: ["4"] },
+        { label: "t", shifted: "T", hint: "5", extended: ["5"], extended-shifted: ["5"] },
+        { label: "y", shifted: "Y", hint: "6", extended: ["6"], extended-shifted: ["6"] },
+        { label: "u", shifted: "U", hint: "7", extended: ["7"], extended-shifted: ["7"] },
+        { label: "i", shifted: "I", hint: "8", extended: ["8"], extended-shifted: ["8"] },
+        { label: "o", shifted: "O", hint: "9", extended: ["9", "ó"], extended-shifted: ["9", "Ó"] },
+        { label: "p", shifted: "P", hint: "0", extended: ["0"], extended-shifted: ["0"] },
+    ];
+    private property <[KeySpec]> pl-row2: [
+        { label: "a", shifted: "A", hint: "", extended: ["ą"], extended-shifted: ["Ą"] },
+        { label: "s", shifted: "S", hint: "", extended: ["ś"], extended-shifted: ["Ś"] },
+        { label: "d", shifted: "D", hint: "", extended: [], extended-shifted: [] },
+        { label: "f", shifted: "F", hint: "", extended: [], extended-shifted: [] },
+        { label: "g", shifted: "G", hint: "", extended: [], extended-shifted: [] },
+        { label: "h", shifted: "H", hint: "", extended: [], extended-shifted: [] },
+        { label: "j", shifted: "J", hint: "", extended: [], extended-shifted: [] },
+        { label: "k", shifted: "K", hint: "", extended: [], extended-shifted: [] },
+        { label: "l", shifted: "L", hint: "", extended: ["ł"], extended-shifted: ["Ł"] },
+    ];
+    private property <[KeySpec]> pl-row3: [
+        { label: "z", shifted: "Z", hint: "", extended: ["ż", "ź"], extended-shifted: ["Ż", "Ź"] },
+        { label: "x", shifted: "X", hint: "", extended: [], extended-shifted: [] },
+        { label: "c", shifted: "C", hint: "", extended: ["ć"], extended-shifted: ["Ć"] },
+        { label: "v", shifted: "V", hint: "", extended: [], extended-shifted: [] },
+        { label: "b", shifted: "B", hint: "", extended: [], extended-shifted: [] },
+        { label: "n", shifted: "N", hint: "", extended: ["ń"], extended-shifted: ["Ń"] },
+        { label: "m", shifted: "M", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- Layer 1: &123 Numbers & Primary Symbols (exact Maliit Keyboard_symbols.qml) ---
+    private property <[KeySpec]> sym1-row1: [
+        { label: "1", shifted: "1", hint: "", extended: ["¹", "½", "⅓", "¼"], extended-shifted: ["1"] },
+        { label: "2", shifted: "2", hint: "", extended: ["²", "⅔"], extended-shifted: ["2"] },
+        { label: "3", shifted: "3", hint: "", extended: ["³", "¾"], extended-shifted: ["3"] },
+        { label: "4", shifted: "4", hint: "", extended: ["⁴"], extended-shifted: ["4"] },
+        { label: "5", shifted: "5", hint: "", extended: [], extended-shifted: [] },
+        { label: "6", shifted: "6", hint: "", extended: [], extended-shifted: [] },
+        { label: "7", shifted: "7", hint: "", extended: [], extended-shifted: [] },
+        { label: "8", shifted: "8", hint: "", extended: [], extended-shifted: [] },
+        { label: "9", shifted: "9", hint: "", extended: [], extended-shifted: [] },
+        { label: "0", shifted: "0", hint: "", extended: ["°"], extended-shifted: ["°"] },
+    ];
+    private property <[KeySpec]> sym1-row2: [
+        { label: "*", shifted: "*", hint: "", extended: ["★", "†"], extended-shifted: [] },
+        { label: "#", shifted: "#", hint: "", extended: [], extended-shifted: [] },
+        { label: "+", shifted: "+", hint: "", extended: ["±"], extended-shifted: [] },
+        { label: "-", shifted: "-", hint: "", extended: ["—", "–", "•"], extended-shifted: [] },
+        { label: "=", shifted: "=", hint: "", extended: ["≠", "≈", "∞"], extended-shifted: [] },
+        { label: "(", shifted: "(", hint: "", extended: ["[", "{", "<"], extended-shifted: [] },
+        { label: ")", shifted: ")", hint: "", extended: ["]", "}", ">"], extended-shifted: [] },
+        { label: "!", shifted: "!", hint: "", extended: ["¡"], extended-shifted: [] },
+        { label: "?", shifted: "?", hint: "", extended: ["¿"], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> sym1-row3: [
+        { label: "@", shifted: "@", hint: "", extended: [], extended-shifted: [] },
+        { label: "~", shifted: "~", hint: "", extended: [], extended-shifted: [] },
+        { label: "/", shifted: "/", hint: "", extended: [], extended-shifted: [] },
+        { label: "\\", shifted: "\\", hint: "", extended: [], extended-shifted: [] },
+        { label: "'", shifted: "'", hint: "", extended: ["‘", "’", "`"], extended-shifted: [] },
+        { label: ";", shifted: ";", hint: "", extended: [], extended-shifted: [] },
+        { label: ":", shifted: ":", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- Layer 2: =\< Secondary Symbols ---
+    private property <[KeySpec]> sym2-row1: [
+        { label: "€", shifted: "€", hint: "", extended: [], extended-shifted: [] },
+        { label: "£", shifted: "£", hint: "", extended: [], extended-shifted: [] },
+        { label: "$", shifted: "$", hint: "", extended: ["¢"], extended-shifted: [] },
+        { label: "¥", shifted: "¥", hint: "", extended: [], extended-shifted: [] },
+        { label: "₴", shifted: "₴", hint: "", extended: ["₹", "₽"], extended-shifted: [] },
+        { label: "%", shifted: "%", hint: "", extended: ["‰"], extended-shifted: [] },
+        { label: "<", shifted: "<", hint: "", extended: ["≤"], extended-shifted: [] },
+        { label: ">", shifted: ">", hint: "", extended: ["≥"], extended-shifted: [] },
+        { label: "[", shifted: "[", hint: "", extended: [], extended-shifted: [] },
+        { label: "]", shifted: "]", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> sym2-row2: [
+        { label: "`", shifted: "`", hint: "", extended: [], extended-shifted: [] },
+        { label: "^", shifted: "^", hint: "", extended: [], extended-shifted: [] },
+        { label: "|", shifted: "|", hint: "", extended: [], extended-shifted: [] },
+        { label: "_", shifted: "_", hint: "", extended: [], extended-shifted: [] },
+        { label: "§", shifted: "§", hint: "", extended: ["¶"], extended-shifted: [] },
+        { label: "{", shifted: "{", hint: "", extended: [], extended-shifted: [] },
+        { label: "}", shifted: "}", hint: "", extended: [], extended-shifted: [] },
+        { label: "¡", shifted: "¡", hint: "", extended: [], extended-shifted: [] },
+        { label: "¿", shifted: "¿", hint: "", extended: [], extended-shifted: [] },
+    ];
+    private property <[KeySpec]> sym2-row3: [
+        { label: "«", shifted: "«", hint: "", extended: [], extended-shifted: [] },
+        { label: "»", shifted: "»", hint: "", extended: [], extended-shifted: [] },
+        { label: "\"", shifted: "\"", hint: "", extended: ["“", "”", "„"], extended-shifted: [] },
+        { label: "“", shifted: "“", hint: "", extended: [], extended-shifted: [] },
+        { label: "”", shifted: "”", hint: "", extended: [], extended-shifted: [] },
+        { label: "„", shifted: "„", hint: "", extended: [], extended-shifted: [] },
+        { label: "&", shifted: "&", hint: "", extended: [], extended-shifted: [] },
+    ];
+
+    // --- Layer 3: Emoji rows by category (Smileys, Gestures, Hearts, Symbols) ---
+    private property <[string]> emoji-cat0-r1: ["😀", "😂", "😊", "😍", "😉", "😎", "😢", "😡"];
+    private property <[string]> emoji-cat0-r2: ["😅", "🤔", "😮", "😴", "🥳", "😇", "🤗", "😜"];
+    private property <[string]> emoji-cat0-r3: ["🙂", "🙃", "😭", "😱", "🤯", "🥺", "😁", "🤖"];
+
+    private property <[string]> emoji-cat1-r1: ["👍", "👎", "👏", "🙌", "🙏", "🤝", "👌", "✌️"];
+    private property <[string]> emoji-cat1-r2: ["👋", "🤚", "🤞", "💪", "☝️", "👉", "👈", "🫶"];
+    private property <[string]> emoji-cat1-r3: ["🤙", "🤟", "👊", "✊", "🫡", "👀", "🎉", "🔥"];
+
+    private property <[string]> emoji-cat2-r1: ["❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍"];
+    private property <[string]> emoji-cat2-r2: ["💖", "💗", "💓", "💕", "💞", "💘", "💝", "💔"];
+    private property <[string]> emoji-cat2-r3: ["✨", "⭐", "🌟", "💫", "🌸", "🌹", "☀️", "🌙"];
+
+    private property <[string]> emoji-cat3-r1: ["✅", "❌", "⚠️", "❓", "❗", "💯", "🎵", "🎶"];
+    private property <[string]> emoji-cat3-r2: ["☕", "🍕", "🎂", "🚀", "📱", "💻", "📷", "🎧"];
+    private property <[string]> emoji-cat3-r3: ["🏠", "🚗", "✈️", "⏰", "📅", "🔒", "🔑", "💡"];
+
+    private property <[string]> active-emoji-r1: root.emoji-category == 1 ? root.emoji-cat1-r1
+        : (root.emoji-category == 2 ? root.emoji-cat2-r1
+        : (root.emoji-category == 3 ? root.emoji-cat3-r1 : root.emoji-cat0-r1));
+    private property <[string]> active-emoji-r2: root.emoji-category == 1 ? root.emoji-cat1-r2
+        : (root.emoji-category == 2 ? root.emoji-cat2-r2
+        : (root.emoji-category == 3 ? root.emoji-cat3-r2 : root.emoji-cat0-r2));
+    private property <[string]> active-emoji-r3: root.emoji-category == 1 ? root.emoji-cat1-r3
+        : (root.emoji-category == 2 ? root.emoji-cat2-r3
+        : (root.emoji-category == 3 ? root.emoji-cat3-r3 : root.emoji-cat0-r3));
+
+    private property <[KeySpec]> active-row1: root.layer == 0
+        ? (root.language == 1 ? root.ru-row1
+            : root.language == 2 ? root.uk-row1
+            : root.language == 3 ? root.de-row1
+            : root.language == 4 ? root.fr-row1
+            : root.language == 5 ? root.es-row1
+            : root.language == 6 ? root.pl-row1
+            : root.en-row1)
+        : (root.layer == 1 ? root.sym1-row1 : root.sym2-row1);
+
+    private property <[KeySpec]> active-row2: root.layer == 0
+        ? (root.language == 1 ? root.ru-row2
+            : root.language == 2 ? root.uk-row2
+            : root.language == 3 ? root.de-row2
+            : root.language == 4 ? root.fr-row2
+            : root.language == 5 ? root.es-row2
+            : root.language == 6 ? root.pl-row2
+            : root.en-row2)
+        : (root.layer == 1 ? root.sym1-row2 : root.sym2-row2);
+
+    private property <[KeySpec]> active-row3: root.layer == 0
+        ? (root.language == 1 ? root.ru-row3
+            : root.language == 2 ? root.uk-row3
+            : root.language == 3 ? root.de-row3
+            : root.language == 4 ? root.fr-row3
+            : root.language == 5 ? root.es-row3
+            : root.language == 6 ? root.pl-row3
+            : root.en-row3)
+        : (root.layer == 1 ? root.sym1-row3 : root.sym2-row3);
+
+    private property <bool> is-cyrillic: root.language == 1 || root.language == 2;
+    private property <length> letter-font-size: (root.layer == 0 && root.is-cyrillic) ? 15px
+        : ((root.layer == 0 && root.language == 3) ? 16.5px : 18px);
+    private property <length> row1-spacing: (root.layer == 0 && (root.is-cyrillic || root.language == 3)) ? 2px : 4px;
+    private property <length> row2-spacing: (root.layer == 0 && (root.is-cyrillic || root.language == 3)) ? 2px
+        : ((root.layer == 0 && (root.language == 4 || root.language == 5)) ? 3px : 4px);
+    private property <length> row3-spacing: (root.layer == 0 && root.is-cyrillic) ? 2px : 4px;
+    private property <length> row2-inset: root.layer != 0 ? 17px
+        : (root.is-cyrillic || root.language == 3) ? 5px
+        : (root.language == 4 || root.language == 5) ? 0px
+        : 17px;
+    private property <float> side-action-stretch: (root.layer == 0 && root.is-cyrillic) ? 1.35 : 1.5;
+
+    function commit-char(ch: string) {
+        root.key-pressed(ch);
+        if (ch == "." || ch == "!" || ch == "?") {
+            root.pending-sentence-cap = true;
+        } else {
+            root.pending-sentence-cap = false;
+        }
+        if (root.layer == 0 && root.shift-state == 1) {
+            root.shift-state = 0;
+        }
+    }
+
+    function tap-shift() {
+        if (root.shift-double-tap-armed && root.shift-state != 2) {
+            root.shift-state = 2;
+            root.shift-double-tap-armed = false;
+        } else {
+            if (root.shift-state == 0) {
+                root.shift-state = 1;
+                root.shift-double-tap-armed = true;
+            } else {
+                root.shift-state = 0;
+                root.shift-double-tap-armed = false;
+            }
+        }
+    }
+
+    shift-double-tap-timer := Timer {
+        interval: 350ms;
+        running: root.shift-double-tap-armed;
+        triggered => {
+            root.shift-double-tap-armed = false;
+        }
+    }
+
+    // Tapping outside the keyboard dismisses popups or hides the keyboard.
+    if root.kb-height < root.height : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.height - root.kb-height;
+        background: transparent;
+
+        TouchArea {
+            clicked => {
+                if (root.lang-picker-visible) {
+                    root.lang-picker-visible = false;
+                } else if (root.extended-visible) {
+                    root.extended-visible = false;
+                } else {
+                    root.hide-requested();
+                }
+            }
+        }
+    }
+
+    // Main keyboard surface (docked at bottom)
+    kb-surface := Rectangle {
+        x: 0px;
+        y: max(0px, root.height - root.kb-height);
+        width: parent.width;
+        height: min(root.height, root.kb-height);
+        background: KeyboardTheme.bg;
+
+        // Subtle 1px top separator
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 1px;
+            background: KeyboardTheme.border;
+        }
+
+        VerticalLayout {
+            x: 4px;
+            y: 5px;
+            width: parent.width - 8px;
+            height: parent.height - 5px - root.gesture-clearance;
+            spacing: 5px;
+
+            // --- Letters / Symbols layers (0, 1, 2) ---
+            if root.layer != 3 : HorizontalLayout {
+                height: root.key-h;
+                spacing: root.row1-spacing;
+
+                for spec in root.active-row1 : CharKeyButton {
+                    key-height: root.key-h;
+                    label: (root.layer == 0 && root.is-shifted) ? spec.shifted : spec.label;
+                    hint: root.show-number-hints ? spec.hint : "";
+                    extended: (root.layer == 0 && root.is-shifted) ? spec.extended-shifted : spec.extended;
+                    magnifier-enabled: root.magnifier-enabled;
+                    font-size: root.letter-font-size;
+                    horizontal-stretch: 1;
+
+                    committed(ch) => { root.commit-char(ch); }
+                    magnifier-show(txt, ax, ay) => {
+                        root.magnifier-text = txt;
+                        root.magnifier-anchor-x = ax;
+                        root.magnifier-anchor-y = ay;
+                        root.magnifier-visible = true;
+                    }
+                    magnifier-hide => { root.magnifier-visible = false; }
+                    extended-open(chars, ax, ay) => {
+                        root.extended-chars = chars;
+                        root.extended-anchor-x = ax;
+                        root.extended-anchor-y = ay;
+                        root.extended-visible = true;
+                    }
+                }
+            }
+
+            if root.layer != 3 : Rectangle {
+                height: root.key-h;
+                background: transparent;
+
+                HorizontalLayout {
+                    x: root.row2-inset;
+                    y: 0px;
+                    width: parent.width - root.row2-inset * 2;
+                    height: parent.height;
+                    spacing: root.row2-spacing;
+
+                    for spec in root.active-row2 : CharKeyButton {
+                        key-height: root.key-h;
+                        label: (root.layer == 0 && root.is-shifted) ? spec.shifted : spec.label;
+                        hint: spec.hint;
+                        extended: (root.layer == 0 && root.is-shifted) ? spec.extended-shifted : spec.extended;
+                        magnifier-enabled: root.magnifier-enabled;
+                        font-size: root.letter-font-size;
+                        horizontal-stretch: 1;
+
+                        committed(ch) => { root.commit-char(ch); }
+                        magnifier-show(txt, ax, ay) => {
+                            root.magnifier-text = txt;
+                            root.magnifier-anchor-x = ax;
+                            root.magnifier-anchor-y = ay;
+                            root.magnifier-visible = true;
+                        }
+                        magnifier-hide => { root.magnifier-visible = false; }
+                        extended-open(chars, ax, ay) => {
+                            root.extended-chars = chars;
+                            root.extended-anchor-x = ax;
+                            root.extended-anchor-y = ay;
+                            root.extended-visible = true;
+                        }
+                    }
+                }
+            }
+
+            if root.layer != 3 : HorizontalLayout {
+                height: root.key-h;
+                spacing: root.row3-spacing;
+
+                if root.layer == 0 : IconActionKey {
+                    key-height: root.key-h;
+                    horizontal-stretch: root.side-action-stretch;
+                    icon: root.shift-state == 2
+                        ? @image-url("icons/shift-locked.png")
+                        : root.shift-state == 1
+                            ? @image-url("icons/shift-enabled.png")
+                            : @image-url("icons/shift-disabled.png");
+                    icon-size: 22px;
+                    active: root.shift-state > 0;
+                    triggered => { root.tap-shift(); }
+                    long-pressed => {
+                        root.shift-state = 2;
+                        root.shift-double-tap-armed = false;
+                    }
+                }
+
+                if root.layer != 0 : CharKeyButton {
+                    key-height: root.key-h;
+                    horizontal-stretch: 1.5;
+                    label: root.layer == 1 ? "=\\<" : "123";
+                    action-style: true;
+                    no-magnifier: true;
+                    font-size: 13px;
+                    font-weight: 500;
+                    committed(_) => {
+                        root.layer = root.layer == 1 ? 2 : 1;
+                    }
+                }
+
+                for spec in root.active-row3 : CharKeyButton {
+                    key-height: root.key-h;
+                    label: (root.layer == 0 && root.is-shifted) ? spec.shifted : spec.label;
+                    hint: spec.hint;
+                    extended: (root.layer == 0 && root.is-shifted) ? spec.extended-shifted : spec.extended;
+                    magnifier-enabled: root.magnifier-enabled;
+                    font-size: root.letter-font-size;
+                    horizontal-stretch: 1;
+
+                    committed(ch) => { root.commit-char(ch); }
+                    magnifier-show(txt, ax, ay) => {
+                        root.magnifier-text = txt;
+                        root.magnifier-anchor-x = ax;
+                        root.magnifier-anchor-y = ay;
+                        root.magnifier-visible = true;
+                    }
+                    magnifier-hide => { root.magnifier-visible = false; }
+                    extended-open(chars, ax, ay) => {
+                        root.extended-chars = chars;
+                        root.extended-anchor-x = ax;
+                        root.extended-anchor-y = ay;
+                        root.extended-visible = true;
+                    }
+                }
+
+                IconActionKey {
+                    key-height: root.key-h;
+                    horizontal-stretch: root.side-action-stretch;
+                    icon: @image-url("icons/backspace.png");
+                    icon-size: 22px;
+                    repeat-on-hold: true;
+                    triggered => {
+                        root.pending-sentence-cap = false;
+                        root.key-pressed("backspace");
+                    }
+                }
+            }
+
+            // --- Layer 3: Emoji Grid (Category strip + 3x8 Emoji grid) ---
+            if root.layer == 3 : VerticalLayout {
+                height: root.key-h * 3 + 10px;
+                spacing: 4px;
+
+                // Category tabs + Backspace
+                HorizontalLayout {
+                    height: 26px;
+                    spacing: 4px;
+
+                    for cat[idx] in ["Smileys", "Gestures", "Hearts", "Symbols"] : Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 4px;
+                        background: root.emoji-category == idx
+                            ? KeyboardTheme.accent
+                            : (cat-ta.pressed ? KeyboardTheme.action-pressed : KeyboardTheme.action-bg);
+                        border-width: 1px;
+                        border-color: root.emoji-category == idx ? KeyboardTheme.accent : KeyboardTheme.border.transparentize(0.35);
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: cat;
+                            color: root.emoji-category == idx ? KeyboardTheme.on-accent : KeyboardTheme.hint;
+                            font-size: 11px;
+                            font-weight: root.emoji-category == idx ? 600 : 400;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        cat-ta := TouchArea {
+                            clicked => {
+                                root.emoji-category = idx;
+                            }
+                        }
+                    }
+
+                    IconActionKey {
+                        key-height: 26px;
+                        width: 42px;
+                        icon: @image-url("icons/backspace.png");
+                        icon-size: 17px;
+                        repeat-on-hold: true;
+                        triggered => {
+                            root.pending-sentence-cap = false;
+                            root.key-pressed("backspace");
+                        }
+                    }
+                }
+
+                for emoji-row in [root.active-emoji-r1, root.active-emoji-r2, root.active-emoji-r3] : HorizontalLayout {
+                    vertical-stretch: 1;
+                    spacing: 4px;
+
+                    for emo in emoji-row : Rectangle {
+                        min-width: 0px;
+                        preferred-width: 0px;
+                        horizontal-stretch: 1;
+                        border-radius: 4px;
+                        background: emo-ta.pressed ? KeyboardTheme.key-pressed : KeyboardTheme.key-bg;
+                        border-width: 1px;
+                        border-color: emo-ta.pressed ? KeyboardTheme.accent : KeyboardTheme.border.transparentize(0.35);
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: emo;
+                            color: KeyboardTheme.text;
+                            font-family: "Noto Color Emoji";
+                            font-size: root.kb-height-preset == 0 ? 17px : 20px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        emo-ta := TouchArea {
+                            clicked => {
+                                root.key-pressed(emo);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Row 4: &123 | ☺ | Globe | , | Space | . (!?) | Hide | Return
+            HorizontalLayout {
+                height: root.key-h;
+                spacing: 3px;
+
+                // &123 / ABC toggle
+                CharKeyButton {
+                    key-height: root.key-h;
+                    horizontal-stretch: 1.3;
+                    label: root.layer == 0 ? "&123" : "ABC";
+                    action-style: true;
+                    no-magnifier: true;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    committed(_) => {
+                        root.layer = root.layer == 0 ? 1 : 0;
+                    }
+                }
+
+                // Emoji toggle key (☺)
+                CharKeyButton {
+                    key-height: root.key-h;
+                    horizontal-stretch: 0.85;
+                    label: "☺";
+                    action-style: true;
+                    active: root.layer == 3;
+                    no-magnifier: true;
+                    font-size: 17px;
+                    committed(_) => {
+                        root.layer = root.layer == 3 ? 0 : 3;
+                    }
+                }
+
+                // Language switcher (Globe icon: tap cycles enabled layouts, long-press opens picker)
+                IconActionKey {
+                    key-height: root.key-h;
+                    horizontal-stretch: 0.9;
+                    icon: @image-url("icons/globe.png");
+                    icon-size: 19px;
+                    icon-color: root.lang-picker-visible ? KeyboardTheme.on-accent : KeyboardTheme.hint;
+                    active: root.lang-picker-visible;
+                    hold-interval: 380ms;
+                    triggered => {
+                        root.language = root.next-enabled-language();
+                        if (root.layer == 3) {
+                            root.layer = 0;
+                        }
+                        root.language-changed(root.language);
+                        root.key-pressed("lang");
+                    }
+                    long-pressed => {
+                        root.extended-visible = false;
+                        root.magnifier-visible = false;
+                        root.lang-picker-visible = true;
+                    }
+                }
+
+                // Comma key (with extended punctuation on long-press)
+                CharKeyButton {
+                    key-height: root.key-h;
+                    horizontal-stretch: 0.8;
+                    label: ",";
+                    extended: ["'", "\"", ";", ":", "@", "&", "(", ")"];
+                    magnifier-enabled: root.magnifier-enabled;
+                    font-size: 18px;
+                    committed(ch) => { root.commit-char(ch); }
+                    magnifier-show(txt, ax, ay) => {
+                        root.magnifier-text = txt;
+                        root.magnifier-anchor-x = ax;
+                        root.magnifier-anchor-y = ay;
+                        root.magnifier-visible = true;
+                    }
+                    magnifier-hide => { root.magnifier-visible = false; }
+                    extended-open(chars, ax, ay) => {
+                        root.extended-chars = chars;
+                        root.extended-anchor-x = ax;
+                        root.extended-anchor-y = ay;
+                        root.extended-visible = true;
+                    }
+                }
+
+                // Spacebar labeled with active layout name
+                CharKeyButton {
+                    key-height: root.key-h;
+                    horizontal-stretch: 2.85;
+                    label: root.layout-name;
+                    no-magnifier: true;
+                    font-size: 11px;
+                    font-weight: 400;
+                    text-color: KeyboardTheme.hint;
+                    committed(_) => {
+                        root.key-pressed("space");
+                        if (root.layer == 1 || root.layer == 2) {
+                            root.layer = 0;
+                        }
+                        if (root.auto-capitalize && root.pending-sentence-cap && root.shift-state == 0) {
+                            root.shift-state = 1;
+                        }
+                        root.pending-sentence-cap = false;
+                    }
+                }
+
+                // Period key with "!?" hint and extended punctuation on long-press
+                CharKeyButton {
+                    key-height: root.key-h;
+                    horizontal-stretch: 0.8;
+                    label: ".";
+                    hint: "!?";
+                    extended: root.language == 5
+                        ? ["?", "!", "¿", "¡", "-", "_", "+", "%", "/"]
+                        : ["?", "!", "-", "_", "+", "%", "#", "/"];
+                    magnifier-enabled: root.magnifier-enabled;
+                    font-size: 18px;
+                    committed(ch) => { root.commit-char(ch); }
+                    magnifier-show(txt, ax, ay) => {
+                        root.magnifier-text = txt;
+                        root.magnifier-anchor-x = ax;
+                        root.magnifier-anchor-y = ay;
+                        root.magnifier-visible = true;
+                    }
+                    magnifier-hide => { root.magnifier-visible = false; }
+                    extended-open(chars, ax, ay) => {
+                        root.extended-chars = chars;
+                        root.extended-anchor-x = ax;
+                        root.extended-anchor-y = ay;
+                        root.extended-visible = true;
+                    }
+                }
+
+                // Hide keyboard icon key
+                IconActionKey {
+                    key-height: root.key-h;
+                    horizontal-stretch: 0.9;
+                    icon: @image-url("icons/hide-keyboard.png");
+                    icon-size: 19px;
+                    triggered => { root.hide-requested(); }
+                }
+
+                // Return / Enter icon key (accented)
+                IconActionKey {
+                    key-height: root.key-h;
+                    horizontal-stretch: 1.35;
+                    icon: @image-url("icons/enter.png");
+                    icon-size: 20px;
+                    accent-style: true;
+                    triggered => {
+                        root.key-pressed("enter");
+                        if (root.auto-capitalize && root.shift-state == 0) {
+                            root.shift-state = 1;
+                        }
+                        root.pending-sentence-cap = false;
+                    }
+                }
+            }
+        }
+
+        // Bottom gesture pill clearance area (optional pill indicator in standalone preview)
+        if root.show-gesture-pill : Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - 9px;
+            width: 84px;
+            height: 3.5px;
+            border-radius: 2px;
+            background: KeyboardTheme.text.transparentize(0.25);
+        }
+    }
+
+    // Press Key-Magnifier Popup (Maliit Magnifier.qml)
+    if root.magnifier-enabled && root.magnifier-visible && !root.extended-visible && !root.lang-picker-visible : Rectangle {
+        z: 50;
+        width: 44px;
+        height: 56px;
+        x: clamp(root.magnifier-anchor-x - self.width / 2, 4px, max(4px, root.width - self.width - 4px));
+        y: max(4px, root.magnifier-anchor-y - self.height - 4px);
+        border-radius: 6px;
+        background: KeyboardTheme.popup-bg;
+        border-width: 1px;
+        border-color: KeyboardTheme.accent;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: #00000090;
+        drop-shadow-offset-y: 3px;
+
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.magnifier-text;
+            color: KeyboardTheme.text;
+            font-size: 26px;
+            font-weight: 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Long-Press Extended Characters Selector Popup (Maliit ExtendedKeysSelector.qml)
+    if root.extended-visible && root.extended-chars.length > 0 && !root.lang-picker-visible : Rectangle {
+        z: 60;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        TouchArea {
+            clicked => {
+                root.extended-visible = false;
+            }
+        }
+
+        Rectangle {
+            private property <length> cell-w: 36px;
+            private property <length> popup-w: min(root.width - 8px, root.extended-chars.length * self.cell-w + 8px);
+            width: self.popup-w;
+            height: 46px;
+            x: clamp(root.extended-anchor-x - self.width / 2, 4px, max(4px, root.width - self.width - 4px));
+            y: max(4px, root.extended-anchor-y - self.height - 6px);
+            border-radius: 6px;
+            background: KeyboardTheme.popup-bg;
+            border-width: 1px;
+            border-color: KeyboardTheme.border;
+            drop-shadow-blur: 14px;
+            drop-shadow-color: #000000b0;
+            drop-shadow-offset-y: 4px;
+
+            HorizontalLayout {
+                padding: 4px;
+                spacing: 2px;
+
+                for ch[i] in root.extended-chars : Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 4px;
+                    background: ext-ta.pressed || ext-ta.has-hover
+                        ? KeyboardTheme.accent
+                        : (i == 0 ? KeyboardTheme.accent.transparentize(0.75) : transparent);
+
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: ch;
+                        color: (ext-ta.pressed || ext-ta.has-hover) ? KeyboardTheme.on-accent : KeyboardTheme.text;
+                        font-size: 18px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    ext-ta := TouchArea {
+                        clicked => {
+                            root.extended-visible = false;
+                            root.commit-char(ch);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Long-Press Globe Layout Picker Popup (floating above spacebar)
+    if root.lang-picker-visible : Rectangle {
+        z: 70;
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #00000048;
+
+        TouchArea {
+            clicked => {
+                root.lang-picker-visible = false;
+            }
+        }
+
+        picker-card := Rectangle {
+            private property <length> list-h: min(lang-list-col.preferred-height, max(64px, root.height - 96px));
+            width: min(244px, root.width - 24px);
+            height: picker-col.preferred-height;
+            x: (root.width - self.width) / 2;
+            y: clamp(
+                kb-surface.y + kb-surface.height - root.gesture-clearance - root.key-h - self.height - 8px,
+                6px,
+                max(6px, root.height - self.height - 6px)
+            );
+            border-radius: 8px;
+            background: KeyboardTheme.popup-bg;
+            border-width: 1px;
+            border-color: KeyboardTheme.border;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #000000cc;
+            drop-shadow-offset-y: 4px;
+
+            TouchArea {} // block backdrop dismiss
+
+            picker-col := VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+
+                Text {
+                    text: "Keyboard Layouts";
+                    color: KeyboardTheme.hint;
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    horizontal-alignment: left;
+                    vertical-alignment: center;
+                    height: 20px;
+                }
+
+                Flickable {
+                    height: picker-card.list-h;
+                    content-height: lang-list-col.preferred-height;
+                    content-width: self.width;
+
+                    lang-list-col := VerticalLayout {
+                        width: parent.width;
+                        spacing: 2px;
+
+                        for lang-id in root.enabled-languages : Rectangle {
+                            height: 30px;
+                            border-radius: 5px;
+                            background: lang-id == root.language
+                                ? KeyboardTheme.accent.transparentize(0.78)
+                                : (lang-ta.pressed ? KeyboardTheme.text.transparentize(0.85) : (lang-ta.has-hover ? KeyboardTheme.text.transparentize(0.92) : transparent));
+                            border-width: lang-id == root.language ? 1px : 0px;
+                            border-color: KeyboardTheme.accent.transparentize(0.5);
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 8px;
+
+                                Rectangle {
+                                    width: 24px;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 3px;
+                                    background: lang-id == root.language ? KeyboardTheme.accent : KeyboardTheme.key-bg;
+
+                                    Text {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text: root.language-code(lang-id);
+                                        color: lang-id == root.language ? KeyboardTheme.on-accent : KeyboardTheme.text;
+                                        font-size: 9.5px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.language-label(lang-id);
+                                    color: KeyboardTheme.text;
+                                    font-size: 12.5px;
+                                    font-weight: lang-id == root.language ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                if lang-id == root.language : Text {
+                                    text: "✓";
+                                    color: KeyboardTheme.accent;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            lang-ta := TouchArea {
+                                clicked => {
+                                    root.language = lang-id;
+                                    root.layer = 0;
+                                    root.lang-picker-visible = false;
+                                    root.language-changed(lang-id);
+                                    root.key-pressed("lang");
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: KeyboardTheme.border.transparentize(0.4);
+                }
+
+                Rectangle {
+                    height: 32px;
+                    border-radius: 5px;
+                    background: cfg-ta.pressed ? KeyboardTheme.text.transparentize(0.85) : (cfg-ta.has-hover ? KeyboardTheme.text.transparentize(0.92) : transparent);
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "⚙";
+                            color: KeyboardTheme.accent;
+                            font-size: 14px;
+                            vertical-alignment: center;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Keyboard Settings…";
+                            color: KeyboardTheme.text;
+                            font-size: 12.5px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    cfg-ta := TouchArea {
+                        clicked => {
+                            root.lang-picker-visible = false;
+                            root.open-settings();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
