@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Plasma 6 Breeze / KDE Kirigami 6 design tokens for Plasma Mobile Rust apps.
+// Reference: Kirigami 6 at 10pt Noto Sans (gridUnit = 18px).
+// Defaults match Breeze Dark; runtime theme loader updates these in-out tokens
+// from `~/.config/plasmamobilerc` (`[Theme] activeTheme`) or `RUSTMA_THEME`.
+
+export global Theme {
+    // Active theme polarity
+    in-out property <bool> is-light: false;
+
+    // Color palette (defaults = Breeze Dark)
+    in-out property <color> window-bg: #202326;
+    in-out property <color> view-bg: #141618;
+    in-out property <color> header-bg: #202326;
+    in-out property <color> card-bg: #232629;
+    in-out property <color> button-bg: #292c30;
+    in-out property <color> button-hover: #31363b;
+    in-out property <color> button-pressed: #363c42;
+    in-out property <color> border: #3e4349;
+    in-out property <color> separator: #3e4349;
+    in-out property <color> input-bg: #141618;
+
+    in-out property <color> text: #fcfcfc;
+    in-out property <color> secondary-text: #bdc3c7;
+    in-out property <color> disabled-text: #a1a9b1;
+
+    in-out property <color> highlight: #3daee9;
+    in-out property <color> highlight-pressed: #2d91cc;
+    in-out property <color> highlight-soft: #3daee92e;
+    in-out property <color> highlighted-text: #ffffff;
+    in-out property <color> positive: #27ae60;
+    in-out property <color> positive-pressed: #219150;
+    in-out property <color> warning: #fdbc4b;
+    in-out property <color> neutral: #f67400;
+    in-out property <color> negative: #da4453;
+    in-out property <color> negative-pressed: #bf3644;
+
+    // Kirigami metrics
+    out property <length> grid-unit: 18px;
+    out property <length> small-spacing: 4px;
+    out property <length> medium-spacing: 6px;
+    out property <length> large-spacing: 8px;
+    out property <length> corner-radius: 5px;
+    out property <length> header-height: 48px;
+
+    out property <length> icon-small: 16px;
+    out property <length> icon-small-medium: 22px;
+    out property <length> icon-medium: 32px;
+    out property <length> icon-large: 48px;
+
+    out property <length> font-small: 11px;
+    out property <length> font-body: 13.3px;
+    out property <length> font-subtitle: 15px;
+    out property <length> font-title: 18px;
+    out property <length> font-heading: 22px;
+
+    // Smooth Plasma 6 / Kirigami animation timings
+    out property <duration> press-duration: 90ms;
+    out property <duration> short-duration: 100ms;
+    out property <duration> long-duration: 200ms;
+    out property <duration> tab-duration: 220ms;
+    out property <duration> page-duration: 240ms;
+}

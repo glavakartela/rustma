@@ -1,0 +1,502 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Authentic KDE Plasma 6 Breeze Dark / Kirigami 6 reusable UI controls.
+import { Theme } from "Theme.slint";
+
+/// Exact Plasma 6 Breeze QQC2 SwitchIndicator matching
+/// /usr/lib/qt6/qml/org/kde/desktop/private/SwitchIndicator.qml:
+/// 36×18 outer bounds, inset 12px groove (radius 6px), 50%-alpha highlight fill,
+/// 18×18 circular handle:
+/// - Light theme: #fcfcfc handle on #d5d9dc groove
+/// - Dark theme:  #292c30 handle on #3c4045 groove
+export component SwitchIndicator inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+
+    private property <color> groove-bg: Theme.is-light ? #d5d9dc : #3c4045;
+    private property <color> frame-border: Theme.is-light ? #9ea7ae : #565b61;
+    private property <color> handle-bg: Theme.is-light
+        ? (touch.pressed ? #eef0f2 : #fcfcfc)
+        : (touch.pressed ? #34393f : #292c30);
+
+    width: 36px;
+    height: 18px;
+    background: transparent;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    // Inset 12px inactive groove
+    Rectangle {
+        x: 0px;
+        y: 3px;
+        width: parent.width;
+        height: 12px;
+        border-radius: 6px;
+        background: root.groove-bg;
+        border-width: 1px;
+        border-color: root.checked ? Theme.highlight : root.frame-border;
+
+        animate border-color { duration: 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    // Active track fill from left edge to handle center (50% alpha highlight)
+    Rectangle {
+        x: 1px;
+        y: 4px;
+        height: 10px;
+        width: max(0px, min(parent.width - 2px, handle.x + handle.width / 2 - 1px));
+        border-radius: 5px;
+        background: Theme.highlight.transparentize(0.45);
+        opacity: root.checked ? 1.0 : 0.0;
+
+        animate opacity { duration: 160ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    // Breeze 6 18x18 circular handle
+    handle := Rectangle {
+        width: 18px;
+        height: 18px;
+        y: 0px;
+        x: root.checked ? root.width - self.width : 0px;
+        border-radius: 9px;
+        background: root.handle-bg;
+        border-width: 1px;
+        border-color: (root.checked || touch.has-hover || touch.pressed) ? Theme.highlight : root.frame-border;
+
+        animate x { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate background, border-color { duration: 120ms; }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+/// Authentic Breeze Dark push button (5px radius, #292c30 bg, 1px #3e4349 border,
+/// #3daee9 border on hover/active, crisp 16px Breeze icon, 90ms press animation).
+export component BreezeButton inherits Rectangle {
+    in property <string> text: "";
+    in property <image> icon;
+    in property <bool> primary: false;
+    in property <bool> destructive: false;
+    in property <bool> positive: false;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <length> font-size: 13px;
+    in property <color> icon-tint: transparent;
+    callback clicked();
+
+    preferred-height: 34px;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    background: !root.enabled ? Theme.card-bg
+        : root.primary ? (touch.pressed ? Theme.highlight-pressed : touch.has-hover ? Theme.highlight : Theme.highlight-pressed)
+        : root.destructive ? (touch.pressed ? Theme.negative-pressed : touch.has-hover ? Theme.negative.transparentize(0.75) : Theme.negative.transparentize(0.84))
+        : root.positive ? (touch.pressed ? Theme.positive-pressed : touch.has-hover ? Theme.positive : Theme.positive-pressed)
+        : root.active ? Theme.highlight-soft
+        : touch.pressed ? Theme.button-pressed
+        : touch.has-hover ? Theme.button-hover
+        : Theme.button-bg;
+
+    border-color: !root.enabled ? Theme.separator
+        : root.primary ? Theme.highlight
+        : root.destructive ? (touch.pressed || touch.has-hover ? Theme.negative : Theme.negative.transparentize(0.45))
+        : root.positive ? (touch.pressed || touch.has-hover ? Theme.positive : Theme.positive.transparentize(0.35))
+        : (root.active || touch.pressed || touch.has-hover) ? Theme.highlight
+        : Theme.border;
+
+    animate background, border-color { duration: Theme.press-duration; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: root.text == "" ? 8px : 12px;
+        padding-right: root.text == "" ? 8px : 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 6px;
+        alignment: center;
+
+        if root.icon.width > 0 : Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            colorize: root.icon-tint != transparent ? root.icon-tint
+                : root.primary ? Theme.highlighted-text
+                : root.positive ? #ffffff
+                : root.destructive ? (Theme.is-light ? Theme.negative-pressed : #f28b96)
+                : root.active ? Theme.highlight
+                : Theme.text;
+        }
+
+        if root.text != "" : Text {
+            text: root.text;
+            color: root.primary ? Theme.highlighted-text
+                : root.positive ? #ffffff
+                : root.destructive ? (Theme.is-light ? Theme.negative-pressed : #f28b96)
+                : root.active ? Theme.highlight
+                : Theme.text;
+            font-size: root.font-size;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Authentic Breeze Dark toolbar icon button (5px radius, transparent idle, #3daee9 border on active/hover).
+export component BreezeToolButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 22px;
+    in property <color> icon-color: Theme.text;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <bool> destructive: false;
+    callback clicked();
+
+    width: 34px;
+    height: 34px;
+    border-radius: Theme.corner-radius;
+    border-width: 1px;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    background: !root.enabled ? transparent
+        : root.active ? Theme.highlight-soft
+        : touch.pressed ? (root.destructive ? Theme.negative.transparentize(0.8) : Theme.button-pressed)
+        : touch.has-hover ? Theme.button-bg
+        : transparent;
+
+    border-color: !root.enabled ? transparent
+        : root.active ? Theme.highlight
+        : touch.pressed ? (root.destructive ? Theme.negative : Theme.highlight)
+        : touch.has-hover ? Theme.border
+        : transparent;
+
+    animate background, border-color { duration: Theme.press-duration; easing: ease-out; }
+
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: root.active ? Theme.highlight
+            : root.destructive ? Theme.negative
+            : root.icon-color;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Authentic Kirigami InlineMessage banner (#292c30 bg, 1px accent border).
+export component InlineMessage inherits Rectangle {
+    in property <string> text: "";
+    in property <image> icon;
+    /// 0 = Information (#3daee9), 1 = Warning (#fdbc4b), 2 = Error (#da4453)
+    in property <int> message-type: 0;
+    in property <bool> shown: false;
+    in property <bool> show-close: true;
+    callback dismissed();
+
+    private property <color> accent: root.message-type == 0 ? Theme.highlight
+        : root.message-type == 2 ? Theme.negative
+        : Theme.warning;
+
+    height: root.shown ? max(40px, content-row.preferred-height + 12px) : 0px;
+    opacity: root.shown ? 1.0 : 0.0;
+    visible: self.height > 1px;
+    clip: true;
+    background: transparent;
+
+    animate height, opacity { duration: 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+
+    Rectangle {
+        x: 8px;
+        y: 6px;
+        width: parent.width - 16px;
+        height: max(0px, parent.height - 12px);
+        border-radius: Theme.corner-radius;
+        background: Theme.button-bg;
+        border-width: 1px;
+        border-color: root.accent;
+
+        content-row := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 8px;
+
+            if root.icon.width > 0 : Image {
+                source: root.icon;
+                width: 18px;
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                colorize: root.accent;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                color: Theme.text;
+                font-size: 12.5px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+
+            if root.show-close : Rectangle {
+                width: 26px;
+                height: 26px;
+                y: (parent.height - self.height) / 2;
+                border-radius: Theme.corner-radius;
+                background: cls.pressed ? Theme.button-pressed : transparent;
+
+                Text {
+                    text: "✕";
+                    color: Theme.disabled-text;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                cls := TouchArea {
+                    clicked => { root.dismissed(); }
+                }
+            }
+        }
+    }
+}
+
+/// Authentic Kirigami PlaceholderMessage empty state (muted 48px icon, title, subtitle, optional BreezeButton).
+export component PlaceholderMessage inherits Rectangle {
+    in property <image> icon;
+    in property <string> title: "";
+    in property <string> subtitle: "";
+    in property <string> action-text: "";
+    in property <image> action-icon;
+    callback action-clicked();
+
+    background: transparent;
+
+    VerticalLayout {
+        width: min(parent.width - 40px, 280px);
+        height: parent.height;
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        spacing: 8px;
+        alignment: center;
+
+        if root.icon.width > 0 : HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 48px;
+                height: 48px;
+                colorize: Theme.disabled-text;
+                opacity: 0.45;
+            }
+        }
+
+        if root.title != "" : Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.subtitle != "" : Text {
+            text: root.subtitle;
+            color: Theme.disabled-text;
+            font-size: 12.5px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.action-text != "" : HorizontalLayout {
+            padding-top: 6px;
+            alignment: center;
+            BreezeButton {
+                text: root.action-text;
+                icon: root.action-icon;
+                clicked => { root.action-clicked(); }
+            }
+        }
+    }
+}
+
+/// Authentic Kirigami FormCard container (#232629 bg, 1px #3e4349 border, 5px radius).
+export component FormCard inherits Rectangle {
+    border-radius: Theme.corner-radius;
+    background: Theme.card-bg;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    @children
+}
+
+export component FormSeparator inherits Rectangle {
+    height: 1px;
+    background: Theme.separator;
+}
+
+/// Authentic Kirigami NavigationTabBar item (#202326 bg, 2px #3daee9 top bar on active tab).
+export component NavTabItem inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    background: touch.pressed ? Theme.button-bg : transparent;
+    animate background { duration: Theme.press-duration; }
+
+    Rectangle {
+        y: 0px;
+        height: 2px;
+        width: root.selected ? parent.width - 16px : 0px;
+        x: (parent.width - self.width) / 2;
+        background: Theme.highlight;
+        opacity: root.selected ? 1.0 : 0.0;
+        animate width, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: 3px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 22px;
+                height: 22px;
+                colorize: root.selected ? Theme.highlight : Theme.disabled-text;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.highlight : Theme.disabled-text;
+            font-size: 11.5px;
+            font-weight: root.selected ? 600 : 400;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Breeze Dark single-line input box (works with both hardware keyboard and embedded VirtualKeyboard).
+export component BreezeInputBox inherits Rectangle {
+    in-out property <string> text: "";
+    in property <string> placeholder: "";
+    in property <bool> active: false;
+    in property <image> leading-icon;
+    callback tapped();
+    callback edited(string);
+    callback accepted(string);
+    callback cleared();
+
+    height: 36px;
+    border-radius: Theme.corner-radius;
+    background: Theme.input-bg;
+    border-width: 1px;
+    border-color: (root.active || ti.has-focus) ? Theme.highlight : Theme.border;
+    animate border-color { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 6px;
+
+        if root.leading-icon.width > 0 : Image {
+            source: root.leading-icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.disabled-text;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "" : Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                color: Theme.disabled-text;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            ti := TextInput {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                color: Theme.text;
+                font-size: 13px;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                changed has-focus => {
+                    if (self.has-focus) {
+                        root.tapped();
+                    }
+                }
+            }
+        }
+
+        if root.text != "" : Rectangle {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: clr.pressed ? Theme.button-pressed : transparent;
+
+            Text {
+                text: "✕";
+                color: Theme.disabled-text;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            clr := TouchArea {
+                clicked => {
+                    root.text = "";
+                    root.cleared();
+                    root.edited("");
+                }
+            }
+        }
+    }
+}
