@@ -70,11 +70,35 @@ export component RecentsView inherits Rectangle {
         opacity: 0.6 * root.progress;
     }
 
-    TouchArea {
+    backdrop-ta := TouchArea {
+        private property <length> down-x: 0px;
+        private property <length> down-y: 0px;
+        private property <bool> moved-far: false;
+
         width: parent.width;
         height: parent.height;
-        clicked => {
-            root.dismiss();
+
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.down-x = self.mouse-x;
+                self.down-y = self.mouse-y;
+                self.moved-far = false;
+            } else if (e.kind == PointerEventKind.up) {
+                if (!self.moved-far
+                    && abs(self.mouse-x - self.down-x) < 12px
+                    && abs(self.mouse-y - self.down-y) < 12px) {
+                    root.dismiss();
+                }
+            } else if (e.kind == PointerEventKind.cancel) {
+                self.moved-far = true;
+            }
+        }
+
+        moved => {
+            if (abs(self.mouse-x - self.down-x) >= 12px
+                || abs(self.mouse-y - self.down-y) >= 12px) {
+                self.moved-far = true;
+            }
         }
     }
 
@@ -255,7 +279,7 @@ export component RecentsView inherits Rectangle {
                             root.pos = clamp(round(root.pos), 0, max(0, root.count - 1));
                         }
                     } else {
-                        if (card.lift < -root.card-h * 0.25 || (card.vy < -10 && card.lift < -root.card-h * 0.08)) {
+                        if (card.lift < -root.card-h * 0.42 || (card.vy < -22 && card.lift < -root.card-h * 0.22)) {
                             card.dismissing = true;
                             card.lift = -root.height * 0.55;
                             closing-timer.restart();
@@ -272,8 +296,8 @@ export component RecentsView inherits Rectangle {
                 card.last-ax = self.absolute-position.x + self.mouse-x;
                 card.last-ay = self.absolute-position.y + self.mouse-y;
                 if (card.axis == 0
-                    && (abs(card.last-ax - card.start-ax) > 10px || abs(card.last-ay - card.start-ay) > 10px)) {
-                    card.axis = abs(card.last-ax - card.start-ax) > abs(card.last-ay - card.start-ay) ? 1 : 2;
+                    && (abs(card.last-ax - card.start-ax) > 18px || abs(card.last-ay - card.start-ay) > 18px)) {
+                    card.axis = abs(card.last-ay - card.start-ay) > abs(card.last-ax - card.start-ax) * 1.6 ? 2 : 1;
                 }
                 if (card.axis == 1) {
                     root.pos = clamp(card.start-pos - (card.last-ax - card.start-ax) / (root.card-w + root.gap),

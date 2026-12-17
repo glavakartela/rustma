@@ -221,9 +221,10 @@ export component FolioHomeScreen inherits Rectangle {
     private property <bool> in-settings: root.settings-progress > 0.5;
     private property <int> max-page: root.dragging ? root.page-count : root.page-count - 1;
     private property <length> label-height: 15px;
-    private property <length> fav-h:
-        max(Theme.grid-unit * 5, root.delegate-icon-size + Theme.small-spacing + root.label-height + Theme.grid-unit);
-    private property <length> fav-distance: max(Theme.grid-unit * 2 - root.bottom-margin, 0px);
+    private property <length> fav-h: root.show-favourites-labels
+        ? (root.delegate-icon-size + Theme.small-spacing + root.label-height + 20px)
+        : max(root.delegate-icon-size + 22px, 68px);
+    private property <length> fav-distance: root.bottom-margin > 0px ? 6px : 14px;
     private property <length> fav-y: root.height - root.bottom-margin - root.fav-distance - root.fav-h;
     private property <length> pages-x: root.left-margin;
     private property <length> pages-y: root.top-margin;
@@ -1234,9 +1235,9 @@ export component FolioHomeScreen inherits Rectangle {
 
             for app[i] in root.favorites : fav-icon := Rectangle {
                 x: root.fav-center + root.cell-w * (i - root.favorites.length / 2.0);
-                y: root.fav-y + (root.fav-h - root.cell-h) / 2;
+                y: root.fav-y;
                 width: root.cell-w;
-                height: root.cell-h;
+                height: root.fav-h;
                 background: transparent;
                 opacity: (root.dragging && root.drag-kind == 2 && root.drag-index == i) ? 0.0 : 1.0;
                 animate x { duration: Theme.long-duration; easing: ease-in-out; }
