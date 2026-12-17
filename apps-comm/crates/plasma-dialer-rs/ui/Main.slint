@@ -1,0 +1,1027 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeToolButton,
+    InlineMessage,
+    PlaceholderMessage,
+    FormCard,
+    NavTabItem,
+} from "Kirigami.slint";
+
+export struct CallLogRow {
+    id: string,
+    title: string,
+    number: string,
+    direction: int, // 0 = incoming, 1 = outgoing, 2 = missed
+    time-label: string,
+    duration-label: string,
+    initials: string,
+    avatar-color: color,
+}
+
+export struct DialerContactRow {
+    id: string,
+    name: string,
+    phone: string,
+    initials: string,
+    avatar-color: color,
+}
+
+component DialKey inherits Rectangle {
+    in property <string> digit;
+    in property <string> sub: "";
+    callback clicked(string);
+
+    background: transparent;
+
+    Rectangle {
+        x: touch.pressed ? 1px : 0px;
+        y: touch.pressed ? 1px : 0px;
+        width: parent.width - (touch.pressed ? 2px : 0px);
+        height: parent.height - (touch.pressed ? 2px : 0px);
+        border-radius: Theme.corner-radius;
+        background: touch.pressed ? #3daee936 : touch.has-hover ? Theme.button-hover : Theme.button-bg;
+        border-width: 1px;
+        border-color: (touch.pressed || touch.has-hover) ? Theme.highlight : Theme.border;
+        animate x, y, width, height, background, border-color {
+            duration: Theme.press-duration;
+            easing: ease-out;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+
+            Text {
+                text: root.digit;
+                color: Theme.text;
+                font-size: 25px;
+                font-weight: 400;
+                horizontal-alignment: center;
+            }
+
+            if root.sub != "" : Text {
+                text: root.sub;
+                color: Theme.disabled-text;
+                font-size: 9.5px;
+                font-weight: 600;
+                letter-spacing: 1.2px;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(root.digit); }
+    }
+}
+
+component CallActionTile inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    height: 74px;
+    border-radius: Theme.corner-radius;
+    background: root.active ? #3daee930
+        : touch.pressed ? Theme.button-pressed
+        : touch.has-hover ? Theme.button-hover
+        : Theme.button-bg;
+    border-width: 1px;
+    border-color: (root.active || touch.pressed || touch.has-hover) ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; easing: ease-out; }
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 22px;
+                height: 22px;
+                colorize: root.active ? Theme.highlight : Theme.text;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.highlight : Theme.secondary-text;
+            font-size: 12px;
+            font-weight: root.active ? 600 : 400;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Phone";
+    default-font-family: "Noto Sans";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    min-width: 300px;
+    min-height: 520px;
+    background: Theme.window-bg;
+
+    // 0 = Dialpad, 1 = History, 2 = Contacts
+    in-out property <int> active-tab: 0;
+    in-out property <string> dialed-number: "";
+    in-out property <string> formatted-number: "";
+    in-out property <bool> has-modem: false;
+
+    // Kirigami InlineMessage banner (e.g. "No cellular modem detected")
+    in-out property <bool> banner-visible: false;
+    in-out property <string> banner-text: "";
+
+    // T9 match banner
+    in-out property <bool> t9-has-match: false;
+    in-out property <string> t9-name: "";
+    in-out property <string> t9-phone: "";
+    in-out property <string> t9-initials: "";
+    in-out property <color> t9-color: Theme.highlight;
+
+    // History & Contacts models
+    in property <[CallLogRow]> call-history: [];
+    in property <[DialerContactRow]> contacts: [];
+    in-out property <string> contact-search: "";
+
+    // Active Call Screen overlay state (used for real ModemManager calls)
+    in-out property <bool> call-overlay-visible: false;
+    in-out property <string> call-peer-name: "";
+    in-out property <string> call-peer-number: "";
+    in-out property <string> call-peer-initials: "#";
+    in-out property <color> call-peer-color: Theme.highlight;
+    in-out property <string> call-status: "Calling…";
+    in-out property <string> call-timer: "00:00";
+    in-out property <bool> call-muted: false;
+    in-out property <bool> call-speaker: false;
+    in-out property <bool> call-held: false;
+    in-out property <bool> call-dtmf-open: false;
+    in-out property <string> call-dtmf-digits: "";
+
+    // Breeze icons
+    in property <image> icon-call-start;
+    in property <image> icon-call-start-big;
+    in property <image> icon-call-start-small;
+    in property <image> icon-call-stop;
+    in property <image> icon-history;
+    in property <image> icon-contacts;
+    in property <image> icon-contacts-small;
+    in property <image> icon-contacts-large;
+    in property <image> icon-backspace;
+    in property <image> icon-delete;
+    in property <image> icon-clear-history;
+    in property <image> icon-call-in;
+    in property <image> icon-call-out;
+    in property <image> icon-call-out-large;
+    in property <image> icon-call-missed;
+    in property <image> icon-mute;
+    in property <image> icon-mic;
+    in property <image> icon-keypad;
+    in property <image> icon-speaker;
+    in property <image> icon-hold;
+    in property <image> icon-add-call;
+    in property <image> icon-add-header;
+    in property <image> icon-search;
+    in property <image> icon-warning;
+
+    // Callbacks
+    callback dial-append(string);
+    callback dial-backspace();
+    callback dial-clear();
+    callback place-call(string);
+    callback hangup-call();
+    callback send-dtmf(string);
+    callback toggle-mute();
+    callback toggle-speaker();
+    callback toggle-hold();
+    callback delete-history-item(string);
+    callback clear-history();
+    callback search-contacts(string);
+    callback open-phonebook();
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami 48px Application Header (#202326 + 1px #3e4349 bottom border)
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                alignment: space-between;
+
+                Text {
+                    text: root.active-tab == 0 ? "Dialer"
+                        : root.active-tab == 1 ? "Call History"
+                        : "Contacts";
+                    color: Theme.text;
+                    font-size: 16px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: end;
+
+                    if root.active-tab == 1 && root.call-history.length > 0 : BreezeToolButton {
+                        icon: root.icon-clear-history;
+                        icon-size: 18px;
+                        destructive: true;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.clear-history(); }
+                    }
+
+                    if root.active-tab == 2 : BreezeToolButton {
+                        icon: root.icon-add-header;
+                        icon-size: 18px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.open-phonebook(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                width: parent.width;
+                background: Theme.separator;
+            }
+        }
+
+        // Authentic KDE Kirigami InlineMessage banner when no modem is detected
+        InlineMessage {
+            text: root.banner-text;
+            icon: root.icon-warning;
+            message-type: 1; // warning (#fdbc4b border on #292c30)
+            shown: root.banner-visible;
+            dismissed => { root.banner-visible = false; }
+        }
+
+        // Clipped Animated Tab Viewport
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: Theme.window-bg;
+
+            // ============================================================
+            // TAB 0: DIALPAD
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 0 ? 0px : -36px;
+                opacity: root.active-tab == 0 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.window-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    // Number display area + T9 match banner
+                    Rectangle {
+                        height: 144px;
+                        background: Theme.view-bg;
+
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 6px;
+                            alignment: space-between;
+
+                            // T9 Contact Match Card
+                            Rectangle {
+                                height: 42px;
+                                border-radius: Theme.corner-radius;
+                                background: root.t9-has-match ? Theme.card-bg : transparent;
+                                border-width: root.t9-has-match ? 1px : 0px;
+                                border-color: #3daee966;
+
+                                if root.t9-has-match : HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+
+                                    Rectangle {
+                                        width: 28px; height: 28px; y: 7px; border-radius: 14px;
+                                        background: root.t9-color;
+                                        Text {
+                                            text: root.t9-initials;
+                                            color: #ffffff;
+                                            font-size: 11.5px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 1;
+                                        Text {
+                                            text: root.t9-name;
+                                            color: Theme.text;
+                                            font-size: 13.5px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: root.t9-phone;
+                                            color: Theme.highlight;
+                                            font-size: 11.5px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    Image {
+                                        source: root.icon-call-start-small;
+                                        width: 16px; height: 16px;
+                                        y: 13px;
+                                        colorize: Theme.positive;
+                                    }
+                                }
+
+                                if root.t9-has-match : TouchArea {
+                                    clicked => { root.place-call(root.t9-phone); }
+                                }
+                            }
+
+                            // Dialed number readout
+                            HorizontalLayout {
+                                spacing: 6px;
+                                height: 60px;
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.formatted-number == "" ? "Enter number" : root.formatted-number;
+                                    color: root.formatted-number == "" ? #5a626a : Theme.text;
+                                    font-size: root.formatted-number == "" ? 21px : 32px;
+                                    font-weight: 300;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                if root.dialed-number != "" : Rectangle {
+                                    width: 32px; height: 32px; y: 14px; border-radius: Theme.corner-radius;
+                                    background: clr-num.pressed ? Theme.button-pressed : transparent;
+                                    border-width: 1px;
+                                    border-color: clr-num.pressed ? Theme.highlight : transparent;
+                                    Text {
+                                        text: "✕";
+                                        color: Theme.disabled-text;
+                                        font-size: 14px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    clr-num := TouchArea {
+                                        clicked => { root.dial-clear(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    // 3x4 Numeric Keypad + Circular Green Call Button Row
+                    VerticalLayout {
+                        vertical-stretch: 1;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 8px;
+                            DialKey { digit: "1"; sub: "∞"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "2"; sub: "ABC"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "3"; sub: "DEF"; clicked(d) => { root.dial-append(d); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 8px;
+                            DialKey { digit: "4"; sub: "GHI"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "5"; sub: "JKL"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "6"; sub: "MNO"; clicked(d) => { root.dial-append(d); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 8px;
+                            DialKey { digit: "7"; sub: "PQRS"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "8"; sub: "TUV"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "9"; sub: "WXYZ"; clicked(d) => { root.dial-append(d); } }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 8px;
+                            DialKey { digit: "*"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "0"; sub: "+"; clicked(d) => { root.dial-append(d); } }
+                            DialKey { digit: "#"; clicked(d) => { root.dial-append(d); } }
+                        }
+
+                        // Action Row: "+" Breeze button | Classic Circular Green Call Button | Backspace
+                        HorizontalLayout {
+                            height: 68px;
+                            spacing: 8px;
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                BreezeButton {
+                                    width: 48px; height: 42px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    text: "+";
+                                    font-size: 20px;
+                                    clicked => { root.dial-append("+"); }
+                                }
+                            }
+
+                            // Classic Circular Green Call Button (faithful to kde-orig/plasma-dialer)
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                Rectangle {
+                                    width: call-t.pressed && root.dialed-number != "" ? 60px : 62px;
+                                    height: call-t.pressed && root.dialed-number != "" ? 60px : 62px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: self.height / 2;
+                                    background: root.dialed-number == "" ? #27ae6066
+                                        : (call-t.pressed ? Theme.positive-pressed : Theme.positive);
+                                    animate width, height, background { duration: Theme.press-duration; easing: ease-out; }
+
+                                    Image {
+                                        source: root.icon-call-start-big;
+                                        width: 26px;
+                                        height: 26px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        colorize: #ffffff;
+                                    }
+
+                                    call-t := TouchArea {
+                                        enabled: root.dialed-number != "";
+                                        clicked => { root.place-call(root.dialed-number); }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                BreezeToolButton {
+                                    width: 48px; height: 42px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    icon: root.icon-backspace;
+                                    icon-size: 22px;
+                                    enabled: root.dialed-number != "";
+                                    clicked => { root.dial-backspace(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // TAB 1: CALL HISTORY
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 1 ? 0px : (1 < root.active-tab ? -36px : 36px);
+                opacity: root.active-tab == 1 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.view-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                if root.call-history.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-call-out-large;
+                    title: "No recent calls";
+                    subtitle: "Calls placed and received will appear here";
+                }
+
+                if root.call-history.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: hist-col.preferred-height;
+
+                    hist-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 8px;
+                        spacing: 6px;
+
+                        for entry in root.call-history : FormCard {
+                            height: 66px;
+                            background: row-touch.pressed ? Theme.button-hover : Theme.card-bg;
+                            border-color: row-touch.pressed ? Theme.highlight : Theme.border;
+                            animate background, border-color { duration: Theme.press-duration; }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 10px;
+
+                                Rectangle {
+                                    width: 40px; height: 40px; y: 13px; border-radius: 20px;
+                                    background: entry.avatar-color;
+                                    Text {
+                                        text: entry.initials;
+                                        color: #ffffff;
+                                        font-size: 14.5px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+
+                                    Text {
+                                        text: entry.title;
+                                        color: entry.direction == 2 ? Theme.negative : Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        Image {
+                                            source: entry.direction == 0 ? root.icon-call-in
+                                                : entry.direction == 1 ? root.icon-call-out
+                                                : root.icon-call-missed;
+                                            width: 14px;
+                                            height: 14px;
+                                            y: 2px;
+                                            colorize: entry.direction == 2 ? Theme.negative
+                                                : entry.direction == 0 ? Theme.positive
+                                                : Theme.highlight;
+                                        }
+                                        Text {
+                                            text: entry.number + " · " + entry.duration-label;
+                                            color: Theme.disabled-text;
+                                            font-size: 11.5px;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    Text {
+                                        text: entry.time-label;
+                                        color: Theme.disabled-text;
+                                        font-size: 11px;
+                                        horizontal-alignment: right;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        alignment: end;
+                                        BreezeToolButton {
+                                            width: 28px; height: 28px;
+                                            icon: root.icon-delete;
+                                            icon-size: 16px;
+                                            icon-color: Theme.disabled-text;
+                                            destructive: true;
+                                            clicked => { root.delete-history-item(entry.id); }
+                                        }
+                                        BreezeToolButton {
+                                            width: 28px; height: 28px;
+                                            icon: root.icon-call-start-small;
+                                            icon-size: 16px;
+                                            icon-color: Theme.positive;
+                                            clicked => { root.place-call(entry.number); }
+                                        }
+                                    }
+                                }
+                            }
+
+                            row-touch := TouchArea {
+                                clicked => { root.place-call(entry.number); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // TAB 2: CONTACTS
+            // ============================================================
+            Rectangle {
+                width: parent.width;
+                height: parent.height;
+                x: root.active-tab == 2 ? 0px : 36px;
+                opacity: root.active-tab == 2 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                background: Theme.window-bg;
+                animate x, opacity { duration: Theme.tab-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    // Breeze Search Bar
+                    Rectangle {
+                        height: 50px;
+                        background: Theme.window-bg;
+
+                        Rectangle {
+                            x: 10px; y: 7px;
+                            width: parent.width - 20px;
+                            height: 36px;
+                            border-radius: Theme.corner-radius;
+                            background: Theme.view-bg;
+                            border-width: 1px;
+                            border-color: search-inp.has-focus ? Theme.highlight : Theme.border;
+                            animate border-color { duration: Theme.press-duration; }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+
+                                Image {
+                                    source: root.icon-search;
+                                    width: 16px; height: 16px;
+                                    y: 10px;
+                                    colorize: Theme.disabled-text;
+                                }
+
+                                search-inp := TextInput {
+                                    horizontal-stretch: 1;
+                                    text <=> root.contact-search;
+                                    color: Theme.text;
+                                    font-size: 13.5px;
+                                    vertical-alignment: center;
+                                    edited => { root.search-contacts(self.text); }
+                                }
+                            }
+
+                            if root.contact-search == "" : Text {
+                                x: 34px; y: 0px;
+                                height: parent.height;
+                                text: "Search contacts…";
+                                color: Theme.disabled-text;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            height: 1px;
+                            width: parent.width;
+                            background: Theme.separator;
+                        }
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        background: Theme.view-bg;
+
+                        if root.contacts.length == 0 : PlaceholderMessage {
+                            width: parent.width;
+                            height: parent.height;
+                            icon: root.icon-contacts-large;
+                            title: root.contact-search == "" ? "No contacts" : "No matching contacts";
+                            subtitle: root.contact-search == "" ? "Add contacts in Phonebook or store vCards in ~/.local/share/contacts/" : "Try a different search query";
+                            action-text: root.contact-search == "" ? "Open Phonebook" : "";
+                            action-icon: root.icon-contacts-small;
+                            action-clicked => { root.open-phonebook(); }
+                        }
+
+                        if root.contacts.length > 0 : Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: cont-col.preferred-height;
+
+                            cont-col := VerticalLayout {
+                                width: parent.width;
+                                padding: 8px;
+                                spacing: 6px;
+
+                                for c in root.contacts : FormCard {
+                                    height: 60px;
+                                    background: ct.pressed ? Theme.button-hover : Theme.card-bg;
+                                    border-color: ct.pressed ? Theme.highlight : Theme.border;
+                                    animate background, border-color { duration: Theme.press-duration; }
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 12px;
+
+                                        Rectangle {
+                                            width: 38px; height: 38px; y: 11px; border-radius: 19px;
+                                            background: c.avatar-color;
+                                            Text {
+                                                text: c.initials;
+                                                color: #ffffff;
+                                                font-size: 14px;
+                                                font-weight: 700;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text {
+                                                text: c.name;
+                                                color: Theme.text;
+                                                font-size: 14px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: c.phone;
+                                                color: Theme.disabled-text;
+                                                font-size: 12px;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        BreezeToolButton {
+                                            width: 32px; height: 32px;
+                                            y: 14px;
+                                            icon: root.icon-call-start-small;
+                                            icon-size: 16px;
+                                            icon-color: Theme.positive;
+                                            clicked => { root.place-call(c.phone); }
+                                        }
+                                    }
+
+                                    ct := TouchArea {
+                                        clicked => { root.place-call(c.phone); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Kirigami NavigationTabBar (#202326, 1px #3e4349 top border, 2px #3daee9 top bar)
+        Rectangle { height: 1px; background: Theme.separator; }
+        Rectangle {
+            height: 56px;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                NavTabItem { label: "Dialpad"; icon: root.icon-call-start; selected: root.active-tab == 0; clicked => { root.active-tab = 0; } }
+                NavTabItem { label: "History"; icon: root.icon-history; selected: root.active-tab == 1; clicked => { root.active-tab = 1; } }
+                NavTabItem { label: "Contacts"; icon: root.icon-contacts; selected: root.active-tab == 2; clicked => { root.active-tab = 2; } }
+            }
+        }
+    }
+
+    // ============================================================
+    // FULL-SCREEN ACTIVE CALL OVERLAY (Smooth 240ms OutExpo slide-up + fade)
+    // ============================================================
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        y: root.call-overlay-visible ? 0px : 72px;
+        opacity: root.call-overlay-visible ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        background: @linear-gradient(180deg, #1b242c 0%, #141618 55%, #111315 100%);
+        animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            padding-left: 20px;
+            padding-right: 20px;
+            padding-top: 32px;
+            padding-bottom: 28px;
+            spacing: 14px;
+
+            // Caller Info + Status + Live Timer
+            VerticalLayout {
+                spacing: 6px;
+                alignment: center;
+
+                Text {
+                    text: root.call-peer-name;
+                    color: Theme.text;
+                    font-size: 24px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.call-peer-number != root.call-peer-name : Text {
+                    text: root.call-peer-number;
+                    color: Theme.secondary-text;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Text {
+                        text: root.call-status;
+                        color: root.call-held ? Theme.warning : Theme.highlight;
+                        font-size: 13px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: root.call-timer;
+                        color: Theme.text;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+                }
+            }
+
+            // Center Area: Animated transition between Large Circular Avatar and In-Call DTMF Keypad
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+
+                Rectangle {
+                    width: 132px;
+                    height: 132px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 66px;
+                    background: root.call-peer-color;
+                    border-width: 3px;
+                    border-color: #ffffff28;
+                    opacity: root.call-dtmf-open ? 0.0 : 1.0;
+                    visible: self.opacity > 0.01;
+                    animate opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                    Text {
+                        text: root.call-peer-initials;
+                        color: #ffffff;
+                        font-size: 46px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    y: root.call-dtmf-open ? 0px : 40px;
+                    opacity: root.call-dtmf-open ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
+                    animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        alignment: center;
+
+                        Text {
+                            text: root.call-dtmf-digits == "" ? "DTMF Keypad" : root.call-dtmf-digits;
+                            color: Theme.highlight;
+                            font-size: 16px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+
+                        HorizontalLayout {
+                            height: 46px; spacing: 8px;
+                            DialKey { digit: "1"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "2"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "3"; clicked(d) => { root.send-dtmf(d); } }
+                        }
+                        HorizontalLayout {
+                            height: 46px; spacing: 8px;
+                            DialKey { digit: "4"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "5"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "6"; clicked(d) => { root.send-dtmf(d); } }
+                        }
+                        HorizontalLayout {
+                            height: 46px; spacing: 8px;
+                            DialKey { digit: "7"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "8"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "9"; clicked(d) => { root.send-dtmf(d); } }
+                        }
+                        HorizontalLayout {
+                            height: 46px; spacing: 8px;
+                            DialKey { digit: "*"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "0"; clicked(d) => { root.send-dtmf(d); } }
+                            DialKey { digit: "#"; clicked(d) => { root.send-dtmf(d); } }
+                        }
+                    }
+                }
+            }
+
+            // 2x3 Breeze Dark Call Action Grid
+            VerticalLayout {
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    CallActionTile {
+                        label: root.call-muted ? "Unmute" : "Mute";
+                        icon: root.call-muted ? root.icon-mute : root.icon-mic;
+                        active: root.call-muted;
+                        clicked => { root.toggle-mute(); }
+                    }
+                    CallActionTile {
+                        label: "Keypad";
+                        icon: root.icon-keypad;
+                        active: root.call-dtmf-open;
+                        clicked => { root.call-dtmf-open = !root.call-dtmf-open; }
+                    }
+                    CallActionTile {
+                        label: "Speaker";
+                        icon: root.icon-speaker;
+                        active: root.call-speaker;
+                        clicked => { root.toggle-speaker(); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    CallActionTile {
+                        label: root.call-held ? "Resume" : "Hold";
+                        icon: root.icon-hold;
+                        active: root.call-held;
+                        clicked => { root.toggle-hold(); }
+                    }
+                    CallActionTile {
+                        label: "Add Call";
+                        icon: root.icon-add-call;
+                        clicked => {
+                            root.call-overlay-visible = false;
+                            root.active-tab = 0;
+                        }
+                    }
+                    CallActionTile {
+                        label: "Contacts";
+                        icon: root.icon-contacts;
+                        clicked => { root.open-phonebook(); }
+                    }
+                }
+            }
+
+            // Classic Circular Red Hang Up Button (#da4453)
+            HorizontalLayout {
+                alignment: center;
+                padding-top: 8px;
+
+                Rectangle {
+                    width: hang-t.pressed ? 64px : 66px;
+                    height: hang-t.pressed ? 64px : 66px;
+                    border-radius: self.height / 2;
+                    background: hang-t.pressed ? Theme.negative-pressed : Theme.negative;
+                    animate width, height, background { duration: Theme.press-duration; easing: ease-out; }
+
+                    Image {
+                        source: root.icon-call-stop;
+                        width: 28px;
+                        height: 28px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        colorize: #ffffff;
+                    }
+
+                    hang-t := TouchArea {
+                        clicked => { root.hangup-call(); }
+                    }
+                }
+            }
+        }
+    }
+}
