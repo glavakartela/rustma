@@ -1,0 +1,1747 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Authentic KDE Plasma Mobile KClock UI (Breeze Dark + Kirigami)
+
+export struct WorldClockItem {
+    id: string,
+    city: string,
+    region: string,
+    time-text: string,
+    subtitle: string,
+}
+
+export struct CityOption {
+    id: string,
+    city: string,
+    region: string,
+    offset-label: string,
+    already-added: bool,
+}
+
+export struct TimerItem {
+    id: int,
+    label: string,
+    remaining-text: string,
+    total-text: string,
+    progress: float,
+    running: bool,
+    ringing: bool,
+}
+
+export struct LapItem {
+    number: int,
+    split-text: string,
+    total-text: string,
+    is-best: bool,
+    is-worst: bool,
+}
+
+export struct AlarmItem {
+    id: int,
+    time-text: string,
+    label: string,
+    subtitle: string,
+    hour: int,
+    minute: int,
+    days-mask: int,
+    enabled: bool,
+}
+
+// Authentic KDE Breeze Dark Toggle Switch (40x20 groove + circular handle)
+component BreezeSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    callback toggled();
+
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.checked ? #3daee940 : #1b1e20;
+    border-width: 1px;
+    border-color: root.checked ? #3daee9 : #646c75;
+    animate background { duration: 120ms; easing: ease-out; }
+    animate border-color { duration: 120ms; easing: ease-out; }
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width : 0px;
+        y: 0px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: #292c30;
+        border-width: 1px;
+        border-color: root.checked ? #3daee9 : #8f99a3;
+        animate x { duration: 140ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate border-color { duration: 120ms; easing: ease-out; }
+    }
+
+    TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+// Authentic KDE Breeze Dark Flat ToolButton for Kirigami Page headers
+component HeaderIconButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> icon-color: #fcfcfc;
+    in property <bool> active: false;
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    border-radius: 5px;
+    background: ta.pressed ? #3daee940 : (root.active ? #3daee930 : (ta.has-hover ? #ffffff12 : transparent));
+    border-width: (ta.pressed || root.active) ? 1px : 0px;
+    border-color: #3daee9;
+    animate background { duration: 100ms; easing: ease-out; }
+    animate border-color { duration: 100ms; easing: ease-out; }
+
+    Image {
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: root.active ? #3daee9 : root.icon-color;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Authentic KDE Breeze Dark PushButton (5px radius, #292c30 / #3e4349 border)
+component BreezeButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 5px;
+    background: root.primary
+        ? (ta.pressed ? #2273a3 : (ta.has-hover ? #349ed8 : #2d91cc))
+        : root.danger
+            ? (ta.pressed ? #9e2d39 : (ta.has-hover ? #cc3c4b : #b93644))
+            : (ta.pressed ? #3daee940 : (ta.has-hover ? #31363b : #292c30));
+    border-width: 1px;
+    border-color: root.primary
+        ? #3daee9
+        : root.danger
+            ? #da4453
+            : (ta.pressed ? #3daee9 : (ta.has-hover ? #525962 : #3e4349));
+    animate background { duration: 100ms; easing: ease-out; }
+    animate border-color { duration: 100ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+
+        if root.has-icon : Rectangle {
+            width: 16px;
+            height: parent.height;
+            Image {
+                width: 16px;
+                height: 16px;
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: #fcfcfc;
+            }
+        }
+        Text {
+            text: root.label;
+            color: #fcfcfc;
+            font-size: 13px;
+            font-weight: root.primary ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Authentic Kirigami.PlaceholderMessage
+component PlaceholderMessage inherits Rectangle {
+    in property <image> icon;
+    in property <string> heading;
+    in property <string> explanation: "";
+    in property <string> action-label: "";
+    in property <image> action-icon;
+    in property <bool> has-action: false;
+    callback action-clicked();
+
+    background: transparent;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        alignment: center;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                width: 48px;
+                height: 48px;
+                source: root.icon;
+                colorize: #7f8c96;
+            }
+        }
+
+        Text {
+            text: root.heading;
+            color: #bdc3c7;
+            font-size: 16px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.explanation != "" : Text {
+            text: root.explanation;
+            color: #8e98a1;
+            font-size: 12.5px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        if root.has-action : HorizontalLayout {
+            alignment: center;
+            padding-top: 4px;
+            BreezeButton {
+                label: root.action-label;
+                has-icon: true;
+                icon: root.action-icon;
+                clicked => { root.action-clicked(); }
+            }
+        }
+    }
+}
+
+// Breeze SpinBox-style numeric stepper for Timer / Alarm dialogs
+component BreezeStepper inherits Rectangle {
+    in property <string> unit;
+    in property <int> value;
+    callback increment();
+    callback decrement();
+
+    height: 98px;
+    border-radius: 5px;
+    background: #141618;
+    border-width: 1px;
+    border-color: #3e4349;
+
+    VerticalLayout {
+        padding: 4px;
+        spacing: 3px;
+        alignment: center;
+
+        Rectangle {
+            height: 26px;
+            border-radius: 4px;
+            background: inc-ta.pressed ? #3daee940 : (inc-ta.has-hover ? #31363b : #292c30);
+            border-width: 1px;
+            border-color: inc-ta.pressed ? #3daee9 : #3e4349;
+            animate background { duration: 100ms; easing: ease-out; }
+
+            Text {
+                text: "+";
+                color: #fcfcfc;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            inc-ta := TouchArea { clicked => { root.increment(); } }
+        }
+
+        Text {
+            text: root.value < 10 ? "0" + root.value : "" + root.value;
+            color: #fcfcfc;
+            font-size: 22px;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+
+        Rectangle {
+            height: 26px;
+            border-radius: 4px;
+            background: dec-ta.pressed ? #3daee940 : (dec-ta.has-hover ? #31363b : #292c30);
+            border-width: 1px;
+            border-color: dec-ta.pressed ? #3daee9 : #3e4349;
+            animate background { duration: 100ms; easing: ease-out; }
+
+            Text {
+                text: "−";
+                color: #fcfcfc;
+                font-size: 15px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            dec-ta := TouchArea { clicked => { root.decrement(); } }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Clock";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    min-width: 300px;
+    min-height: 480px;
+    background: #202326;
+    default-font-family: "Noto Sans";
+
+    private property <bool> is-widescreen: root.width >= 540px;
+
+    // Icons populated from Breeze Dark in Rust
+    in property <image> icon-clock;
+    in property <image> icon-timers;
+    in property <image> icon-timers-lg;
+    in property <image> icon-stopwatch;
+    in property <image> icon-alarms;
+    in property <image> icon-alarms-lg;
+    in property <image> icon-add;
+    in property <image> icon-edit;
+    in property <image> icon-delete;
+    in property <image> icon-play;
+    in property <image> icon-pause;
+    in property <image> icon-reset;
+    in property <image> icon-lap;
+    in property <image> icon-globe;
+    in property <image> icon-close;
+    in property <image> icon-flag;
+
+    // Active tab: 0=Time, 1=Timers, 2=Stopwatch, 3=Alarms
+    in-out property <int> active-tab: 0;
+
+    // Ringing banner state
+    in property <bool> ringing-active: false;
+    in property <string> ringing-title: "";
+    in property <string> ringing-subtitle: "";
+    in property <bool> ringing-is-alarm: false;
+
+    // Time tab state
+    in property <string> current-time: "00:00:00";
+    in property <string> current-date: "";
+    in property <string> timezone-label: "";
+    in property <[WorldClockItem]> world-clocks: [];
+    in-out property <bool> time-edit-mode: false;
+    in-out property <bool> add-city-open: false;
+    in-out property <string> city-search: "";
+    in property <[CityOption]> city-options: [];
+
+    // Timers tab state
+    in property <[TimerItem]> timers: [];
+    in-out property <bool> add-timer-open: false;
+    in-out property <int> new-timer-hours: 0;
+    in-out property <int> new-timer-minutes: 5;
+    in-out property <int> new-timer-seconds: 0;
+    in-out property <string> new-timer-label: "";
+
+    // Stopwatch tab state (ClockDisplay.qml dual readout: "00:00." + "00")
+    in property <string> stopwatch-main: "00:00.";
+    in property <string> stopwatch-cs: "00";
+    in property <bool> stopwatch-running: false;
+    in property <bool> stopwatch-paused: false;
+    in property <[LapItem]> stopwatch-laps: [];
+
+    // Alarms tab state
+    in property <[AlarmItem]> alarms: [];
+    in-out property <bool> alarms-edit-mode: false;
+    in-out property <bool> alarm-sheet-open: false;
+    in-out property <int> editing-alarm-id: -1;
+    in-out property <int> edit-alarm-hour: 7;
+    in-out property <int> edit-alarm-minute: 30;
+    in-out property <string> edit-alarm-label: "";
+    in-out property <int> edit-alarm-days: 31;
+
+    // Callbacks
+    callback city-search-changed(string);
+    callback add-world-city(string);
+    callback remove-world-city(string);
+
+    callback add-preset-timer(int, string);
+    callback create-custom-timer(int, int, int, string);
+    callback toggle-timer(int);
+    callback add-timer-minute(int);
+    callback reset-timer(int);
+    callback delete-timer(int);
+
+    callback stopwatch-toggle();
+    callback stopwatch-lap();
+    callback stopwatch-reset();
+
+    callback toggle-alarm(int);
+    callback open-new-alarm();
+    callback open-edit-alarm(int);
+    callback save-alarm(int, int, int, string, int);
+    callback delete-alarm(int);
+    callback toggle-edit-day(int);
+
+    callback dismiss-ringing();
+    callback snooze-ringing();
+
+    private property <[string]> tab-titles: ["Time", "Timers", "Stopwatch", "Alarms"];
+
+    // Desktop/tablet sidebar (matches KClock Sidebar.qml when width >= 540px)
+    if root.is-widescreen : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 172px;
+        height: parent.height;
+        background: #232629;
+
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            padding: 8px;
+            spacing: 4px;
+            alignment: start;
+
+            Text {
+                text: "Clock";
+                color: #fcfcfc;
+                font-size: 16px;
+                font-weight: 600;
+                height: 36px;
+                vertical-alignment: center;
+            }
+
+            for idx in [0, 1, 2, 3] : Rectangle {
+                height: 38px;
+                border-radius: 5px;
+                background: root.active-tab == idx ? #3daee930 : (side-ta.has-hover ? #ffffff0e : transparent);
+                border-width: root.active-tab == idx ? 1px : 0px;
+                border-color: #3daee9;
+                animate background { duration: 100ms; easing: ease-out; }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 22px;
+                        height: parent.height;
+                        Image {
+                            width: 22px;
+                            height: 22px;
+                            x: 0px;
+                            y: (parent.height - self.height) / 2;
+                            source: idx == 0 ? root.icon-clock : idx == 1 ? root.icon-timers : idx == 2 ? root.icon-stopwatch : root.icon-alarms;
+                            colorize: root.active-tab == idx ? #3daee9 : #fcfcfc;
+                        }
+                    }
+                    Text {
+                        text: root.tab-titles[idx];
+                        color: root.active-tab == idx ? #3daee9 : #fcfcfc;
+                        font-size: 13.5px;
+                        font-weight: root.active-tab == idx ? 600 : 400;
+                        vertical-alignment: center;
+                    }
+                }
+
+                side-ta := TouchArea {
+                    clicked => { root.active-tab = idx; }
+                }
+            }
+        }
+
+        Rectangle {
+            x: parent.width - 1px;
+            width: 1px;
+            height: parent.height;
+            background: #3e4349;
+        }
+    }
+
+    // Main content column
+    VerticalLayout {
+        x: root.is-widescreen ? 172px : 0px;
+        y: 0px;
+        width: root.is-widescreen ? parent.width - 172px : parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Page Header (48px, #202326, 1px #3e4349 bottom separator)
+        Rectangle {
+            height: 48px;
+            background: #202326;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 4px;
+
+                Text {
+                    text: root.tab-titles[root.active-tab];
+                    color: #fcfcfc;
+                    font-size: 18px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                if root.active-tab == 0 && root.world-clocks.length > 0 : HeaderIconButton {
+                    icon: root.icon-edit;
+                    active: root.time-edit-mode;
+                    clicked => { root.time-edit-mode = !root.time-edit-mode; }
+                }
+                if root.active-tab == 0 : HeaderIconButton {
+                    icon: root.icon-add;
+                    clicked => {
+                        root.city-search = "";
+                        root.city-search-changed("");
+                        root.add-city-open = true;
+                    }
+                }
+                if root.active-tab == 1 : HeaderIconButton {
+                    icon: root.icon-add;
+                    clicked => {
+                        root.new-timer-hours = 0;
+                        root.new-timer-minutes = 5;
+                        root.new-timer-seconds = 0;
+                        root.new-timer-label = "";
+                        root.add-timer-open = true;
+                    }
+                }
+                if root.active-tab == 3 && root.alarms.length > 0 : HeaderIconButton {
+                    icon: root.icon-edit;
+                    active: root.alarms-edit-mode;
+                    clicked => { root.alarms-edit-mode = !root.alarms-edit-mode; }
+                }
+                if root.active-tab == 3 : HeaderIconButton {
+                    icon: root.icon-add;
+                    clicked => { root.open-new-alarm(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: #3e4349;
+            }
+        }
+
+        // In-app ringing banner (Kirigami InlineMessage style)
+        if root.ringing-active : Rectangle {
+            height: 74px;
+            background: #351c21;
+            border-width: 1px;
+            border-color: #da4453;
+
+            HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                Image {
+                    width: 22px;
+                    height: 22px;
+                    source: root.ringing-is-alarm ? root.icon-alarms : root.icon-timers;
+                    colorize: #ff7a86;
+                    vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.ringing-title;
+                        color: #fcfcfc;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                    }
+                    Text {
+                        text: root.ringing-subtitle;
+                        color: #e6b8be;
+                        font-size: 12px;
+                    }
+                }
+
+                BreezeButton {
+                    label: root.ringing-is-alarm ? "Snooze" : "+1m";
+                    clicked => { root.snooze-ringing(); }
+                }
+                BreezeButton {
+                    label: "Dismiss";
+                    danger: true;
+                    clicked => { root.dismiss-ringing(); }
+                }
+            }
+        }
+
+        // Tab Viewport with smooth directional slide + opacity transitions
+        Rectangle {
+            vertical-stretch: 1;
+            background: #202326;
+            clip: true;
+
+            // ===================== TAB 0: TIME =====================
+            Rectangle {
+                x: root.active-tab == 0 ? 0px : -24px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.active-tab == 0 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                animate opacity { duration: 200ms; easing: ease-out; }
+
+                // Subtle Kirigami globe backdrop watermark (matches TimePage.qml)
+                Image {
+                    width: 220px;
+                    height: 220px;
+                    x: parent.width - 148px;
+                    y: parent.height - 150px;
+                    source: root.icon-globe;
+                    colorize: #ffffff;
+                    opacity: 0.06;
+                }
+
+                Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: max(parent.height, time-col.preferred-height + 24px);
+
+                    time-col := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 28px;
+                        padding-bottom: 24px;
+                        spacing: 18px;
+
+                        // Authentic KClock TimePage header: clean centered digital clock, NO box!
+                        VerticalLayout {
+                            spacing: 4px;
+                            alignment: center;
+
+                            Text {
+                                text: root.current-time;
+                                color: #d6e2ec;
+                                font-size: 46px;
+                                font-weight: 300;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: root.current-date;
+                                color: #fcfcfc;
+                                font-size: 13.5px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                            }
+
+                            Text {
+                                text: root.timezone-label;
+                                color: #a1a9b1;
+                                font-size: 12px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        // Subtle Kirigami horizontal separator
+                        Rectangle {
+                            height: 1px;
+                            background: #31363b;
+                        }
+
+                        // Empty state when no world clocks have been added by the user
+                        if root.world-clocks.length == 0 : PlaceholderMessage {
+                            height: 280px;
+                            icon: root.icon-globe;
+                            heading: "No locations added";
+                            explanation: "Add cities to track local time around the world.";
+                            has-action: true;
+                            action-label: "Add Location";
+                            action-icon: root.icon-add;
+                            action-clicked => {
+                                root.city-search = "";
+                                root.city-search-changed("");
+                                root.add-city-open = true;
+                            }
+                        }
+
+                        // Kirigami FormCard list for user-added world clocks
+                        if root.world-clocks.length > 0 : Rectangle {
+                            border-radius: 5px;
+                            background: #232629;
+                            border-width: 1px;
+                            border-color: #3e4349;
+
+                            VerticalLayout {
+                                spacing: 0px;
+
+                                for wc[idx] in root.world-clocks : Rectangle {
+                                    height: 66px;
+                                    background: transparent;
+
+                                    if idx > 0 : Rectangle {
+                                        x: 14px;
+                                        y: 0px;
+                                        width: parent.width - 28px;
+                                        height: 1px;
+                                        background: #31363b;
+                                    }
+
+                                    HorizontalLayout {
+                                        padding-left: 16px;
+                                        padding-right: 16px;
+                                        spacing: 10px;
+
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 3px;
+
+                                            Text {
+                                                text: wc.city;
+                                                color: #fcfcfc;
+                                                font-size: 14.5px;
+                                                font-weight: 600;
+                                            }
+                                            Text {
+                                                text: wc.subtitle;
+                                                color: #a1a9b1;
+                                                font-size: 12px;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: wc.time-text;
+                                            color: #cfd6dc;
+                                            font-size: 20px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+
+                                        if root.time-edit-mode : VerticalLayout {
+                                            alignment: center;
+                                            HeaderIconButton {
+                                                icon: root.icon-delete;
+                                                icon-color: #da4453;
+                                                clicked => { root.remove-world-city(wc.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===================== TAB 1: TIMERS =====================
+            Rectangle {
+                x: root.active-tab == 1 ? 0px : (1 < root.active-tab ? -24px : 24px);
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.active-tab == 1 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                animate opacity { duration: 200ms; easing: ease-out; }
+
+                if root.timers.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-timers-lg;
+                    heading: "No timers configured";
+                    has-action: true;
+                    action-label: "Add Timer";
+                    action-icon: root.icon-add;
+                    action-clicked => {
+                        root.new-timer-hours = 0;
+                        root.new-timer-minutes = 5;
+                        root.new-timer-seconds = 0;
+                        root.new-timer-label = "";
+                        root.add-timer-open = true;
+                    }
+                }
+
+                if root.timers.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: timers-col.preferred-height + 24px;
+
+                    timers-col := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        padding: 16px;
+                        spacing: 12px;
+
+                        for tm in root.timers : Rectangle {
+                            border-radius: 5px;
+                            background: tm.ringing ? #351c21 : #232629;
+                            border-width: 1px;
+                            border-color: tm.ringing ? #da4453 : (tm.running ? #3daee9 : #3e4349);
+                            animate border-color { duration: 150ms; easing: ease-out; }
+
+                            VerticalLayout {
+                                padding: 14px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: tm.label;
+                                        color: #fcfcfc;
+                                        font-size: 15px;
+                                        font-weight: 600;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    HeaderIconButton {
+                                        icon: root.icon-delete;
+                                        icon-color: #a1a9b1;
+                                        clicked => { root.delete-timer(tm.id); }
+                                    }
+                                }
+
+                                // Breeze ProgressBar + Remaining / Total labels (matches TimerListDelegate.qml)
+                                VerticalLayout {
+                                    spacing: 6px;
+
+                                    Rectangle {
+                                        height: 5px;
+                                        border-radius: 2.5px;
+                                        background: #141618;
+                                        border-width: 1px;
+                                        border-color: #31363b;
+                                        clip: true;
+
+                                        Rectangle {
+                                            x: 0px;
+                                            y: 0px;
+                                            height: parent.height;
+                                            width: parent.width * tm.progress;
+                                            border-radius: 2.5px;
+                                            background: tm.ringing ? #da4453 : #3daee9;
+                                            animate width { duration: 120ms; easing: ease-out; }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        Text {
+                                            text: tm.remaining-text;
+                                            color: tm.ringing ? #ff7a86 : (tm.running ? #3daee9 : #fcfcfc);
+                                            font-size: 26px;
+                                            font-weight: 300;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            text: tm.ringing ? "Time up" : tm.total-text;
+                                            color: tm.ringing ? #ff7a86 : #a1a9b1;
+                                            font-size: 13px;
+                                            font-weight: tm.ringing ? 600 : 400;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    BreezeButton {
+                                        horizontal-stretch: 2;
+                                        label: tm.ringing ? "Stop" : (tm.running ? "Pause" : "Start");
+                                        has-icon: true;
+                                        icon: tm.running ? root.icon-pause : root.icon-play;
+                                        primary: !tm.running && !tm.ringing;
+                                        danger: tm.ringing;
+                                        clicked => { root.toggle-timer(tm.id); }
+                                    }
+
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        label: "+1m";
+                                        clicked => { root.add-timer-minute(tm.id); }
+                                    }
+
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        label: "Reset";
+                                        has-icon: true;
+                                        icon: root.icon-reset;
+                                        clicked => { root.reset-timer(tm.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===================== TAB 2: STOPWATCH =====================
+            Rectangle {
+                x: root.active-tab == 2 ? 0px : (2 < root.active-tab ? -24px : 24px);
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.active-tab == 2 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                animate opacity { duration: 200ms; easing: ease-out; }
+
+                VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 28px;
+                    padding-bottom: 16px;
+                    spacing: 16px;
+
+                    // Authentic KClock ClockDisplay.qml: clean ExtraLight display, NO heavy box!
+                    Rectangle {
+                        height: 112px;
+                        background: transparent;
+
+                        TouchArea {
+                            clicked => { root.stopwatch-toggle(); }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 4px;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: root.stopwatch-main;
+                                    color: #fcfcfc;
+                                    font-size: 52px;
+                                    font-weight: 200;
+                                    vertical-alignment: bottom;
+                                }
+                                VerticalLayout {
+                                    alignment: end;
+                                    padding-bottom: 5px;
+                                    Text {
+                                        text: root.stopwatch-cs;
+                                        color: root.stopwatch-running ? #3daee9 : #a1a9b1;
+                                        font-size: 36px;
+                                        font-weight: 200;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: root.stopwatch-running ? "Running" : (root.stopwatch-paused ? "Paused" : "Tap time or Start to begin");
+                                color: root.stopwatch-running ? #3daee9 : #a1a9b1;
+                                font-size: 12px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    // Authentic Breeze buttons row
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        BreezeButton {
+                            horizontal-stretch: 2;
+                            height: 40px;
+                            label: root.stopwatch-running ? "Pause" : (root.stopwatch-paused ? "Resume" : "Start");
+                            has-icon: true;
+                            icon: root.stopwatch-running ? root.icon-pause : root.icon-play;
+                            primary: !root.stopwatch-running;
+                            clicked => { root.stopwatch-toggle(); }
+                        }
+
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            label: "Lap";
+                            has-icon: true;
+                            icon: root.icon-lap;
+                            clicked => { root.stopwatch-lap(); }
+                        }
+
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 40px;
+                            label: "Reset";
+                            has-icon: true;
+                            icon: root.icon-reset;
+                            clicked => { root.stopwatch-reset(); }
+                        }
+                    }
+
+                    // Laps table header (matches StopwatchPage.qml)
+                    if root.stopwatch-laps.length > 0 : Rectangle {
+                        height: 28px;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Text {
+                                text: "Lap";
+                                color: #a1a9b1;
+                                font-size: 12px;
+                                font-weight: 700;
+                                width: 68px;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "Lap Time";
+                                color: #a1a9b1;
+                                font-size: 12px;
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: "Total";
+                                color: #a1a9b1;
+                                font-size: 12px;
+                                font-weight: 700;
+                                width: 88px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: #3e4349;
+                        }
+                    }
+
+                    // Scrollable Laps list (clean flat Kirigami list)
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: laps-col.preferred-height;
+
+                        laps-col := VerticalLayout {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            spacing: 0px;
+
+                            for lap[idx] in root.stopwatch-laps : Rectangle {
+                                height: 42px;
+                                background: transparent;
+
+                                if idx > 0 : Rectangle {
+                                    x: 8px;
+                                    y: 0px;
+                                    width: parent.width - 16px;
+                                    height: 1px;
+                                    background: #2f343a;
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+
+                                    Rectangle {
+                                        width: 16px;
+                                        height: parent.height;
+                                        Image {
+                                            width: 15px;
+                                            height: 15px;
+                                            x: 0px;
+                                            y: (parent.height - self.height) / 2;
+                                            source: root.icon-flag;
+                                            colorize: lap.is-best ? #27ae60 : (lap.is-worst ? #da4453 : #3daee9);
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "#" + lap.number;
+                                        color: #fcfcfc;
+                                        font-size: 13.5px;
+                                        font-weight: 600;
+                                        width: 44px;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: "+" + lap.split-text;
+                                        color: lap.is-best ? #2ecc71 : (lap.is-worst ? #ff7a86 : #fcfcfc);
+                                        font-size: 13.5px;
+                                        horizontal-stretch: 1;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Text {
+                                        text: lap.total-text;
+                                        color: #3daee9;
+                                        font-size: 13.5px;
+                                        width: 88px;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ===================== TAB 3: ALARMS =====================
+            Rectangle {
+                x: root.active-tab == 3 ? 0px : 24px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                opacity: root.active-tab == 3 ? 1.0 : 0.0;
+                visible: self.opacity > 0.01;
+                animate x { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+                animate opacity { duration: 200ms; easing: ease-out; }
+
+                if root.alarms.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-alarms-lg;
+                    heading: "No alarms configured";
+                    has-action: true;
+                    action-label: "Add Alarm";
+                    action-icon: root.icon-add;
+                    action-clicked => { root.open-new-alarm(); }
+                }
+
+                if root.alarms.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: alarms-col.preferred-height + 24px;
+
+                    alarms-col := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        padding: 16px;
+                        spacing: 10px;
+
+                        for al in root.alarms : Rectangle {
+                            height: 76px;
+                            border-radius: 5px;
+                            background: al-ta.pressed ? #2c3137 : #232629;
+                            border-width: 1px;
+                            border-color: al.enabled ? #3e4349 : #31363b;
+                            animate background { duration: 100ms; easing: ease-out; }
+
+                            al-ta := TouchArea {
+                                clicked => { root.open-edit-alarm(al.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 14px;
+                                spacing: 10px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 3px;
+
+                                    Text {
+                                        text: al.time-text;
+                                        color: al.enabled ? #fcfcfc : #8a939c;
+                                        font-size: 22px;
+                                        font-weight: 700;
+                                    }
+                                    Text {
+                                        text: al.subtitle;
+                                        color: al.enabled ? #bdc3c7 : #7c848c;
+                                        font-size: 12.5px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    BreezeSwitch {
+                                        checked: al.enabled;
+                                        toggled => { root.toggle-alarm(al.id); }
+                                    }
+                                }
+
+                                if root.alarms-edit-mode : VerticalLayout {
+                                    alignment: center;
+                                    HeaderIconButton {
+                                        icon: root.icon-delete;
+                                        icon-color: #da4453;
+                                        clicked => { root.delete-alarm(al.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Mobile Bottom NavigationTabBar (matches KClock BottomToolbar.qml)
+        if !root.is-widescreen : Rectangle {
+            height: 56px;
+            background: #202326;
+
+            Rectangle {
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: #3e4349;
+            }
+
+            // Smoothly sliding active tab highlight bar
+            Rectangle {
+                x: (parent.width / 4) * root.active-tab + 10px;
+                y: 0px;
+                width: parent.width / 4 - 20px;
+                height: 2px;
+                background: #3daee9;
+                animate x { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+            }
+
+            HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                for idx in [0, 1, 2, 3] : Rectangle {
+                    horizontal-stretch: 1;
+                    background: tab-ta.pressed ? #ffffff12 : transparent;
+                    animate background { duration: 100ms; easing: ease-out; }
+
+                    VerticalLayout {
+                        padding-top: 7px;
+                        padding-bottom: 5px;
+                        spacing: 3px;
+                        alignment: center;
+
+                        Rectangle {
+                            height: 22px;
+                            Image {
+                                width: 22px;
+                                height: 22px;
+                                x: (parent.width - self.width) / 2;
+                                y: 0px;
+                                source: idx == 0 ? root.icon-clock : idx == 1 ? root.icon-timers : idx == 2 ? root.icon-stopwatch : root.icon-alarms;
+                                colorize: root.active-tab == idx ? #3daee9 : #a1a9b1;
+                            }
+                        }
+
+                        Text {
+                            text: root.tab-titles[idx];
+                            color: root.active-tab == idx ? #3daee9 : #a1a9b1;
+                            font-size: 11px;
+                            font-weight: root.active-tab == idx ? 600 : 400;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    tab-ta := TouchArea {
+                        clicked => { root.active-tab = idx; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ===================== MODAL: ADD WORLD CITY =====================
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000a0;
+        opacity: root.add-city-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        TouchArea { clicked => { root.add-city-open = false; } }
+
+        Rectangle {
+            width: min(parent.width - 24px, 360px);
+            height: min(parent.height - 64px, 500px);
+            x: (parent.width - self.width) / 2;
+            y: root.add-city-open ? (parent.height - self.height) / 2 : (parent.height - self.height) / 2 + 40px;
+            animate y { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+            border-radius: 6px;
+            background: #232629;
+            border-width: 1px;
+            border-color: #3e4349;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000080;
+            drop-shadow-offset-y: 6px;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    Text {
+                        text: "Add Location";
+                        color: #fcfcfc;
+                        font-size: 16px;
+                        font-weight: 600;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    HeaderIconButton {
+                        icon: root.icon-close;
+                        clicked => { root.add-city-open = false; }
+                    }
+                }
+
+                Rectangle {
+                    height: 36px;
+                    border-radius: 5px;
+                    background: #141618;
+                    border-width: 1px;
+                    border-color: #3e4349;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        TextInput {
+                            text <=> root.city-search;
+                            color: #fcfcfc;
+                            font-size: 13.5px;
+                            vertical-alignment: center;
+                            edited => { root.city-search-changed(self.text); }
+                        }
+                    }
+                    if root.city-search == "" : Text {
+                        x: 10px;
+                        text: "Filter cities (e.g. Tokyo, Berlin, Kyiv)...";
+                        color: #7c848c;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                }
+
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: city-list-col.preferred-height;
+
+                    city-list-col := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        spacing: 4px;
+
+                        for opt in root.city-options : Rectangle {
+                            height: 50px;
+                            border-radius: 5px;
+                            background: opt-ta.pressed ? #3daee930 : (opt-ta.has-hover ? #2b2f35 : #1b1e21);
+                            border-width: 1px;
+                            border-color: opt-ta.pressed ? #3daee9 : #31363b;
+                            animate background { duration: 100ms; easing: ease-out; }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text {
+                                        text: opt.city;
+                                        color: #fcfcfc;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                    }
+                                    Text {
+                                        text: opt.region;
+                                        color: #a1a9b1;
+                                        font-size: 11.5px;
+                                    }
+                                }
+                                Text {
+                                    text: opt.already-added ? "Added" : opt.offset-label;
+                                    color: opt.already-added ? #3daee9 : #a1a9b1;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            opt-ta := TouchArea {
+                                clicked => {
+                                    if (!opt.already-added) {
+                                        root.add-world-city(opt.id);
+                                        root.add-city-open = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ===================== MODAL: NEW TIMER (Matches TimerForm.qml) =====================
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000a0;
+        opacity: root.add-timer-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        TouchArea { clicked => { root.add-timer-open = false; } }
+
+        Rectangle {
+            width: min(parent.width - 24px, 344px);
+            height: 404px;
+            x: (parent.width - self.width) / 2;
+            y: root.add-timer-open ? (parent.height - self.height) / 2 : (parent.height - self.height) / 2 + 40px;
+            animate y { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+            border-radius: 6px;
+            background: #232629;
+            border-width: 1px;
+            border-color: #3e4349;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000080;
+            drop-shadow-offset-y: 6px;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        text: "New Timer";
+                        color: #fcfcfc;
+                        font-size: 16px;
+                        font-weight: 600;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    HeaderIconButton {
+                        icon: root.icon-close;
+                        clicked => { root.add-timer-open = false; }
+                    }
+                }
+
+                // Authentic KClock TimerForm.qml 3x2 Breeze preset buttons grid
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            label: "1 min";
+                            clicked => { root.new-timer-hours = 0; root.new-timer-minutes = 1; root.new-timer-seconds = 0; }
+                        }
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            label: "5 min";
+                            clicked => { root.new-timer-hours = 0; root.new-timer-minutes = 5; root.new-timer-seconds = 0; }
+                        }
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            label: "10 min";
+                            clicked => { root.new-timer-hours = 0; root.new-timer-minutes = 10; root.new-timer-seconds = 0; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            label: "15 min";
+                            clicked => { root.new-timer-hours = 0; root.new-timer-minutes = 15; root.new-timer-seconds = 0; }
+                        }
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            label: "30 min";
+                            clicked => { root.new-timer-hours = 0; root.new-timer-minutes = 30; root.new-timer-seconds = 0; }
+                        }
+                        BreezeButton {
+                            horizontal-stretch: 1;
+                            height: 32px;
+                            label: "1 h";
+                            clicked => { root.new-timer-hours = 1; root.new-timer-minutes = 0; root.new-timer-seconds = 0; }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    BreezeStepper {
+                        horizontal-stretch: 1;
+                        unit: "H";
+                        value: root.new-timer-hours;
+                        increment => { root.new-timer-hours = mod(root.new-timer-hours + 1, 24); }
+                        decrement => { root.new-timer-hours = mod(root.new-timer-hours + 23, 24); }
+                    }
+                    Text { text: ":"; color: #a1a9b1; font-size: 22px; vertical-alignment: center; }
+                    BreezeStepper {
+                        horizontal-stretch: 1;
+                        unit: "M";
+                        value: root.new-timer-minutes;
+                        increment => { root.new-timer-minutes = mod(root.new-timer-minutes + 1, 60); }
+                        decrement => { root.new-timer-minutes = mod(root.new-timer-minutes + 59, 60); }
+                    }
+                    Text { text: ":"; color: #a1a9b1; font-size: 22px; vertical-alignment: center; }
+                    BreezeStepper {
+                        horizontal-stretch: 1;
+                        unit: "S";
+                        value: root.new-timer-seconds;
+                        increment => { root.new-timer-seconds = mod(root.new-timer-seconds + 5, 60); }
+                        decrement => { root.new-timer-seconds = mod(root.new-timer-seconds + 55, 60); }
+                    }
+                }
+
+                Rectangle {
+                    height: 36px;
+                    border-radius: 5px;
+                    background: #141618;
+                    border-width: 1px;
+                    border-color: #3e4349;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        TextInput {
+                            text <=> root.new-timer-label;
+                            color: #fcfcfc;
+                            font-size: 13.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.new-timer-label == "" : Text {
+                        x: 10px;
+                        text: "Label (optional)";
+                        color: #7c848c;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    BreezeButton {
+                        horizontal-stretch: 1;
+                        label: "Cancel";
+                        clicked => { root.add-timer-open = false; }
+                    }
+                    BreezeButton {
+                        horizontal-stretch: 1;
+                        label: "Start Timer";
+                        primary: true;
+                        clicked => {
+                            root.create-custom-timer(
+                                root.new-timer-hours,
+                                root.new-timer-minutes,
+                                root.new-timer-seconds,
+                                root.new-timer-label,
+                            );
+                            root.add-timer-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ===================== MODAL: ADD / EDIT ALARM =====================
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #000000a0;
+        opacity: root.alarm-sheet-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        TouchArea { clicked => { root.alarm-sheet-open = false; } }
+
+        Rectangle {
+            width: min(parent.width - 24px, 344px);
+            height: 366px;
+            x: (parent.width - self.width) / 2;
+            y: root.alarm-sheet-open ? (parent.height - self.height) / 2 : (parent.height - self.height) / 2 + 40px;
+            animate y { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+            border-radius: 6px;
+            background: #232629;
+            border-width: 1px;
+            border-color: #3e4349;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000080;
+            drop-shadow-offset-y: 6px;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    Text {
+                        text: root.editing-alarm-id < 0 ? "New Alarm" : "Edit Alarm";
+                        color: #fcfcfc;
+                        font-size: 16px;
+                        font-weight: 600;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    if root.editing-alarm-id >= 0 : HeaderIconButton {
+                        icon: root.icon-delete;
+                        icon-color: #da4453;
+                        clicked => {
+                            root.delete-alarm(root.editing-alarm-id);
+                            root.alarm-sheet-open = false;
+                        }
+                    }
+                    HeaderIconButton {
+                        icon: root.icon-close;
+                        clicked => { root.alarm-sheet-open = false; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    alignment: center;
+                    BreezeStepper {
+                        width: 100px;
+                        unit: "Hour";
+                        value: root.edit-alarm-hour;
+                        increment => { root.edit-alarm-hour = mod(root.edit-alarm-hour + 1, 24); }
+                        decrement => { root.edit-alarm-hour = mod(root.edit-alarm-hour + 23, 24); }
+                    }
+                    Text { text: ":"; color: #a1a9b1; font-size: 26px; vertical-alignment: center; }
+                    BreezeStepper {
+                        width: 100px;
+                        unit: "Min";
+                        value: root.edit-alarm-minute;
+                        increment => { root.edit-alarm-minute = mod(root.edit-alarm-minute + 1, 60); }
+                        decrement => { root.edit-alarm-minute = mod(root.edit-alarm-minute + 59, 60); }
+                    }
+                }
+
+                Rectangle {
+                    height: 36px;
+                    border-radius: 5px;
+                    background: #141618;
+                    border-width: 1px;
+                    border-color: #3e4349;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        TextInput {
+                            text <=> root.edit-alarm-label;
+                            color: #fcfcfc;
+                            font-size: 13.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.edit-alarm-label == "" : Text {
+                        x: 10px;
+                        text: "Alarm label (optional)";
+                        color: #7c848c;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                }
+
+                // Repeat days Breeze toggle buttons (Mon..Sun, 5px radius)
+                HorizontalLayout {
+                    spacing: 4px;
+                    for d in [
+                        { label: "M", bit: 1, idx: 0 },
+                        { label: "T", bit: 2, idx: 1 },
+                        { label: "W", bit: 4, idx: 2 },
+                        { label: "T", bit: 8, idx: 3 },
+                        { label: "F", bit: 16, idx: 4 },
+                        { label: "S", bit: 32, idx: 5 },
+                        { label: "S", bit: 64, idx: 6 },
+                    ] : Rectangle {
+                        property <bool> on: mod(floor(root.edit-alarm-days / d.bit), 2) == 1;
+                        horizontal-stretch: 1;
+                        height: 34px;
+                        border-radius: 5px;
+                        background: self.on ? #2d91cc : (day-ta.pressed ? #3daee940 : #292c30);
+                        border-width: 1px;
+                        border-color: self.on ? #3daee9 : #3e4349;
+                        animate background { duration: 100ms; easing: ease-out; }
+                        animate border-color { duration: 100ms; easing: ease-out; }
+
+                        Text {
+                            text: d.label;
+                            color: #fcfcfc;
+                            font-size: 12px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        day-ta := TouchArea {
+                            clicked => { root.toggle-edit-day(d.idx); }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    BreezeButton {
+                        horizontal-stretch: 1;
+                        label: "Cancel";
+                        clicked => { root.alarm-sheet-open = false; }
+                    }
+                    BreezeButton {
+                        horizontal-stretch: 1;
+                        label: "Save";
+                        primary: true;
+                        clicked => {
+                            root.save-alarm(
+                                root.editing-alarm-id,
+                                root.edit-alarm-hour,
+                                root.edit-alarm-minute,
+                                root.edit-alarm-label,
+                                root.edit-alarm-days,
+                            );
+                            root.alarm-sheet-open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
