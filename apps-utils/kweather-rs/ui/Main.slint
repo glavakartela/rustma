@@ -1,0 +1,1157 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Authentic KDE Plasma Mobile KWeather UI (Dynamic Sky + Breeze Dark Kirigami)
+
+export struct HourlyItem {
+    hour: string,
+    temp: string,
+    precip: string,
+    has-precip: bool,
+    icon: image,
+}
+
+export struct DailyItem {
+    day: string,
+    description: string,
+    precip: string,
+    has-precip: bool,
+    min-temp: string,
+    max-temp: string,
+    bar-start: float,
+    bar-width: float,
+    icon: image,
+}
+
+export struct LocationItem {
+    id: string,
+    name: string,
+    subtitle: string,
+    is-active: bool,
+}
+
+export struct SearchCityItem {
+    id: string,
+    name: string,
+    subtitle: string,
+    latitude: float,
+    longitude: float,
+}
+
+// Authentic KDE Breeze Dark Flat ToolButton on Kirigami Page headers
+component HeaderIconButton inherits Rectangle {
+    in property <image> icon;
+    in property <color> icon-color: #fcfcfc;
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    border-radius: 5px;
+    background: ta.pressed ? #3daee940 : (ta.has-hover ? #ffffff12 : transparent);
+    border-width: ta.pressed ? 1px : 0px;
+    border-color: #3daee9;
+    animate background { duration: 100ms; easing: ease-out; }
+
+    Image {
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: root.icon-color;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Authentic KDE Breeze Dark ToolButton over Dynamic Forecast Sky (matches DynamicForecastHeader.qml)
+component SkyToolButton inherits Rectangle {
+    in property <image> icon;
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    border-radius: 5px;
+    background: ta.pressed ? #ffffff35 : (ta.has-hover ? #ffffff20 : #00000022);
+    border-width: 1px;
+    border-color: ta.pressed ? #ffffff66 : #ffffff24;
+    animate background { duration: 100ms; easing: ease-out; }
+    animate border-color { duration: 100ms; easing: ease-out; }
+
+    Image {
+        width: 20px;
+        height: 20px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.icon;
+        colorize: #ffffff;
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// Authentic KDE Breeze Dark PushButton (5px radius, #292c30 / #3e4349 border)
+component BreezeButton inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> primary: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 5px;
+    background: root.primary
+        ? (ta.pressed ? #2273a3 : (ta.has-hover ? #349ed8 : #2d91cc))
+        : (ta.pressed ? #3daee940 : (ta.has-hover ? #31363b : #292c30));
+    border-width: 1px;
+    border-color: root.primary
+        ? #3daee9
+        : (ta.pressed ? #3daee9 : (ta.has-hover ? #525962 : #3e4349));
+    animate background { duration: 100ms; easing: ease-out; }
+    animate border-color { duration: 100ms; easing: ease-out; }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 6px;
+        alignment: center;
+
+        if root.has-icon : Rectangle {
+            width: 16px;
+            height: parent.height;
+            Image {
+                width: 16px;
+                height: 16px;
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                colorize: #fcfcfc;
+            }
+        }
+        Text {
+            text: root.label;
+            color: #fcfcfc;
+            font-size: 13px;
+            font-weight: root.primary ? 600 : 500;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component DetailMetricCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> hint: "";
+
+    height: 74px;
+    border-radius: 6px;
+    background: #14181eb8;
+    border-width: 1px;
+    border-color: #ffffff1f;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        alignment: center;
+
+        Text {
+            text: root.label;
+            color: #b8c6d4;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+        }
+        Text {
+            text: root.value;
+            color: #fcfcfc;
+            font-size: 18px;
+            font-weight: 600;
+        }
+        if root.hint != "" : Text {
+            text: root.hint;
+            color: #93a4b5;
+            font-size: 11px;
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Weather";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    min-width: 300px;
+    min-height: 480px;
+    background: #202326;
+    default-font-family: "Noto Sans";
+
+    // UI action icons
+    in property <image> icon-location;
+    in property <image> icon-refresh;
+    in property <image> icon-back;
+    in property <image> icon-add;
+    in property <image> icon-delete;
+    in property <image> icon-close;
+    in property <image> icon-offline;
+    in property <image> icon-weather-hero;
+
+    // 0 = No locations added, 1 = Loading, 2 = Forecast ready, 3 = Network/load error
+    in property <int> view-state: 0;
+
+    // 0=ClearDay, 1=ClearNight, 2=Cloudy, 3=Rain, 4=Snow, 5=Storm
+    in property <int> sky-theme: 0;
+    in property <bool> use-fahrenheit: false;
+    in property <bool> loading: false;
+
+    in property <string> city-name: "Weather";
+    in property <string> updated-text: "";
+    in property <string> temp-number: "";
+    in property <string> temp-unit: "°C";
+    in property <string> condition-text: "";
+    in property <image> condition-icon;
+    in property <string> feels-like-text: "";
+    in property <string> hi-lo-text: "";
+
+    in property <string> humidity-text: "";
+    in property <string> wind-text: "";
+    in property <string> pressure-text: "";
+    in property <string> uv-text: "";
+    in property <string> sunrise-text: "";
+    in property <string> sunset-text: "";
+
+    in property <[HourlyItem]> hourly: [];
+    in property <[DailyItem]> daily: [];
+
+    // Locations & Open-Meteo search page state
+    in-out property <bool> locations-open: false;
+    in property <[LocationItem]> saved-locations: [];
+    in-out property <string> search-query: "";
+    in property <[SearchCityItem]> search-results: [];
+    in property <bool> searching: false;
+    in property <string> search-error: "";
+
+    callback toggle-unit();
+    callback refresh-requested();
+    callback select-location(string);
+    callback remove-location(string);
+    callback search-cities(string);
+    callback add-searched-city(int);
+
+    private property <color> grad-top:
+        root.sky-theme == 0 ? #1b6ec2 :
+        root.sky-theme == 1 ? #0f1b38 :
+        root.sky-theme == 2 ? #3f5364 :
+        root.sky-theme == 3 ? #1a4959 :
+        root.sky-theme == 4 ? #39799c :
+                              #281e4a;
+
+    private property <color> grad-mid:
+        root.sky-theme == 0 ? #358ce0 :
+        root.sky-theme == 1 ? #1b2a4e :
+        root.sky-theme == 2 ? #30414f :
+        root.sky-theme == 3 ? #153543 :
+        root.sky-theme == 4 ? #2b607e :
+                              #1f1838;
+
+    private property <color> grad-bottom:
+        root.sky-theme == 0 ? #1e4b7a :
+        root.sky-theme == 1 ? #0b1324 :
+        root.sky-theme == 2 ? #1e2831 :
+        root.sky-theme == 3 ? #0f212b :
+        root.sky-theme == 4 ? #1b3b4f :
+                              #120f22;
+
+    // ===================== EMPTY / LOADING / ERROR STATES (DefaultPage.qml) =====================
+    if root.view-state != 2 : VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Authentic Kirigami Page Header (48px, #202326, 1px #3e4349 separator)
+        Rectangle {
+            height: 48px;
+            background: #202326;
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 4px;
+
+                Text {
+                    text: root.view-state == 0 ? "Weather" : root.city-name;
+                    color: #fcfcfc;
+                    font-size: 18px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                if root.view-state != 0 : HeaderIconButton {
+                    icon: root.icon-refresh;
+                    clicked => { root.refresh-requested(); }
+                }
+
+                HeaderIconButton {
+                    icon: root.view-state == 0 ? root.icon-add : root.icon-location;
+                    clicked => { root.locations-open = true; }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: #3e4349;
+            }
+        }
+
+        // Centered Kirigami PlaceholderMessage
+        Rectangle {
+            vertical-stretch: 1;
+            background: #202326;
+
+            // State 0: No locations added
+            if root.view-state == 0 : VerticalLayout {
+                padding: 28px;
+                spacing: 14px;
+                alignment: center;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 72px;
+                        height: 72px;
+                        source: root.icon-weather-hero;
+                    }
+                }
+
+                Text {
+                    text: "No locations added";
+                    color: #fcfcfc;
+                    font-size: 18px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Search and add a city to view real-time forecasts from Open-Meteo.";
+                    color: #a1a9b1;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 4px;
+                    BreezeButton {
+                        label: "Add Location";
+                        has-icon: true;
+                        icon: root.icon-add;
+                        clicked => { root.locations-open = true; }
+                    }
+                }
+            }
+
+            // State 1: Loading forecast
+            if root.view-state == 1 : VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                alignment: center;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 48px;
+                        height: 48px;
+                        source: root.icon-refresh;
+                        colorize: #3daee9;
+                    }
+                }
+
+                Text {
+                    text: "Loading weather data…";
+                    color: #bdc3c7;
+                    font-size: 16px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+            }
+
+            // State 3: Could not load weather data (offline / API unreachable)
+            if root.view-state == 3 : VerticalLayout {
+                padding: 28px;
+                spacing: 12px;
+                alignment: center;
+
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 48px;
+                        height: 48px;
+                        source: root.icon-offline;
+                        colorize: #7f8c96;
+                    }
+                }
+
+                Text {
+                    text: "Could not load weather data";
+                    color: #bdc3c7;
+                    font-size: 16px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: "Unable to reach Open-Meteo. Check your internet connection and try again.";
+                    color: #8e98a1;
+                    font-size: 12.5px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 6px;
+                    spacing: 8px;
+                    BreezeButton {
+                        label: "Retry";
+                        has-icon: true;
+                        icon: root.icon-refresh;
+                        clicked => { root.refresh-requested(); }
+                    }
+                    BreezeButton {
+                        label: "Locations";
+                        has-icon: true;
+                        icon: root.icon-location;
+                        clicked => { root.locations-open = true; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ===================== DYNAMIC FORECAST VIEW (view-state == 2) =====================
+    if root.view-state == 2 : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: @linear-gradient(180deg, root.grad-top 0%, root.grad-mid 45%, root.grad-bottom 100%);
+
+        // Decorative soft Sun glow on Clear Day
+        if root.sky-theme == 0 : Rectangle {
+            x: parent.width - 140px;
+            y: -70px;
+            width: 240px;
+            height: 240px;
+            border-radius: 120px;
+            background: @radial-gradient(circle, #ffe88542 0%, #ffd43b16 38%, #ffd43b00 70%);
+        }
+
+        // Decorative subtle stars on Clear Night
+        if root.sky-theme == 1 : Rectangle {
+            width: parent.width;
+            height: 220px;
+            background: transparent;
+            for pt in [
+                { x: 38px, y: 42px, s: 3px },
+                { x: 96px, y: 74px, s: 2px },
+                { x: 164px, y: 34px, s: 3px },
+                { x: 242px, y: 66px, s: 2.5px },
+                { x: 298px, y: 28px, s: 3px },
+                { x: 320px, y: 98px, s: 2px },
+                { x: 54px, y: 128px, s: 2px },
+                { x: 208px, y: 112px, s: 2px },
+            ] : Rectangle {
+                x: pt.x;
+                y: pt.y;
+                width: pt.s;
+                height: pt.s;
+                border-radius: pt.s / 2;
+                background: #ffffff90;
+            }
+        }
+
+        // Decorative soft cloud silhouettes on Cloudy / Rain / Storm
+        if root.sky-theme == 2 || root.sky-theme == 3 || root.sky-theme == 5 : Rectangle {
+            x: parent.width - 140px;
+            y: 36px;
+            width: 190px;
+            height: 70px;
+            border-radius: 35px;
+            background: #ffffff14;
+        }
+
+        Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-height: main-col.preferred-height + 24px;
+
+            main-col := VerticalLayout {
+                width: parent.width;
+                padding: 16px;
+                spacing: 14px;
+
+                // Header bar (matches DynamicForecastHeader.qml)
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        Text {
+                            text: root.city-name;
+                            color: #ffffff;
+                            font-size: 24px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.loading ? "Refreshing forecast…" : root.updated-text;
+                            color: #dce8f5;
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                    }
+
+                    // Breeze 5px-radius °C / °F toggle button
+                    Rectangle {
+                        width: 40px;
+                        height: 36px;
+                        border-radius: 5px;
+                        background: unit-ta.pressed ? #ffffff35 : (unit-ta.has-hover ? #ffffff20 : #00000022);
+                        border-width: 1px;
+                        border-color: unit-ta.pressed ? #ffffff66 : #ffffff24;
+                        animate background { duration: 100ms; easing: ease-out; }
+
+                        Text {
+                            text: root.use-fahrenheit ? "°F" : "°C";
+                            color: #ffffff;
+                            font-size: 13px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        unit-ta := TouchArea {
+                            clicked => { root.toggle-unit(); }
+                        }
+                    }
+
+                    SkyToolButton {
+                        icon: root.icon-refresh;
+                        clicked => { root.refresh-requested(); }
+                    }
+
+                    SkyToolButton {
+                        icon: root.icon-location;
+                        clicked => { root.locations-open = true; }
+                    }
+                }
+
+                // Hero Current Weather Section (matches DynamicForecastContent.qml)
+                VerticalLayout {
+                    padding-top: 6px;
+                    padding-bottom: 10px;
+                    spacing: 6px;
+                    alignment: center;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: root.temp-number;
+                            color: #ffffff;
+                            font-size: 68px;
+                            font-weight: 300;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.temp-unit;
+                            color: #e6f0fa;
+                            font-size: 28px;
+                            font-weight: 300;
+                            vertical-alignment: top;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+
+                        Image {
+                            width: 34px;
+                            height: 34px;
+                            source: root.condition-icon;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.condition-text;
+                            color: #ffffff;
+                            font-size: 19px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: root.hi-lo-text + "  ·  " + root.feels-like-text;
+                        color: #dce8f5;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // ===================== HOURLY FORECAST STRIP =====================
+                Rectangle {
+                    border-radius: 6px;
+                    background: #14181eb8;
+                    border-width: 1px;
+                    border-color: #ffffff1f;
+
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        Text {
+                            text: "HOURLY FORECAST";
+                            color: #b8c6d4;
+                            font-size: 11px;
+                            font-weight: 700;
+                            letter-spacing: 0.8px;
+                        }
+
+                        Flickable {
+                            height: 104px;
+                            content-width: hourly-row.preferred-width;
+                            content-height: 104px;
+
+                            hourly-row := HorizontalLayout {
+                                spacing: 6px;
+
+                                for h in root.hourly : Rectangle {
+                                    width: 58px;
+                                    height: 102px;
+                                    border-radius: 5px;
+                                    background: h.hour == "Now" ? #3daee930 : #ffffff08;
+                                    border-width: h.hour == "Now" ? 1px : 0px;
+                                    border-color: #3daee980;
+
+                                    VerticalLayout {
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
+                                        spacing: 4px;
+                                        alignment: center;
+
+                                        Text {
+                                            text: h.hour;
+                                            color: h.hour == "Now" ? #ffffff : #c5d2df;
+                                            font-size: 11.5px;
+                                            font-weight: h.hour == "Now" ? 700 : 400;
+                                            horizontal-alignment: center;
+                                        }
+
+                                        Rectangle {
+                                            height: 28px;
+                                            Image {
+                                                width: 28px;
+                                                height: 28px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: 0px;
+                                                source: h.icon;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: h.temp;
+                                            color: #ffffff;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                        }
+
+                                        Text {
+                                            text: h.has-precip ? h.precip : " ";
+                                            color: #66c2ff;
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ===================== 7-DAY DAILY FORECAST =====================
+                Rectangle {
+                    border-radius: 6px;
+                    background: #14181eb8;
+                    border-width: 1px;
+                    border-color: #ffffff1f;
+
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+
+                        Text {
+                            text: "7-DAY FORECAST";
+                            color: #b8c6d4;
+                            font-size: 11px;
+                            font-weight: 700;
+                            letter-spacing: 0.8px;
+                        }
+
+                        for d in root.daily : Rectangle {
+                            height: 44px;
+                            border-radius: 5px;
+                            background: d.day == "Today" ? #ffffff0e : transparent;
+
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                spacing: 8px;
+
+                                Text {
+                                    width: 58px;
+                                    text: d.day;
+                                    color: #ffffff;
+                                    font-size: 13px;
+                                    font-weight: d.day == "Today" ? 700 : 500;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Rectangle {
+                                    width: 28px;
+                                    height: parent.height;
+                                    Image {
+                                        width: 26px;
+                                        height: 26px;
+                                        x: 1px;
+                                        y: (parent.height - self.height) / 2;
+                                        source: d.icon;
+                                    }
+                                }
+
+                                Text {
+                                    width: 32px;
+                                    text: d.has-precip ? d.precip : "";
+                                    color: #66c2ff;
+                                    font-size: 11.5px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                }
+
+                                Text {
+                                    width: 32px;
+                                    text: d.min-temp;
+                                    color: #a7b8c9;
+                                    font-size: 13px;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                }
+
+                                // Proportional Temperature Range Bar
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    height: 6px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 3px;
+                                    background: #ffffff1c;
+                                    clip: true;
+
+                                    Rectangle {
+                                        x: parent.width * d.bar-start;
+                                        y: 0px;
+                                        width: max(8px, parent.width * d.bar-width);
+                                        height: parent.height;
+                                        border-radius: 3px;
+                                        background: @linear-gradient(90deg, #4dabf7 0%, #63e6be 50%, #ffd43b 100%);
+                                    }
+                                }
+
+                                Text {
+                                    width: 32px;
+                                    text: d.max-temp;
+                                    color: #ffffff;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: right;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ===================== WEATHER DETAILS GRID =====================
+                HorizontalLayout {
+                    spacing: 10px;
+                    DetailMetricCard {
+                        horizontal-stretch: 1;
+                        label: "HUMIDITY";
+                        value: root.humidity-text;
+                    }
+                    DetailMetricCard {
+                        horizontal-stretch: 1;
+                        label: "WIND";
+                        value: root.wind-text;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    DetailMetricCard {
+                        horizontal-stretch: 1;
+                        label: "PRESSURE";
+                        value: root.pressure-text;
+                    }
+                    DetailMetricCard {
+                        horizontal-stretch: 1;
+                        label: "UV INDEX";
+                        value: root.uv-text;
+                    }
+                }
+
+                // ===================== SUNRISE / SUNSET CARD =====================
+                Rectangle {
+                    height: 74px;
+                    border-radius: 6px;
+                    background: #14181eb8;
+                    border-width: 1px;
+                    border-color: #ffffff1f;
+
+                    HorizontalLayout {
+                        padding: 12px;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: "SUNRISE";
+                                color: #ffd43b;
+                                font-size: 11px;
+                                font-weight: 700;
+                                letter-spacing: 0.6px;
+                            }
+                            Text {
+                                text: root.sunrise-text;
+                                color: #ffffff;
+                                font-size: 18px;
+                                font-weight: 600;
+                            }
+                        }
+
+                        Rectangle {
+                            width: 1px;
+                            background: #ffffff1f;
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: "SUNSET";
+                                color: #ff922b;
+                                font-size: 11px;
+                                font-weight: 700;
+                                letter-spacing: 0.6px;
+                            }
+                            Text {
+                                text: root.sunset-text;
+                                color: #ffffff;
+                                font-size: 18px;
+                                font-weight: 600;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ===================== ANIMATED LOCATIONS & OPEN-METEO SEARCH PAGE =====================
+    Rectangle {
+        x: root.locations-open ? 0px : 36px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: #202326;
+        opacity: root.locations-open ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate x { duration: 220ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+        animate opacity { duration: 200ms; easing: ease-out; }
+
+        TouchArea {}
+
+        VerticalLayout {
+            spacing: 0px;
+
+            // Authentic Kirigami Page Header (48px, #202326, 1px #3e4349)
+            Rectangle {
+                height: 48px;
+                background: #202326;
+
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 6px;
+
+                    HeaderIconButton {
+                        icon: root.icon-back;
+                        clicked => { root.locations-open = false; }
+                    }
+
+                    Text {
+                        text: "Locations";
+                        color: #fcfcfc;
+                        font-size: 18px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Rectangle {
+                    y: parent.height - 1px;
+                    width: parent.width;
+                    height: 1px;
+                    background: #3e4349;
+                }
+            }
+
+            Flickable {
+                vertical-stretch: 1;
+                content-height: loc-col.preferred-height + 24px;
+
+                loc-col := VerticalLayout {
+                    width: parent.width;
+                    padding: 14px;
+                    spacing: 12px;
+
+                    if root.saved-locations.length > 0 : Text {
+                        text: "SAVED LOCATIONS";
+                        color: #a1a9b1;
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 0.8px;
+                    }
+
+                    for loc in root.saved-locations : Rectangle {
+                        height: 60px;
+                        border-radius: 5px;
+                        background: loc.is-active ? #243542 : #232629;
+                        border-width: 1px;
+                        border-color: loc.is-active ? #3daee9 : #3e4349;
+                        animate background { duration: 100ms; easing: ease-out; }
+
+                        TouchArea {
+                            clicked => {
+                                root.select-location(loc.id);
+                                root.locations-open = false;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 8px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: loc.name;
+                                    color: #fcfcfc;
+                                    font-size: 15px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: loc.subtitle;
+                                    color: #a1a9b1;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if loc.is-active : Text {
+                                text: "Active";
+                                color: #3daee9;
+                                font-size: 12px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                HeaderIconButton {
+                                    icon: root.icon-delete;
+                                    icon-color: #da4453;
+                                    clicked => { root.remove-location(loc.id); }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "ADD LOCATION";
+                        color: #a1a9b1;
+                        font-size: 11px;
+                        font-weight: 700;
+                        letter-spacing: 0.8px;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 36px;
+                            border-radius: 5px;
+                            background: #141618;
+                            border-width: 1px;
+                            border-color: #3e4349;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                TextInput {
+                                    text <=> root.search-query;
+                                    color: #fcfcfc;
+                                    font-size: 13.5px;
+                                    vertical-alignment: center;
+                                    accepted => { root.search-cities(self.text); }
+                                    edited => { root.search-cities(self.text); }
+                                }
+                            }
+                            if root.search-query == "" : Text {
+                                x: 10px;
+                                height: parent.height;
+                                text: "Search for a location…";
+                                color: #7c848c;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        BreezeButton {
+                            label: root.searching ? "…" : "Search";
+                            primary: true;
+                            clicked => { root.search-cities(root.search-query); }
+                        }
+                    }
+
+                    if root.search-error != "" : Rectangle {
+                        height: 64px;
+                        border-radius: 5px;
+                        background: #351c21;
+                        border-width: 1px;
+                        border-color: #da4453;
+                        Text {
+                            text: root.search-error;
+                            color: #f0c0c6;
+                            font-size: 12.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if root.search-error == "" && !root.searching && root.search-results.length == 0 : Rectangle {
+                        height: 110px;
+                        background: transparent;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            Text {
+                                text: root.search-query == "" ? "Search for a city" : "No locations found";
+                                color: #a1a9b1;
+                                font-size: 14px;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                            }
+                            if root.search-query == "" : Text {
+                                text: "Type a city name to search Open-Meteo.";
+                                color: #7c848c;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+
+                    for item[idx] in root.search-results : Rectangle {
+                        height: 52px;
+                        border-radius: 5px;
+                        background: add-ta.pressed ? #3daee930 : (add-ta.has-hover ? #2b2f35 : #232629);
+                        border-width: 1px;
+                        border-color: add-ta.pressed ? #3daee9 : #3e4349;
+                        animate background { duration: 100ms; easing: ease-out; }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text {
+                                    text: item.name;
+                                    color: #fcfcfc;
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                }
+                                Text {
+                                    text: item.subtitle;
+                                    color: #a1a9b1;
+                                    font-size: 11.5px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            Rectangle {
+                                width: 18px;
+                                height: parent.height;
+                                Image {
+                                    width: 18px;
+                                    height: 18px;
+                                    x: 0px;
+                                    y: (parent.height - self.height) / 2;
+                                    source: root.icon-add;
+                                    colorize: #3daee9;
+                                }
+                            }
+                        }
+
+                        add-ta := TouchArea {
+                            clicked => {
+                                root.add-searched-city(idx);
+                                root.locations-open = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
