@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Breeze / Kirigami-style switch: pill groove with a round handle that sits
+// slightly proud of the groove, highlight-coloured when on.
+export component PlasmaSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    in property <bool> dark: true;
+    in property <color> accent: #3daee9;
+    callback toggled(bool);
+
+    private property <color> text-color: root.dark ? #eff0f1 : #232629;
+    private property <color> handle-color: root.dark ? #4d5457 : #fcfcfc;
+
+    width: 40px;
+    height: 24px;
+
+    // groove
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: 18px;
+        border-radius: 9px;
+        background: root.checked ? root.accent : root.text-color.transparentize(0.8);
+        border-width: 1px;
+        border-color: root.checked ? root.accent.darker(0.2) : root.text-color.transparentize(0.65);
+        animate background { duration: 150ms; easing: ease-in-out; }
+    }
+
+    // handle
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        y: 0px;
+        x: root.checked ? root.width - self.width : 0px;
+        border-radius: 12px;
+        background: ta.pressed ? root.handle-color.darker(0.1) : root.handle-color;
+        border-width: 1px;
+        border-color: root.checked ? root.accent : root.text-color.transparentize(0.6);
+        animate x { duration: 150ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    }
+
+    ta := TouchArea {
+        clicked => {
+            root.toggled(!root.checked);
+        }
+    }
+}

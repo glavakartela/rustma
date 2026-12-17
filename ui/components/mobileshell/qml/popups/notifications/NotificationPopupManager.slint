@@ -1,0 +1,159 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationPopupManager inherits Window {
+    in property <length> screen-width: 0px;
+    in property <length> screen-height: 0px;
+    in property <[length]> notification-heights: [];
+
+    in-out property <bool> manager-visible: false;
+    in-out property <bool> is-popup-drawer-open: false;
+    in-out property <bool> keyboard-interactivity: false;
+    in-out property <int> last-notification-count: 0;
+    in-out property <int> active-removal-animations: 0;
+    in-out property <float> popup-drawer-animation-value: is-popup-drawer-open ? 1 : 0;
+    in-out property <length> content-y: 0px;
+    in-out property <length> origin-y: 0px;
+    in-out property <bool> is-at-beginning: false;
+    in-out property <bool> is-at-end: false;
+    in-out property <float> vertical-overshoot: 0;
+
+    out property <length> popup-width: min(Theme.grid-unit * 20, screen-width - Theme.grid-unit * 2);
+    out property <length> open-offset: Theme.small-spacing * 3 + Theme.grid-unit;
+
+    callback set-input-transparent(transparent: bool);
+    callback set-input-region(x: length, y: length, width: length, height: length);
+    callback model-changed();
+    callback dismiss-notification();
+    callback notification-tapped();
+
+    width: screen-width;
+    height: screen-height;
+    visible: manager-visible;
+    background: is-popup-drawer-open && manager-visible ? Theme.background : transparent;
+
+    animate popup-drawer-animation-value {
+        duration: Theme.very-long-duration * 1.5;
+        easing: ease-out;
+    }
+
+    animate background {
+        duration: Theme.very-long-duration * 1.5;
+        easing: ease-out;
+    }
+
+    function handle-model-change() {
+        model-changed();
+        if (notification-heights.length == 0) {
+            set-input-transparent(true);
+            is-popup-drawer-open = false;
+        } else if (notification-heights.length == 1 && last-notification-count == 0) {
+            manager-visible = true;
+        }
+        last-notification-count = notification-heights.length;
+    }
+
+    function update-touch-area() {
+        if (notification-heights.length == 0) {
+            set-input-transparent(true);
+        } else {
+            set-input-transparent(false);
+            if (is-popup-drawer-open) {
+                set-input-region(0px, 0px, 0px, 0px);
+            } else {
+                set-input-region(
+                    (screen-width - popup-width) / 2,
+                    open-offset,
+                    popup-width,
+                    notification-heights[0] + Theme.grid-unit * 1.5
+                );
+            }
+        }
+    }
+
+    function check-dismiss() {
+        let dismiss-from-top = is-at-beginning && vertical-overshoot * 1px < -Theme.grid-unit;
+        let dismiss-from-bottom = is-at-end && vertical-overshoot * 1px > Theme.grid-unit;
+        if (dismiss-from-top || dismiss-from-bottom) {
+            dismiss();
+        }
+    }
+
+    function dismiss() {
+        if (!is-popup-drawer-open) {
+            return;
+        }
+        is-popup-drawer-open = false;
+        update-touch-area();
+        content-y = origin-y - open-offset;
+    }
+
+    changed is-popup-drawer-open => {
+        popup-drawer-animation-value = is-popup-drawer-open ? 1 : 0;
+    }
+
+    changed active-removal-animations => {
+        if (active-removal-animations == 0 && last-notification-count == 0) {
+            manager-visible = false;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        border-width: 0px;
+        clip: true;
+
+        Flickable {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewport-width: self.width;
+            viewport-height: self.height;
+            interactive: root.is-popup-drawer-open;
+            content-y: root.content-y;
+
+            items := VerticalLayout {
+                x: 0px;
+                y: root.open-offset;
+                width: parent.width;
+                spacing: 0px;
+
+                for item-height[i] in root.notification-heights: Rectangle {
+                    width: root.popup-width;
+                    height: item-height;
+                    x: (root.screen-width - root.popup-width) / 2;
+                    background: transparent;
+                    border-width: 0px;
+                    z: root.notification-heights.length - i;
+
+                    TouchArea {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.notification-tapped();
+                        }
+                    }
+                }
+            }
+
+            TouchArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.dismiss();
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,172 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationItem inherits Rectangle {
+    in property <bool> inGroup: false;
+    in property <bool> inLockScreen: false;
+    in property <bool> animateHeight: false;
+    in property <int> panelType: 0;
+    in property <color> cardColorScheme: Theme.view-background;
+
+    in property <string> applicationName: "";
+    in property <string> originName: "";
+    in property <string> summaryText: "";
+    in property <string> bodyText: "";
+    in property <string> timeText: "";
+    in property <string> jobText: "";
+
+    in property <image> applicationIconSource;
+    in property <image> notificationIcon;
+    in property <image> thumbnailImage;
+
+    in property <bool> iconIsValidAndDistinct: false;
+    in property <bool> hasDefaultAction: false;
+    in property <bool> closable: false;
+    in property <bool> jobActive: false;
+    in property <bool> hasThumbnails: false;
+
+    in property <length> headingHeight: 0px;
+    in property <length> cardHeightValue: 140px;
+    in property <length> contentInset: Theme.small-spacing;
+    in property <length> bodyHeight: 48px;
+
+    out property <length> cardHeight: cardHeightValue;
+    out property <bool> shouldBeShown: iconIsValidAndDistinct;
+
+    callback dragStart();
+    callback dragEnd();
+    callback takeFocus();
+    callback actionInvoked(action: string);
+    callback close();
+    callback suspendJobClicked();
+    callback resumeJobClicked();
+    callback killJobClicked();
+    callback openUrl(url: string);
+    callback fileActionInvoked(action: string);
+
+    height: cardHeightValue + (inGroup ? 0px : headingHeight + Theme.large-spacing);
+
+    if !inGroup : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: headingHeight;
+        background: transparent;
+
+        Text {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height / 2;
+            text: applicationName;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: 0px;
+            y: parent.height / 2;
+            width: parent.width;
+            height: parent.height / 2;
+            text: originName;
+            color: Theme.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: inGroup ? 0px : headingHeight + Theme.large-spacing;
+        width: parent.width;
+        height: cardHeightValue;
+        background: cardColorScheme;
+        border-radius: Theme.corner-radius;
+        clip: true;
+
+        Text {
+            x: contentInset;
+            y: contentInset;
+            width: parent.width - 2 * contentInset;
+            height: 3 * 18px;
+            text: summaryText;
+            visible: summaryText != "";
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+
+        Text {
+            x: contentInset;
+            y: summaryText != "" ? contentInset + 3 * 18px + Theme.small-spacing : contentInset;
+            width: parent.width - 2 * contentInset - (shouldBeShown ? Theme.icon-large + Theme.small-spacing : 0px);
+            height: bodyHeight;
+            text: bodyText;
+            color: Theme.text;
+            font-size: 14px;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+
+        if shouldBeShown : Image {
+            x: parent.width - contentInset - Theme.icon-large;
+            y: (summaryText != "" ? contentInset + 3 * 18px + Theme.small-spacing : contentInset) + Theme.small-spacing;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+            source: notificationIcon;
+            image-fit: contain;
+        }
+
+        Text {
+            x: contentInset;
+            y: parent.height - contentInset - 18px;
+            width: parent.width - 2 * contentInset;
+            height: 18px;
+            text: timeText;
+            color: Theme.disabled-text;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if jobActive && jobText != "" : Text {
+            x: contentInset;
+            y: parent.height - contentInset - 36px;
+            width: parent.width - 2 * contentInset;
+            height: 18px;
+            text: jobText;
+            color: Theme.text;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if hasThumbnails : Image {
+            x: parent.width - contentInset - Theme.icon-large;
+            y: parent.height - contentInset - Theme.icon-large;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+            source: thumbnailImage;
+            image-fit: contain;
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            enabled: hasDefaultAction;
+            clicked => {
+                root.actionInvoked("default");
+            }
+        }
+    }
+}

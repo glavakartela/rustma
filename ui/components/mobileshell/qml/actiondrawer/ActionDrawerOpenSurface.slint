@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct SwipePoint {
+    x: length,
+    y: length,
+}
+
+export component ActionDrawerOpenSurface inherits Rectangle {
+    background: transparent;
+    width: 100%;
+    height: 100%;
+
+    in-out property <bool> intendedToBeVisible: false;
+    in-out property <bool> dragging: false;
+    in-out property <bool> opened: false;
+    in-out property <length> offset: 0px;
+    in-out property <length> oldOffset: 0px;
+    in-out property <bool> openToPinnedMode: false;
+
+    in property <bool> topLeftPinned: false;
+    in property <bool> topRightPinned: false;
+
+    callback closeImmediately();
+    callback cancelAnimations();
+    callback updateState();
+
+    callback swipeStarted(point: SwipePoint);
+    callback swipeEnded();
+    callback swipeMove(totalDeltaX: length, totalDeltaY: length, deltaX: length, deltaY: length);
+
+    callback touchpadScrollStarted(point: SwipePoint);
+    callback touchpadScrollEnded();
+    callback touchpadScrollMove(totalDeltaX: length, totalDeltaY: length, deltaX: length, deltaY: length);
+
+    function startSwipe() {
+        if (root.intendedToBeVisible) {
+            root.closeImmediately();
+        }
+        root.cancelAnimations();
+        root.dragging = true;
+        root.opened = false;
+
+        root.offset = 0px;
+        root.oldOffset = 0px;
+        root.intendedToBeVisible = true;
+    }
+
+    function startSwipeWithPoint(point: SwipePoint) {
+        if (point.x < root.width / 2) {
+            root.openToPinnedMode = root.topLeftPinned;
+        } else {
+            root.openToPinnedMode = root.topRightPinned;
+        }
+
+        root.startSwipe();
+    }
+
+    function endSwipe() {
+        root.dragging = false;
+        root.updateState();
+    }
+
+    function updateOffset(offsetY: length) {
+        root.offset += offsetY;
+    }
+
+    swipeStarted(point) => {
+        root.startSwipeWithPoint(point);
+    }
+
+    swipeEnded => {
+        root.endSwipe();
+    }
+
+    swipeMove(totalDeltaX, totalDeltaY, deltaX, deltaY) => {
+        root.updateOffset(deltaY);
+    }
+
+    touchpadScrollStarted(point) => {
+        root.startSwipeWithPoint(point);
+    }
+
+    touchpadScrollEnded => {
+        root.endSwipe();
+    }
+
+    touchpadScrollMove(totalDeltaX, totalDeltaY, deltaX, deltaY) => {
+        root.updateOffset(deltaY);
+    }
+}

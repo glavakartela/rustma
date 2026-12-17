@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component MediaControlsSource inherits Rectangle {
+    background: transparent;
+    width: 0px;
+    height: 0px;
+
+    in-out property<int> baseMpris2CurrentIndex: 0;
+    in-out property<int> mpris2ModelCurrentIndex: 0;
+
+    callback startOperationCall(src: string, op: string) -> bool;
+    callback setBaseModelCurrentIndex(index: int);
+    callback goPreviousRequested();
+    callback goNextRequested();
+    callback playPauseRequested();
+    callback updatePositionRequested();
+
+    function startOperation(src: string, op: string) -> bool {
+        return startOperationCall(src, op);
+    }
+
+    function setIndex(index: int) {
+        mpris2ModelCurrentIndex = index;
+        baseMpris2CurrentIndex = index + 1;
+        setBaseModelCurrentIndex(index + 1);
+    }
+
+    function goPrevious() {
+        goPreviousRequested();
+    }
+
+    function goNext() {
+        goNextRequested();
+    }
+
+    function playPause() {
+        playPauseRequested();
+    }
+
+    function updatePosition() {
+        updatePositionRequested();
+    }
+}

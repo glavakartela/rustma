@@ -1,0 +1,178 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationDrawer inherits Rectangle {
+    in property <length> drawerWidth: 0px;
+    in property <length> drawerHeight: 0px;
+    in property <length> toolButtonsHeight: 0px;
+    in property <length> offsetResistance: 0px;
+    in property <bool> landscapeMode: false;
+
+    in property <length> listContentHeight: 0px;
+    in property <length> listOriginY: 0px;
+    in-out property <length> listContentY: 0px;
+    in property <bool> listAtYBeginning: true;
+    in property <bool> listAtYEnd: true;
+    in property <bool> notificationHasNotifications: false;
+    in property <bool> notificationListOverflowing: false;
+
+    in property <string> clockText: "";
+    in property <string> dateText: "";
+
+    in-out property <length> drawerOffset: 0px;
+    in-out property <bool> drawerDragging: false;
+    in-out property <bool> drawerOpened: false;
+    in-out property <string> drawerState: "";
+    in property <float> measuredVelocity: 0;
+
+    in property <brush> cardColorScheme: Theme.view-background;
+
+    out property <length> contentY: listContentY;
+    out property <length> topPadding: landscapeMode
+        ? minWidthHeight * 0.03
+            + min(40px, minWidthHeight * 0.1)
+            + Theme.small-spacing
+            + min(20px, minWidthHeight * 0.05)
+            + Theme.small-spacing * 6
+        : Theme.large-spacing;
+    out property <length> topMargin: landscapeMode ? 0px : offsetResistance + 1px;
+    out property <length> minWidthHeight: min(drawerWidth, drawerHeight);
+    out property <bool> hasNotifications: notificationHasNotifications;
+    out property <bool> listOverflowing: notificationListOverflowing;
+    out property <bool> listInteractive: !drawerDragging && notificationListOverflowing;
+
+    private property <bool> startActive: false;
+    private property <length> startOffset: 0px;
+    private property <float> startMouseY: 0;
+    private property <float> lastMouseY: 0;
+    private property <bool> startedAtYBeginning: false;
+    private property <bool> startedAtYEnd: false;
+    private property <bool> drawerDrag: true;
+    private property <string> currentState: "";
+
+    callback runPendingNotificationAction();
+    callback requestPermissions();
+    callback cancelDrawerAnimations();
+    callback velocityStartMeasure();
+    callback velocityChangePosition(position: float);
+    callback drawerUpdateState();
+    callback flickNotificationList(xVelocity: float, yVelocity: float);
+
+    callback translationChanged(translationY: float);
+    callback dragActiveChanged(active: bool);
+
+    background: transparent;
+    width: drawerWidth;
+    height: min(drawerHeight - toolButtonsHeight, listContentHeight + 10px + topMargin);
+
+    Rectangle {
+        x: root.landscapeMode ? -Theme.grid-unit : 0px;
+        y: root.topMargin;
+        width: root.width
+            + (root.landscapeMode ? Theme.grid-unit : 0px)
+            - (root.landscapeMode ? max(root.width - Theme.grid-unit * 25, 0px) : 0px);
+        height: root.height - root.topMargin;
+        background: transparent;
+        clip: true;
+    }
+
+    Rectangle {
+        x: root.landscapeMode ? -Theme.grid-unit : 0px;
+        y: root.topMargin;
+        width: root.width
+            + (root.landscapeMode ? Theme.grid-unit : 0px)
+            - (root.landscapeMode ? max(root.width - Theme.grid-unit * 25, 0px) : 0px);
+        height: root.height - root.topMargin;
+        background: transparent;
+        clip: true;
+    }
+
+    if landscapeMode : Rectangle {
+        x: 0px;
+        y: -root.listContentY + root.listOriginY;
+        width: root.width;
+        height: root.height;
+        background: transparent;
+
+        Text {
+            x: 0px;
+            y: root.minWidthHeight * 0.03;
+            width: root.width;
+            text: root.clockText;
+            font-size: min(40px, root.minWidthHeight * 0.1);
+            font-weight: 200;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: 0px;
+            y: root.minWidthHeight * 0.03
+                + min(40px, root.minWidthHeight * 0.1)
+                + Theme.small-spacing;
+            width: root.width;
+            text: root.dateText;
+            color: Theme.disabled-text;
+            font-size: min(20px, root.minWidthHeight * 0.05);
+            font-weight: 300;
+            vertical-alignment: top;
+        }
+    }
+
+    translationChanged(translationY) => {
+        if (root.startActive) {
+            root.startedAtYBeginning = root.listAtYBeginning;
+            root.startedAtYEnd = root.listAtYEnd;
+            root.startActive = false;
+
+            if (root.listAtYBeginning) {
+                root.currentState = root.drawerState;
+                root.cancelDrawerAnimations();
+                root.drawerDragging = true;
+                root.drawerOpened = true;
+                root.startOffset = root.drawerOffset;
+                root.startMouseY = translationY;
+                root.lastMouseY = root.startMouseY;
+                root.drawerDrag = true;
+
+                root.velocityStartMeasure();
+                root.velocityChangePosition(root.listContentY / 1px);
+            }
+        }
+
+        if (root.drawerDragging) {
+            if (!(root.startedAtYBeginning && root.startedAtYEnd)
+                    && ((root.startedAtYBeginning && (root.startMouseY - translationY) > 0)
+                    || (root.startedAtYEnd && (translationY - root.startMouseY) > 0))) {
+                root.drawerState = root.currentState;
+                root.drawerDrag = false;
+            }
+
+            if (root.drawerDrag) {
+                root.drawerOffset = root.startOffset - ((root.startMouseY - translationY) * 1px);
+            } else {
+                root.listContentY = root.listContentY - ((translationY - root.lastMouseY) * 1px);
+                root.velocityChangePosition(root.listContentY / 1px);
+                root.lastMouseY = translationY;
+            }
+        }
+    }
+
+    dragActiveChanged(active) => {
+        root.startActive = active;
+
+        if (!active) {
+            if (root.drawerDragging) {
+                if (root.drawerDrag) {
+                    root.drawerUpdateState();
+                } else {
+                    root.flickNotificationList(0, -root.measuredVelocity);
+                }
+            }
+            root.drawerDragging = false;
+            root.drawerDrag = true;
+        }
+    }
+}

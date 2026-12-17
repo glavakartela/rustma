@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ClockText inherits Rectangle {
+    in property <int> fontPixelSize;
+    in property <string> timeText;
+    in property <string> dateText;
+    in property <bool> is24HourTime;
+    in property <bool> dateInStatusBar;
+    in property <bool> showSecondRow;
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 5px;
+
+        Text {
+            text: root.timeText;
+            color: Theme.text;
+            font-size: root.fontPixelSize * 1px;
+            vertical-alignment: center;
+        }
+
+        if root.dateInStatusBar && !root.showSecondRow : Text {
+            text: root.dateText;
+            color: Theme.text;
+            font-size: root.fontPixelSize * 1px;
+            vertical-alignment: center;
+        }
+    }
+}

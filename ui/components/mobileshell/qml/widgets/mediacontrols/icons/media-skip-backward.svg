@@ -1,0 +1,4 @@
+<!-- file: icons/media-skip-backward.svg -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <path fill="#000" d="M5 5h2v14H5zm14 .5v13a1 1 0 0 1-1.55.83L8 12l9.45-7.33A1 1 0 0 1 19 5.5z"/>
+</svg>

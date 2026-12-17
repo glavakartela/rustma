@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component RotationButton inherits Rectangle {
+    in property <int> deviceRotation: 0;
+    in property <int> currentRotation: 0;
+    in property <bool> navigationPanelEnabled: false;
+    in property <bool> showRotationButton: false;
+
+    in-out property <bool> active: false;
+    in-out property <int> screenCorner: 0;
+    in-out property <angle> angle: 0deg;
+
+    callback triggered();
+    callback rotateToSuggestedRotation();
+
+    width: 48px;
+    height: 48px;
+    background: #00000000;
+
+    changed deviceRotation => {
+        if (root.navigationPanelEnabled) {
+            // The navigation panel owns this button's visibility.
+        } else {
+            if (root.visible) {
+                root.active = false;
+                timeout.stop();
+            }
+            if (root.showRotationButton) {
+                root.screenCorner = Math.mod(root.currentRotation + 1, 4);
+                root.angle = Math.mod(4 + root.currentRotation - root.deviceRotation, 4) * 90 * 1deg;
+                root.active = true;
+                timeout.restart();
+            }
+        }
+    }
+
+    if root.visible && root.active : Image {
+        x: (root.width - 24px) / 2;
+        y: (root.height - 24px) / 2;
+        width: 24px;
+        height: 24px;
+        source: @image-url("icons/rotation-allowed-symbolic.svg");
+        colorize: Theme.text;
+        rotation-angle: root.angle;
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            root.visible = false;
+            root.active = false;
+            timeout.stop();
+            rotate.start();
+            root.triggered();
+        }
+    }
+
+    rotate := Timer {
+        interval: 0ms;
+        triggered => {
+            root.rotateToSuggestedRotation();
+        }
+    }
+
+    timeout := Timer {
+        interval: 10000ms;
+        triggered => {
+            root.active = false;
+        }
+    }
+}

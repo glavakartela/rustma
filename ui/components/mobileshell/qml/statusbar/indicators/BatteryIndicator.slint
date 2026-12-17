@@ -1,0 +1,86 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct BatteryEntry {
+    percent: int,
+    hasBattery: bool,
+    charging: bool,
+}
+
+export component BatteryIndicator inherits Rectangle {
+    in property <bool> is-visible: true;
+    in property <bool> show-battery-percentage: true;
+    in property <[BatteryEntry]> batteries: [];
+    in property <length> textPixelSize: Theme.grid-unit * 0.6;
+
+    background: transparent;
+    visible: is-visible;
+
+    battery-row := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0;
+
+        for battery in batteries: HorizontalLayout {
+            height: parent.height;
+            spacing: 0;
+            alignment: center;
+
+            Rectangle {
+                width: battery-label.height;
+                height: parent.height;
+                background: transparent;
+
+                Rectangle {
+                    x: 3px;
+                    y: 3px;
+                    width: parent.width - 6px;
+                    height: parent.height - 6px;
+                    border-width: 1.5px;
+                    border-color: Theme.text;
+                    border-radius: 2px;
+                    background: transparent;
+                    visible: battery.hasBattery;
+
+                    Rectangle {
+                        x: 3px;
+                        y: parent.height * (1 - battery.percent / 100.0) + 2px;
+                        width: parent.width - 6px;
+                        height: parent.height * battery.percent / 100.0 - 4px;
+                        background: Theme.text;
+                        visible: battery.hasBattery && !battery.charging && battery.percent > 0;
+                    }
+
+                    Rectangle {
+                        x: (parent.width - 4px) / 2;
+                        y: parent.height * 0.28;
+                        width: 4px;
+                        height: parent.height * 0.44;
+                        background: Theme.text;
+                        border-radius: 1px;
+                        visible: battery.charging;
+                    }
+                }
+
+                Rectangle {
+                    x: (parent.width - 5px) / 2;
+                    y: 1px;
+                    width: 5px;
+                    height: 2px;
+                    background: Theme.text;
+                    visible: battery.hasBattery;
+                }
+            }
+
+            battery-label := Text {
+                text: "{battery.percent}%";
+                font-size: textPixelSize;
+                color: Theme.text;
+                visible: show-battery-percentage;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

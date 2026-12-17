@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct KRunnerResult {
+    icon: image,
+    title: string,
+    subtitle: string,
+    section: string,
+}
+
+export component KRunnerScreen inherits Rectangle {
+    in-out property <string> query: "";
+    in property <[KRunnerResult]> results: [];
+    in property <length> default-font-size: 14px;
+
+    private property <length> row-height: Theme.grid-unit * 3;
+    private property <length> search-width: (root.width - 2 * Theme.grid-unit) < (30 * Theme.grid-unit)
+        ? (root.width - 2 * Theme.grid-unit)
+        : (30 * Theme.grid-unit);
+    private property <length> search-height: default-font-size
+        + 2 * (Theme.large-spacing + Theme.small-spacing);
+    private property <length> results-y: Theme.grid-unit + search-height;
+    private property <length> available-results-height: root.height - results-y;
+    private property <length> results-content-height: results.length * row-height;
+
+    callback request_focus();
+    callback clear_field();
+    callback requested_close(triggered_by_key_event: bool);
+    callback activate_result(index: int);
+    callback update_query_string(text: string, cursor_position: int);
+
+    Rectangle {
+        x: (parent.width - root.search-width) / 2;
+        y: Theme.grid-unit;
+        width: root.search-width;
+        height: root.search-height;
+        border-radius: Theme.corner-radius;
+        background: #ffffff;
+        opacity: search-area.has-hover || query-input.has-focus ? 0.2 : 0.1;
+        animate opacity {
+            duration: 250ms;
+        }
+
+        search-area := TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            mouse-cursor: text;
+        }
+
+        if root.query == "" : Text {
+            x: Theme.small-spacing;
+            y: 0;
+            width: parent.width - 2 * Theme.small-spacing;
+            height: parent.height;
+            text: "Search…";
+            color: #ffffffcc;
+            font-size: root.default-font-size;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+
+        query-input := TextInput {
+            x: Theme.small-spacing;
+            y: 0;
+            width: parent.width - 2 * Theme.small-spacing;
+            height: parent.height;
+            text <=> root.query;
+            color: #ffffff;
+            font-size: root.default-font-size;
+            font-weight: 700;
+            vertical-alignment: center;
+            input-type: text;
+        }
+    }
+
+    Flickable {
+        x: (parent.width - root.search-width) / 2;
+        y: root.results-y;
+        width: root.search-width;
+        height: root.results-content-height > root.available-results-height
+            ? root.available-results-height
+            : root.results-content-height;
+        content-width: self.width;
+        content-height: root.results-content-height;
+
+        for result[i] in root.results : Rectangle {
+            x: 0;
+            y: i * root.row-height;
+            width: parent.width;
+            height: root.row-height;
+            border-radius: Theme.corner-radius;
+            background: result-area.pressed
+                ? #ffffff4d
+                : (result-area.has-hover ? #ffffff1a : #00000000);
+
+            result-area := TouchArea {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.activate_result(i);
+                    root.requested_close(false);
+                }
+            }
+
+            Image {
+                x: Theme.large-spacing;
+                y: (parent.height - Theme.icon-medium) / 2;
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: result.icon;
+                image-fit: contain;
+            }
+
+            Text {
+                x: Theme.large-spacing + Theme.icon-medium + 2 * Theme.small-spacing;
+                y: 0;
+                width: parent.width - self.x - Theme.grid-unit;
+                height: parent.height / 2;
+                text: result.title;
+                color: #ffffff;
+                font-size: root.default-font-size;
+                vertical-alignment: bottom;
+                overflow: elide;
+            }
+
+            Text {
+                x: Theme.large-spacing + Theme.icon-medium + 2 * Theme.small-spacing;
+                y: parent.height / 2;
+                width: parent.width - self.x - Theme.grid-unit;
+                height: parent.height / 2;
+                text: result.subtitle;
+                color: #ffffff;
+                opacity: 0.8;
+                font-size: root.default-font-size * 0.8;
+                vertical-alignment: top;
+                overflow: elide;
+            }
+        }
+    }
+}

@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct NotificationStream {
+    found: bool,
+    name: string,
+    muted: bool,
+}
+
+export component PulseAudio inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    out property<string> notification-stream-id: "sink-input-by-media-role:event";
+    in-out property<NotificationStream> notification-stream: {
+        found: false,
+        name: "",
+        muted: false,
+    };
+
+    callback stream-object-added(name: string, muted: bool);
+    callback mute-notification-stream();
+    callback unmute-notification-stream();
+
+    stream-object-added(name, muted) => {
+        if (name == root.notification-stream-id) {
+            root.notification-stream = {
+                found: true,
+                name: name,
+                muted: muted,
+            };
+        }
+    }
+}

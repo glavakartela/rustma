@@ -1,0 +1,123 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component StartupFeedbackWindow inherits Rectangle {
+    in property <int> screen: 0;
+    in property <length> top-margin: 0px;
+    in property <length> bottom-margin: 0px;
+    in property <length> left-margin: 0px;
+    in property <length> right-margin: 0px;
+
+    in property <image> icon-source;
+    in property <string> startup-title: "";
+    in property <length> startup-icon-size: 0px;
+    in property <length> icon-box-size: 0px;
+    in property <length> loading-indicator-size: 0px;
+    in property <length> icon-start-x: -1px;
+    in property <length> icon-start-y: -1px;
+    in property <bool> animations-enabled: true;
+    in property <color> launch-background-color: Theme.background;
+
+    callback launch-animation-finished(screen: int, background: color);
+    callback reset-home-screen-position();
+
+    private property <length> initial-panel-x: (icon-start-x == -1px && icon-start-y == -1px) ? 0px : -(root.width - root.left-margin - root.right-margin) / 2 + icon-start-x - root.left-margin;
+    private property <length> initial-panel-y: (icon-start-x == -1px && icon-start-y == -1px) ? 0px : -(root.height - root.top-margin - root.bottom-margin) / 2 + icon-start-y - root.top-margin;
+    private property <float> panel-scale: 0;
+    private property <float> icon-scale: icon-box-size > 0px ? startup-icon-size / icon-box-size : 1;
+    private property <length> panel-x: initial-panel-x;
+    private property <length> panel-y: initial-panel-y;
+    private property <float> window-opacity: animations-enabled ? 1 : 0;
+    private property <bool> animation-started: false;
+    private property <duration> launch-duration: Theme.long-duration + Theme.short-duration;
+
+    width: 100%;
+    height: 100%;
+    background: #00000000;
+    clip: true;
+
+    animate panel-scale {
+        duration: root.animations-enabled ? root.launch-duration : 0ms;
+        easing: ease-out;
+    }
+    animate icon-scale {
+        duration: root.animations-enabled ? root.launch-duration : 0ms;
+        easing: ease-out;
+    }
+    animate panel-x {
+        duration: root.animations-enabled ? root.launch-duration : 0ms;
+        easing: ease-out;
+    }
+    animate panel-y {
+        duration: root.animations-enabled ? root.launch-duration : 0ms;
+        easing: ease-out;
+    }
+    animate window-opacity {
+        duration: root.animations-enabled ? 0ms : Theme.long-duration;
+        easing: ease-out;
+    }
+
+    Rectangle {
+        x: root.panel-x;
+        y: root.panel-y;
+        width: root.width;
+        height: root.height;
+        background: root.launch-background-color;
+        transform-scale: root.panel-scale;
+
+        Rectangle {
+            x: (parent.width - root.icon-box-size) / 2;
+            y: (parent.height - root.icon-box-size) / 2;
+            width: root.icon-box-size;
+            height: root.icon-box-size;
+            background: #00000000;
+            transform-scale: root.icon-scale;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #80000000;
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.icon-source;
+                image-fit: contain;
+            }
+        }
+    }
+
+    TouchArea {
+        width: 0px;
+        height: 0px;
+    }
+
+    Timer {
+        interval: 1ms;
+        running: true;
+        triggered => {
+            if (root.animations-enabled) {
+                root.animation-started = true;
+                root.panel-scale = 1;
+                root.icon-scale = 1;
+                root.panel-x = 0px;
+                root.panel-y = 0px;
+            } else {
+                root.panel-scale = 1;
+                root.icon-scale = 1;
+                root.panel-x = 0px;
+                root.panel-y = 0px;
+                root.window-opacity = 1;
+                root.animation-started = true;
+            }
+        }
+    }
+
+    Timer {
+        interval: root.animations-enabled ? root.launch-duration + 1ms : Theme.long-duration;
+        running: root.animation-started;
+        triggered => {
+            root.launch-animation-finished(root.screen, root.launch-background-color);
+            root.reset-home-screen-position();
+        }
+    }
+}

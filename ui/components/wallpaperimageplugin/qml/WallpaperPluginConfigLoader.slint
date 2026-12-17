@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component WallpaperPluginConfigLoader inherits Rectangle {
+    in-out property <string> wallpaperPlugin;
+    in-out property <string> wallpaperPluginSource;
+    in-out property <string> wallpaperPluginConfig;
+    in-out property <string> wallpaperPluginModel;
+
+    out property <string> configDialogCurrentWallpaper: root.wallpaperPlugin;
+
+    callback onConfigurationChanged();
+    callback onWallpaperConfigurationChanged();
+    callback loadSourceFile();
+
+    background: transparent;
+
+    changed wallpaperPluginSource => {
+        root.loadSourceFile();
+    }
+
+    changed wallpaperPluginConfig => {
+        root.onWallpaperConfigurationChanged();
+    }
+}

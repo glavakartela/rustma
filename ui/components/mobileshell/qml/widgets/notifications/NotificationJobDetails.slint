@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationJobDetails inherits Rectangle {
+    in property <length> small-font-size;
+
+    in property <string> description-label-1;
+    in property <string> description-label-2;
+    in property <string> description-value-1;
+    in property <string> description-value-2;
+    in property <string> processed-bytes;
+    in property <string> processed-files;
+    in property <string> processed-directories;
+    in property <string> processed-items;
+    in property <string> transfer-speed;
+
+    callback bind-text(index: int) -> string;
+    callback description-menu-requested(index: int, x: length, y: length);
+
+    background: transparent;
+
+    GridLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        spacing: Theme.small-spacing;
+
+        Text {
+            row: 0;
+            col: 0;
+            text: root.description-label-1;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: top;
+        }
+        Text {
+            row: 1;
+            col: 0;
+            text: root.description-label-2;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+            horizontal-alignment: right;
+            vertical-alignment: top;
+        }
+
+        Text {
+            row: 0;
+            col: 1;
+            text: root.description-value-1;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Text {
+            row: 1;
+            col: 1;
+            text: root.description-value-2;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+
+        Text {
+            row: 2;
+            col: 1;
+            text: root.processed-bytes;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+        }
+        Text {
+            row: 3;
+            col: 1;
+            text: root.processed-files;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+        }
+        Text {
+            row: 4;
+            col: 1;
+            text: root.processed-directories;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+        }
+        Text {
+            row: 5;
+            col: 1;
+            text: root.processed-items;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+        }
+        Text {
+            row: 6;
+            col: 1;
+            text: root.transfer-speed;
+            visible: self.text != "";
+            font-size: root.small-font-size;
+            color: Theme.text;
+        }
+    }
+}

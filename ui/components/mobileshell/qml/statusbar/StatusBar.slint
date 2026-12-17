@@ -1,0 +1,166 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component StatusBar inherits Rectangle {
+    in property <bool> showDropShadow: false;
+    in property <color> backgroundColor: transparent;
+    in property <bool> showSecondRow: false;
+    in property <bool> showTime: true;
+
+    in property <length> textPixelSize: 11px;
+    in property <length> smallerTextPixelSize: 9px;
+    in property <length> elementSpacing: Theme.small-spacing * 1.5;
+
+    in property <length> topPanelHeight: 40px;
+    in property <length> statusBarLeftPadding: 0px;
+    in property <length> statusBarRightPadding: 0px;
+
+    in property <string> clockText: "";
+    in property <string> dateText: "";
+    in property <string> signalStrengthLabel: "";
+    in property <string> batteryLabel: "";
+
+    in property <image> signalStrengthImage;
+    in property <image> bluetoothImage;
+    in property <image> internetImage;
+    in property <image> volumeImage;
+    in property <image> batteryImage;
+
+    background: transparent;
+
+    private property <length> rowHeight: root.topPanelHeight - Theme.small-spacing * 2;
+    private property <length> leftInset: Theme.small-spacing * 3 + root.statusBarRightPadding;
+    private property <length> rightInset: Theme.small-spacing * 3 + root.statusBarLeftPadding;
+
+    Rectangle {
+        x: root.leftInset;
+        y: Theme.small-spacing;
+        width: root.width - root.leftInset - root.rightInset;
+        height: root.height - Theme.small-spacing * 2;
+        background: root.backgroundColor;
+        drop-shadow-blur: root.showDropShadow ? 16px : 0px;
+        drop-shadow-color: #000000;
+        drop-shadow-offset-y: root.showDropShadow ? 1px : 0px;
+        opacity: 1;
+
+        VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            spacing: Theme.small-spacing / 2;
+
+            HorizontalLayout {
+                width: parent.width;
+                height: root.rowHeight;
+                spacing: 0px;
+
+                if root.showTime : Text {
+                    text: root.clockText;
+                    font-size: root.textPixelSize;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+
+                if !root.showTime : HorizontalLayout {
+                    height: root.rowHeight;
+                    spacing: Theme.small-spacing / 2;
+
+                    Image {
+                        source: root.signalStrengthImage;
+                        width: root.rowHeight;
+                        height: root.rowHeight;
+                    }
+
+                    Text {
+                        text: root.signalStrengthLabel;
+                        font-size: root.textPixelSize;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    width: 0px;
+                    height: 1px;
+                    horizontal-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    height: root.rowHeight;
+                    spacing: root.elementSpacing;
+
+                    if root.showTime : Image {
+                        source: root.signalStrengthImage;
+                        width: root.rowHeight;
+                        height: root.rowHeight;
+                    }
+
+                    Image {
+                        source: root.bluetoothImage;
+                        width: root.rowHeight;
+                        height: root.rowHeight;
+                    }
+
+                    Image {
+                        source: root.internetImage;
+                        width: root.rowHeight;
+                        height: root.rowHeight;
+                    }
+
+                    Image {
+                        source: root.volumeImage;
+                        width: root.rowHeight;
+                        height: root.rowHeight;
+                    }
+
+                    HorizontalLayout {
+                        height: root.rowHeight;
+                        spacing: root.elementSpacing;
+
+                        Image {
+                            source: root.batteryImage;
+                            width: root.rowHeight;
+                            height: root.rowHeight;
+                        }
+
+                        if root.batteryLabel != "" : Text {
+                            text: root.batteryLabel;
+                            font-size: root.textPixelSize;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            if root.showSecondRow : HorizontalLayout {
+                width: parent.width;
+                spacing: 0px;
+
+                Text {
+                    text: root.dateText;
+                    font-size: root.smallerTextPixelSize;
+                    color: Theme.disabled-text;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: 0px;
+                    height: 1px;
+                    horizontal-stretch: 1;
+                }
+
+                if root.showTime : Text {
+                    text: root.signalStrengthLabel;
+                    font-size: root.smallerTextPixelSize;
+                    color: Theme.disabled-text;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

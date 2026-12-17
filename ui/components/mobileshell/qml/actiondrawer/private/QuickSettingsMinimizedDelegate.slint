@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component QuickSettingsMinimizedDelegate inherits Rectangle {
+    in property <image> icon;
+    in property <bool> delegate-enabled: true;
+    in property <bool> animations-enabled: true;
+
+    in property <color> enabled-button-border-color;
+    in property <color> disabled-button-border-color;
+    in property <color> enabled-button-color;
+    in property <color> enabled-button-pressed-color;
+    in property <color> disabled-button-color;
+    in property <color> disabled-button-pressed-color;
+
+    in property <duration> press-and-hold-interval: 800ms;
+
+    out property <float> zoom-scale: (animations-enabled && mouse-area.pressed) ? 0.9 : 1.0;
+
+    callback haptics-button-vibrate();
+    callback delegate-click();
+    callback delegate-press-and-hold();
+
+    transform-scale: zoom-scale;
+
+    Rectangle {
+        x: 0px;
+        y: 1px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        background: #13000000;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        border-width: 1px;
+        border-color: root.delegate-enabled
+            ? root.enabled-button-border-color
+            : root.disabled-button-border-color;
+        background: root.delegate-enabled
+            ? (mouse-area.pressed ? root.enabled-button-pressed-color : root.enabled-button-color)
+            : (mouse-area.pressed ? root.disabled-button-pressed-color : root.disabled-button-color);
+    }
+
+    mouse-area := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+
+        changed pressed => {
+            if (mouse-area.pressed) {
+                root.haptics-button-vibrate();
+            }
+        }
+
+        clicked => {
+            root.delegate-click();
+        }
+
+        Image {
+            source: root.icon;
+            width: Theme.icon-small-medium;
+            height: Theme.icon-small-medium;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    Timer {
+        interval: root.press-and-hold-interval;
+        running: mouse-area.pressed;
+        triggered => {
+            root.haptics-button-vibrate();
+            root.delegate-press-and-hold();
+        }
+    }
+}

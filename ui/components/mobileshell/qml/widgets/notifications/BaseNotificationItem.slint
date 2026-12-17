@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct NotificationData {
+    type: int,
+    isInGroup: bool,
+    applicationIconName: string,
+    applicationName: string,
+    originName: string,
+    summary: string,
+    updatedOrCreatedMilliseconds: int,
+    hasReplyAction: bool,
+    replyActionLabel: string,
+    replyPlaceholderText: string,
+    replySubmitButtonText: string,
+    replySubmitButtonIconName: string,
+    configurable: bool,
+    dismissed: bool,
+    closable: bool,
+    body: string,
+    icon: string,
+    urls: [string],
+    jobState: int,
+    percentage: int,
+    jobError: int,
+    suspendable: bool,
+    killable: bool,
+    jobDetailsHandle: int,
+    configureActionLabel: string,
+    hasDefaultAction: bool,
+    addDefaultAction: bool,
+    actionNames: [string],
+    actionLabels: [string],
+    notificationId: int,
+    resident: bool
+}
+
+export component BaseNotificationItem inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in property <int> notificationsModel;
+    in property <int> notificationsModelType;
+    in property <bool> requestToInvoke: false;
+    in property <NotificationData> model;
+    in property <int> modelIndex;
+    in property <int> clockSource;
+
+    in property <int> jobNotificationType;
+    in property <int> stoppedJobState;
+    in property <bool> permanentJobPopups;
+
+    out property <int> notificationType: model.type;
+    out property <bool> inGroup: model.isInGroup;
+    out property <bool> inHistory: true;
+
+    out property <string> applicationIconSource: model.applicationIconName;
+    out property <string> applicationName: model.applicationName;
+    out property <string> originName: model.originName;
+    out property <string> summary: model.summary;
+    out property <int> time: model.updatedOrCreatedMilliseconds;
+
+    out property <bool> hasReplyAction: model.hasReplyAction;
+    out property <string> replyActionLabel: model.replyActionLabel;
+    out property <string> replyPlaceholderText: model.replyPlaceholderText;
+    out property <string> replySubmitButtonText: model.replySubmitButtonText;
+    out property <string> replySubmitButtonIconName: model.replySubmitButtonIconName;
+
+    out property <bool> configurable: !inGroup && model.configurable;
+    out property <bool> dismissable: model.type == jobNotificationType
+        && model.jobState != stoppedJobState
+        && model.dismissed
+        && permanentJobPopups;
+    out property <bool> dismissed: model.dismissed;
+    out property <bool> closable: model.closable;
+
+    out property <string> body: model.body;
+    out property <string> icon: model.icon;
+    out property <[string]> urls: model.urls;
+
+    out property <int> jobState: model.jobState;
+    out property <int> percentage: model.percentage;
+    out property <int> jobError: model.jobError;
+    out property <bool> suspendable: model.suspendable;
+    out property <bool> killable: model.killable;
+    out property <int> jobDetails: model.jobDetailsHandle;
+
+    out property <string> configureActionLabel: model.configureActionLabel;
+    out property <bool> hasDefaultAction: model.hasDefaultAction;
+    out property <bool> addDefaultAction: model.addDefaultAction;
+    out property <[string]> actionNames: model.actionNames;
+    out property <[string]> actionLabels: model.actionLabels;
+
+    callback runActionRequested();
+    callback actionInvoked(action_name: string);
+    callback replied(text: string);
+    callback openUrl(url: string);
+    callback fileActionInvoked(action_object_name: string);
+    callback suspendJobClicked();
+    callback resumeJobClicked();
+    callback killJobClicked();
+
+    callback expire();
+    callback close();
+    callback configure();
+    callback runPendingAction();
+}

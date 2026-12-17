@@ -1,0 +1,56 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component LandscapeContentContainer inherits Rectangle {
+    in property <float> action_drawer_offset_resistance: 0;
+    in property <int> quick_settings_columns: 0;
+    in property <length> quick_settings_content_implicit_height: 0px;
+    in property <length> quick_settings_top_padding: 0px;
+    in property <length> quick_settings_bottom_padding: 0px;
+    in property <float> brightness_pressed_value: 0;
+
+    callback close_action_drawer();
+
+    function clamp_opacity(value: float) -> float {
+        return value < 0 ? 0 : value > 1 ? 1 : value;
+    }
+
+    out property <length> minimized_quick_settings_offset: root.height;
+    out property <length> maximized_quick_settings_offset: root.height;
+    out property <bool> is_on_large_screen: root.width > quick_settings_panel.width * 2.5;
+    out property <length> min_width_height: root.width < root.height ? root.width : root.height;
+    out property <float> opacity_value: root.clamp_opacity(
+        root.action_drawer_offset_resistance / (root.minimized_quick_settings_offset / 1px)
+    );
+
+    background: transparent;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            root.close_action_drawer();
+        }
+    }
+
+    quick_settings_panel := Rectangle {
+        out property <length> column_width: 6 * Theme.grid-unit;
+        out property <length> intended_width: (column_width * root.quick_settings_columns) + Theme.grid-unit;
+        out property <float> offset_ratio: self.height / root.height;
+
+        width: intended_width;
+        height: root.quick_settings_content_implicit_height
+                + root.quick_settings_top_padding
+                + root.quick_settings_bottom_padding;
+        x: root.width - self.width;
+        y: {
+            let top_margin = root.action_drawer_offset_resistance * self.offset_ratio * 1px - self.height;
+            top_margin < 0px ? top_margin : 0px
+        }
+        z: 1;
+        background: transparent;
+    }
+}

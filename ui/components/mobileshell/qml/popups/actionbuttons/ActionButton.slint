@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ActionButton inherits Window {
+    in property <length> margins: Theme.large-spacing / 2;
+    in property <int> screen-corner: 0;
+    in property <int> angle: 0;
+    in property <image> icon-source;
+    in-out property <bool> active: false;
+    in-out property <bool> window-visible: false;
+
+    callback triggered();
+    callback button-vibrate();
+
+    private property <length> button-size: Theme.grid-unit * 2;
+
+    width: button-size * 2;
+    height: button-size * 2;
+    visible: window-visible;
+    background: transparent;
+
+    Timer {
+        interval: Theme.long-duration;
+        running: root.window-visible && !root.active;
+        triggered => {
+            root.window-visible = false;
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - root.button-size) / 2;
+        y: (parent.height - root.button-size) / 2;
+        width: root.button-size;
+        height: root.button-size;
+        background: Theme.view-background;
+        border-radius: root.button-size;
+        opacity: root.active ? 1 : 0;
+        transform-scale: !root.active ? 0.5 : (touch.pressed ? 1.5 : 1);
+
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-out-circ;
+        }
+
+        animate transform-scale {
+            duration: Theme.long-duration;
+            easing: ease-out-back;
+        }
+
+        Image {
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.icon-source;
+            rotation-angle: root.angle * 1deg;
+        }
+
+        touch := TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.button-vibrate();
+                }
+                if (event.kind == PointerEventKind.up && root.active) {
+                    root.triggered();
+                }
+            }
+        }
+    }
+}

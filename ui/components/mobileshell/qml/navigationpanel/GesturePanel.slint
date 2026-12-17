@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component GesturePanel inherits Rectangle {
+    in property <bool> opaqueBar;
+
+    callback handleClicked();
+    callback handlePressedAndHeld();
+
+    background: opaqueBar ? Theme.background : #00000000;
+
+    touch-area := TouchArea {
+        width: min(root.width * 0.2, Theme.grid-unit * 12);
+        height: parent.height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+
+        private property <length> startX: 0px;
+        private property <length> startY: 0px;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                touch-area.startX = touch-area.mouse-x;
+                touch-area.startY = touch-area.mouse-y;
+            }
+        }
+
+        moved => {
+            if (touch-area.startY - touch-area.mouse-y > root.height) {
+                root.handleClicked();
+            }
+        }
+
+        clicked => {
+            root.handleClicked();
+        }
+
+        Timer {
+            interval: 800ms;
+            running: touch-area.pressed;
+            triggered => {
+                root.handlePressedAndHeld();
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: 4px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.height / 2;
+            opacity: 0.8;
+            background: Theme.text;
+        }
+    }
+}

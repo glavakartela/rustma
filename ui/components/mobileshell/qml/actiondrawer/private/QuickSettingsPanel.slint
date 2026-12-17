@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component QuickSettingsPanel inherits Rectangle {
+    in property <int> actionDrawer: 0;
+    in property <int> quickSettingsModel: 0;
+    in property <length> fullScreenHeight: 0px;
+    in property <length> quickSettingsFullHeight: 0px;
+    in property <float> statusBarScaleFactor: 1;
+    in property <float> brightnessPressedValue: 1;
+
+    out property <length> contentImplicitHeight:
+        statusBarHeight + quickSettingsFullHeight + Theme.large-spacing;
+
+    private property <length> panelPadding: Theme.small-spacing * 4;
+    private property <length> statusBarHeight:
+        round((Theme.grid-unit / 1px) * 1.5 * statusBarScaleFactor / 2) * 2px;
+    private property <length> quickSettingsMaximumHeight:
+        maxLength(0px, fullScreenHeight - panelPadding * 2 - statusBarHeight - Theme.small-spacing);
+    private property <length> displayedQuickSettingsHeight:
+        minLength(quickSettingsFullHeight, quickSettingsMaximumHeight);
+
+    function maxLength(a: length, b: length) -> length {
+        return a > b ? a : b;
+    }
+
+    function minLength(a: length, b: length) -> length {
+        return a < b ? a : b;
+    }
+
+    background: transparent;
+
+    Rectangle {
+        x: Theme.large-spacing;
+        y: Theme.large-spacing;
+        width: parent.width - Theme.large-spacing * 2;
+        height: parent.height - Theme.large-spacing * 2;
+        background: Theme.background;
+        border-radius: Theme.corner-radius;
+        opacity: root.brightnessPressedValue;
+    }
+
+    Rectangle {
+        x: root.panelPadding;
+        y: root.panelPadding;
+        width: parent.width - root.panelPadding * 2;
+        height: root.fullScreenHeight;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: root.statusBarHeight;
+            background: transparent;
+        }
+
+        Rectangle {
+            x: 0px;
+            y: root.statusBarHeight;
+            width: parent.width;
+            height: root.displayedQuickSettingsHeight;
+            background: transparent;
+        }
+
+        Rectangle {
+            x: (parent.width - 32px) / 2;
+            y: parent.height - 4px;
+            width: 32px;
+            height: 4px;
+            background: Theme.text;
+            border-radius: 2px;
+            opacity: root.brightnessPressedValue;
+        }
+    }
+}

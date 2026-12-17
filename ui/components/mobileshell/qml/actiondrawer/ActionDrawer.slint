@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ActionDrawer inherits Rectangle {
+    background: transparent;
+
+    in-out property <bool> intendedToBeVisible: false;
+    in-out property <int> notificationModel: 0;
+    in-out property <int> notificationModelType: 0;
+    in-out property <int> quickSettingsModel: 0;
+    in-out property <int> notificationSettings: 0;
+    in-out property <bool> restrictedPermissions: false;
+
+    in-out property <length> offset: 0px;
+    in-out property <bool> dragging: false;
+    in-out property <bool> opened: false;
+    in-out property <bool> openToPinnedMode: true;
+    in-out property <int> direction: 0;
+
+    in property <length> minimizedQuickSettingsOffset: 0px;
+    in property <length> maximizedQuickSettingsOffset: 0px;
+
+    out property <float> offsetResistance: 0;
+
+    out property <int> mode: (self.height > self.width && self.width <= largePortraitThreshold) ? 0 : 1;
+    out property <length> largePortraitThreshold: Theme.grid-unit * 35;
+
+    private property <length> oldOffset: 0px;
+    private property <string> drawerState: "close";
+    private property <bool> transitionPending: false;
+
+    callback drawerClosed();
+    callback drawerOpened();
+    callback permissionsRequested();
+    callback runPendingNotificationAction();
+    callback calculateResistance(value: length, threshold: length) -> float;
+
+    function cancelAnimations() {
+        transitionPending = false;
+        drawerState = "";
+    }
+
+    function setDrawerState(newState: string) {
+        transitionPending = false;
+        drawerState = newState;
+
+        if (newState == "close") {
+            offset = 0px;
+        } else if (newState == "open") {
+            offset = minimizedQuickSettingsOffset;
+        } else if (newState == "expand") {
+            offset = maximizedQuickSettingsOffset;
+        }
+
+        if (newState != "") {
+            transitionPending = true;
+        }
+    }
+
+    function open() {
+        cancelAnimations();
+        if (openToPinnedMode) {
+            setDrawerState("open");
+        } else {
+            setDrawerState("expand");
+        }
+    }
+
+    function closeImmediately() {
+        cancelAnimations();
+        offset = 0px;
+        setDrawerState("close");
+    }
+
+    function close() {
+        cancelAnimations();
+        setDrawerState("close");
+    }
+
+    function expand() {
+        cancelAnimations();
+        setDrawerState("expand");
+    }
+
+    function updateState() {
+        let openThreshold = Theme.grid-unit;
+
+        if (offset <= 0px) {
+            intendedToBeVisible = false;
+            close();
+        } else if (direction == 0 || !opened) {
+            if (offset < openThreshold) {
+                close();
+            } else {
+                open();
+            }
+        } else if (offset > maximizedQuickSettingsOffset) {
+            expand();
+        } else if (offset > minimizedQuickSettingsOffset) {
+            if (direction == 1) {
+                expand();
+            } else if (openToPinnedMode) {
+                open();
+            } else {
+                close();
+            }
+        } else if (direction == 1) {
+            open();
+        } else {
+            close();
+        }
+    }
+
+    changed offset => {
+        if (offset < 0px) {
+            offset = 0px;
+        }
+
+        if (oldOffset == offset) {
+            direction = 0;
+        } else if (offset > oldOffset) {
+            direction = 1;
+        } else {
+            direction = -1;
+        }
+
+        oldOffset = offset;
+
+        if (!openToPinnedMode) {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        } else if (!opened) {
+            offsetResistance = calculateResistance(offset, minimizedQuickSettingsOffset);
+        } else {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        }
+
+        if (opened && offset <= 0px && !dragging && !transitionPending) {
+            drawerState = "";
+            offset = 0px;
+            opened = false;
+            updateState();
+        }
+    }
+
+    changed opened => {
+        if (!openToPinnedMode) {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        } else if (!opened) {
+            offsetResistance = calculateResistance(offset, minimizedQuickSettingsOffset);
+        } else {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        }
+    }
+
+    changed openToPinnedMode => {
+        if (!openToPinnedMode) {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        } else if (!opened) {
+            offsetResistance = calculateResistance(offset, minimizedQuickSettingsOffset);
+        } else {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        }
+    }
+
+    changed minimizedQuickSettingsOffset => {
+        if (!openToPinnedMode) {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        } else if (!opened) {
+            offsetResistance = calculateResistance(offset, minimizedQuickSettingsOffset);
+        } else {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        }
+    }
+
+    changed maximizedQuickSettingsOffset => {
+        if (!openToPinnedMode) {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        } else if (!opened) {
+            offsetResistance = calculateResistance(offset, minimizedQuickSettingsOffset);
+        } else {
+            offsetResistance = calculateResistance(offset, maximizedQuickSettingsOffset);
+        }
+    }
+
+    animate offset {
+        duration: drawerState != "" ? Theme.very-long-duration : 0ms;
+        easing: ease-out;
+    }
+
+    Timer {
+        interval: parent.drawerState != "" ? Theme.very-long-duration : 0ms;
+        running: parent.transitionPending;
+
+        triggered => {
+            parent.transitionPending = false;
+            if (parent.drawerState != "") {
+                if (parent.offset <= 0px) {
+                    parent.intendedToBeVisible = false;
+                    parent.opened = false;
+                    parent.drawerState = "";
+                } else {
+                    parent.opened = true;
+                }
+            }
+        }
+    }
+}

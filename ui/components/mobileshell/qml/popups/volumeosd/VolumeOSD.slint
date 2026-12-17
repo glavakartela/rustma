@@ -1,0 +1,166 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component VolumeOSD inherits Window {
+    in property <length> screen-width: 0px;
+    in property <length> screen-height: 0px;
+
+    in property <length> applet-height: 0px;
+    in property <length> settings-card-width: 0px;
+    in property <length> settings-card-height: 0px;
+
+    in-out property <bool> overlay-visible: false;
+    in-out property <bool> is-open: false;
+    out property <bool> is-volume-osd-open: overlay-visible;
+
+    in-out property <bool> is-at-beginning: false;
+    in-out property <bool> is-at-end: false;
+    in-out property <length> vertical-overshoot: 0px;
+
+    callback show_overlay();
+    callback open_overlay();
+    callback close_overlay();
+    callback set_input_transparent(transparent: bool);
+    callback check_dismiss();
+    callback open_audio_settings();
+
+    width: screen-width;
+    height: screen-height;
+    visible: overlay-visible;
+    background: is-open ? Theme.background : #00000000;
+
+    animate background {
+        duration: Theme.very-long-duration * 1.25;
+        easing: ease-out;
+    }
+
+    function open() {
+        overlay-visible = true;
+        is-open = true;
+        set_input_transparent(false);
+        open_overlay();
+    }
+
+    function close() {
+        is-open = false;
+        set_input_transparent(true);
+        close_overlay();
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        opacity: root.is-open ? 1.0 : 0.0;
+
+        animate opacity {
+            duration: Theme.very-long-duration * 1.25;
+            easing: ease-out;
+        }
+
+        Flickable {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewport-width: parent.width;
+            viewport-height: parent.height;
+            visible: root.overlay-visible;
+
+            content := Rectangle {
+                x: 0px;
+                y: root.is-open ? 0px : -Theme.grid-unit * 3;
+                width: parent.width;
+                height: root.applet-height
+                    + Theme.grid-unit + Theme.small-spacing * 3
+                    + root.settings-card-height
+                    + Theme.grid-unit;
+
+                transform-scale: root.is-open ? 1.0 : 0.95;
+
+                animate y {
+                    duration: Theme.very-long-duration * 1.25;
+                    easing: ease-out;
+                }
+                animate transform-scale {
+                    duration: Theme.very-long-duration * 1.25;
+                    easing: ease-out;
+                }
+
+                TouchArea {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.close();
+                    }
+                }
+
+                Rectangle {
+                    x: 0px;
+                    y: Theme.grid-unit + Theme.small-spacing * 3;
+                    width: parent.width;
+                    height: root.applet-height;
+                    background: #00000000;
+                    transform-scale: root.is-open ? 1.0 : 0.95;
+                }
+
+                Rectangle {
+                    x: (parent.width - root.settings-card-width) / 2;
+                    y: Theme.grid-unit + Theme.small-spacing * 3 + root.applet-height;
+                    width: root.settings-card-width;
+                    height: root.settings-card-height;
+                    background: #00000000;
+                    transform-scale: root.is-open ? 1.0 : 0.95;
+
+                    HorizontalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        spacing: Theme.large-spacing;
+                        alignment: center;
+
+                        Image {
+                            source: @image-url("icons/settings-configure.svg");
+                            colorize: Theme.text;
+                            width: Theme.icon-small-medium;
+                            height: Theme.icon-small-medium;
+                            image-fit: contain;
+                        }
+
+                        Text {
+                            text: "Open audio settings";
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            root.open_audio_settings();
+                            root.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: Theme.very-long-duration * 1.25;
+        running: root.overlay-visible && !root.is-open;
+        triggered => {
+            root.overlay-visible = false;
+        }
+    }
+}

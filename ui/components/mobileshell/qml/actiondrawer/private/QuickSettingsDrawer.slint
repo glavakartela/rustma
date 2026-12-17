@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component QuickSettingsDrawer inherits Rectangle {
+    in property <length> top-panel-height: 0px;
+    in property <length> minimized-row-height: 0px;
+    in property <length> quick-settings-full-height: 0px;
+    in property <length> status-bar-height: top-panel-height + Theme.grid-unit * 0.8;
+    in property <length> media-controls-height: 0px;
+    in property <length> handle-height: 0px;
+    in property <float> brightness-pressed-value: 1;
+    in property <float> minimized-to-full-progress: 1;
+    in property <bool> dark-background: false;
+
+    in-out property <length> added-height: 0px;
+
+    out property <length> minimized-quick-settings-height:
+        minimized-row-height + Theme.grid-unit - Theme.large-spacing;
+
+    out property <length> max-added-height:
+        quick-settings-full-height - minimized-quick-settings-height;
+
+    out property <length> minimized-height:
+        Theme.small-spacing * 5
+        + status-bar-height
+        + minimized-quick-settings-height
+        + media-controls-height
+        + Theme.small-spacing
+        + handle-height
+        + Theme.small-spacing * 2;
+
+    callback expand();
+    callback open();
+
+    width: 360px;
+    height: Theme.small-spacing
+        + status-bar-height
+        + Theme.small-spacing
+        + minimized-quick-settings-height
+        + added-height
+        + Theme.small-spacing
+        + media-controls-height
+        + Theme.small-spacing
+        + handle-height
+        + Theme.small-spacing * 2
+        + Theme.small-spacing * 4;
+
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height - Theme.large-spacing;
+        background: Theme.background;
+        opacity: root.brightness-pressed-value;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - Theme.large-spacing - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.text;
+        opacity: 0.1;
+        visible: root.dark-background;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: parent.height - Theme.large-spacing;
+        width: parent.width;
+        height: Theme.large-spacing;
+        opacity: 0.1;
+        background: @linear-gradient(180deg, #000000 0%, #00000000 100%);
+    }
+
+    Rectangle {
+        x: Theme.small-spacing;
+        y: Theme.small-spacing;
+        width: parent.width - Theme.small-spacing * 2;
+        height: root.status-bar-height;
+        background: transparent;
+    }
+
+    Rectangle {
+        x: Theme.small-spacing;
+        y: Theme.small-spacing + root.status-bar-height + Theme.small-spacing;
+        width: parent.width - Theme.small-spacing * 2;
+        height: root.minimized-quick-settings-height + root.added-height;
+        background: transparent;
+    }
+
+    Rectangle {
+        x: Theme.small-spacing + Theme.large-spacing;
+        y: Theme.small-spacing
+            + root.status-bar-height
+            + Theme.small-spacing
+            + root.minimized-quick-settings-height
+            + root.added-height
+            + Theme.small-spacing;
+        width: parent.width - Theme.small-spacing * 2 - Theme.large-spacing * 2;
+        height: root.media-controls-height;
+        background: transparent;
+    }
+
+    TouchArea {
+        x: 0px;
+        y: Theme.small-spacing
+            + root.status-bar-height
+            + Theme.small-spacing
+            + root.minimized-quick-settings-height
+            + root.added-height
+            + Theme.small-spacing
+            + root.media-controls-height
+            + Theme.small-spacing;
+        width: parent.width;
+        height: root.handle-height;
+        clicked => {
+            if (root.minimized-to-full-progress < 0.5) {
+                root.expand();
+            } else {
+                root.open();
+            }
+        }
+    }
+}

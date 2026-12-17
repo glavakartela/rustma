@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Handle inherits Rectangle {
+    width: Theme.grid-unit * 3;
+    height: 3px;
+    background: Theme.text;
+    opacity: 0.5;
+    border-radius: self.height;
+
+    callback tapped();
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            root.tapped();
+        }
+    }
+}

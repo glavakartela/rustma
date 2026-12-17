@@ -1,0 +1,46 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BaseItem inherits Rectangle {
+    in property <length> topInset: 0px;
+    in property <length> bottomInset: 0px;
+    in property <length> leftInset: 0px;
+    in property <length> rightInset: 0px;
+
+    in property <length> basePadding: 0px;
+    in property <length> verticalPadding: basePadding;
+    in property <length> horizontalPadding: basePadding;
+    in property <length> topPadding: verticalPadding;
+    in property <length> bottomPadding: verticalPadding;
+    in property <length> leftPadding: horizontalPadding;
+    in property <length> rightPadding: horizontalPadding;
+
+    in property <length> contentItemImplicitWidth: 0px;
+    in property <length> contentItemImplicitHeight: 0px;
+
+    out property <length> implicitWidth: leftPadding + rightPadding + contentItemImplicitWidth;
+    out property <length> implicitHeight: topPadding + bottomPadding + contentItemImplicitHeight;
+
+    background: transparent;
+    border-width: 0px;
+
+    Rectangle {
+        x: parent.leftInset;
+        y: parent.topInset;
+        width: parent.width - parent.leftInset - parent.rightInset;
+        height: parent.height - parent.topInset - parent.bottomInset;
+        background: transparent;
+        border-width: 0px;
+    }
+
+    Rectangle {
+        x: parent.leftPadding;
+        y: parent.topPadding;
+        width: parent.width - parent.leftPadding - parent.rightPadding;
+        height: parent.height - parent.topPadding - parent.bottomPadding;
+        background: transparent;
+        border-width: 0px;
+    }
+}

@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component QuickSettingsFullDelegate inherits Rectangle {
+    in property <bool> animationsEnabled: true;
+    in property <bool> shellAnimationsEnabled: true;
+    in property <bool> enabled: true;
+    in property <image> icon;
+    in property <string> text;
+    in property <string> statusText;
+    in property <float> defaultFontPointSize: 12;
+    in property <color> enabledButtonBorderColor;
+    in property <color> disabledButtonBorderColor;
+    in property <color> enabledButtonPressedColor;
+    in property <color> enabledButtonColor;
+    in property <color> disabledButtonPressedColor;
+    in property <color> disabledButtonColor;
+    in property <duration> pressAndHoldInterval: 800ms;
+
+    callback buttonVibrate();
+    callback delegateClick();
+    callback delegatePressAndHold();
+
+    private property <length> content-padding: Theme.small-spacing * 2;
+    private property <bool> hold-fired: false;
+    private property <bool> is-pressed: touch_area.pressed;
+
+    background: transparent;
+
+    Rectangle {
+        x: 0;
+        y: 1px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        background: #00000013;
+        transform-scale: root.is-pressed && root.shellAnimationsEnabled ? 0.9 : 1;
+        animate transform-scale {
+            duration: Theme.very-short-duration;
+        }
+    }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        border-width: 1px;
+        border-color: root.enabled ? root.enabledButtonBorderColor : root.disabledButtonBorderColor;
+        background: root.enabled
+            ? (touch_area.pressed ? root.enabledButtonPressedColor : root.enabledButtonColor)
+            : (touch_area.pressed ? root.disabledButtonPressedColor : root.disabledButtonColor);
+        transform-scale: root.is-pressed && root.shellAnimationsEnabled ? 0.9 : 1;
+        animate transform-scale {
+            duration: Theme.very-short-duration;
+        }
+    }
+
+    Image {
+        x: root.content-padding;
+        y: root.content-padding;
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        source: root.icon;
+        transform-scale: root.is-pressed && root.shellAnimationsEnabled ? 0.9 : 1;
+        animate transform-scale {
+            duration: Theme.very-short-duration;
+        }
+    }
+
+    VerticalLayout {
+        x: root.content-padding;
+        y: parent.height - self.height;
+        width: parent.width - root.content-padding * 2;
+        spacing: Theme.small-spacing;
+        transform-scale: root.is-pressed && root.shellAnimationsEnabled ? 0.9 : 1;
+        animate transform-scale {
+            duration: Theme.very-short-duration;
+        }
+
+        Text {
+            text: root.text;
+            font-size: root.defaultFontPointSize * 0.75px;
+            font-weight: 700;
+            color: Theme.text;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+
+        Text {
+            text: root.statusText;
+            font-size: root.defaultFontPointSize * 0.75px;
+            color: Theme.text;
+            opacity: 0.6;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
+
+    touch_area := TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.hold-fired = false;
+                root.buttonVibrate();
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                root.hold-fired = false;
+            }
+        }
+
+        clicked => {
+            root.delegateClick();
+        }
+    }
+
+    Timer {
+        interval: root.pressAndHoldInterval;
+        running: touch_area.pressed && !root.hold-fired;
+
+        triggered => {
+            root.hold-fired = true;
+            root.buttonVibrate();
+            root.delegatePressAndHold();
+        }
+    }
+}

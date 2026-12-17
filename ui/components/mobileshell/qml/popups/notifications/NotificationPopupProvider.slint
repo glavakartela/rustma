@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct NotificationSettings {
+    popup_blacklisted_applications: [string],
+    popup_blacklisted_services: [string],
+    do_not_disturb_popup_whitelisted_applications: [string],
+    do_not_disturb_popup_whitelisted_services: [string],
+    jobs_in_notifications: bool,
+    critical_popups_in_do_not_disturb_mode: bool,
+    low_priority_popups: bool,
+    notification_sounds_inhibited: bool,
+    notifications_inhibited_until_ms: int,
+    notifications_inhibited_until_valid: bool,
+    notifications_inhibited_by_application: bool,
+    inhibit_notifications_when_screens_mirrored: bool,
+    screens_mirrored: bool,
+}
+
+struct PopupNotificationsModel {
+    show_expired: bool,
+    show_dismissed: bool,
+    blacklisted_desktop_entries: [string],
+    blacklisted_notify_rc_names: [string],
+    whitelisted_desktop_entries: [string],
+    whitelisted_notify_rc_names: [string],
+    show_jobs: bool,
+    sort_mode: int,
+    sort_order: int,
+    group_mode: int,
+    critical_urgency_enabled: bool,
+    normal_urgency_enabled: bool,
+    low_urgency_enabled: bool,
+}
+
+struct TasksModel {
+    group_mode: int,
+    group_inline: bool,
+}
+
+export component NotificationPopupProvider inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in-out property <int> notification-model-type: 0;
+    in-out property <NotificationSettings> notification-settings: {
+        popup_blacklisted_applications: [],
+        popup_blacklisted_services: [],
+        do_not_disturb_popup_whitelisted_applications: [],
+        do_not_disturb_popup_whitelisted_services: [],
+        jobs_in_notifications: false,
+        critical_popups_in_do_not_disturb_mode: false,
+        low_priority_popups: false,
+        notification_sounds_inhibited: false,
+        notifications_inhibited_until_ms: 0,
+        notifications_inhibited_until_valid: false,
+        notifications_inhibited_by_application: false,
+        inhibit_notifications_when_screens_mirrored: false,
+        screens_mirrored: false,
+    };
+    in-out property <PopupNotificationsModel> popup-notifications-model: {
+        show_expired: false,
+        show_dismissed: false,
+        blacklisted_desktop_entries: [],
+        blacklisted_notify_rc_names: [],
+        whitelisted_desktop_entries: [],
+        whitelisted_notify_rc_names: [],
+        show_jobs: false,
+        sort_mode: 0,
+        sort_order: 0,
+        group_mode: 0,
+        critical_urgency_enabled: false,
+        normal_urgency_enabled: false,
+        low_urgency_enabled: false,
+    };
+    in-out property <int> pulse-audio: 0;
+    in-out property <bool> inhibited: false;
+    in-out property <TasksModel> tasks-model: {
+        group_mode: 0,
+        group_inline: false,
+    };
+    in-out property <int> clock-source: 0;
+    in-out property <int> clock-time-ms: 0;
+    in-out property <int> npm: 0;
+
+    out property <bool> popup-critical-urgency-enabled:
+        !inhibited || notification-settings.critical_popups_in_do_not_disturb_mode;
+    out property <bool> popup-normal-urgency-enabled: !inhibited;
+    out property <bool> popup-low-urgency-enabled:
+        !inhibited && notification-settings.low_priority_popups;
+    out property <[string]> popup-whitelisted-desktop-entries:
+        inhibited ? notification-settings.do_not_disturb_popup_whitelisted_applications : [];
+    out property <[string]> popup-whitelisted-notify-rc-names:
+        inhibited ? notification-settings.do_not_disturb_popup_whitelisted_services : [];
+    out property <bool> popup-show-jobs: notification-settings.jobs_in_notifications;
+
+    callback check-inhibition();
+    callback inhibition-changed(inhibited: bool);
+    callback clock-time-changed();
+    callback configure-popup-model();
+
+    changed inhibited => {
+        root.inhibition-changed(inhibited);
+    }
+
+    changed notification-settings => {
+        root.check-inhibition();
+    }
+
+    changed clock-time-ms => {
+        root.check-inhibition();
+        root.clock-time-changed();
+    }
+}

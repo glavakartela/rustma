@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct Config {
+    raise_maximum_volume: bool,
+}
+
+struct AudioSink {
+    name: string,
+    volume: int,
+    muted: bool,
+}
+
+export component AudioInfo inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in-out property <Config> config: { raise_maximum_volume: false };
+    in-out property <[AudioSink]> paSinkModel: [];
+
+    in property <bool> preferred_sink_available: false;
+    in property <string> preferred_sink_name: "";
+    in property <int> preferred_sink_volume: 0;
+    in property <bool> preferred_sink_muted: false;
+    in property <int> normal_volume: 65536;
+
+    out property <bool> isVisible: preferred_sink_available;
+    out property <string> dummyOutputName: "auto_null";
+    out property <int> maxVolumePercent: config.raise_maximum_volume ? 150 : 100;
+    out property <int> maxVolumeValue: maxVolumePercent * normal_volume / 100;
+    out property <int> volumeValue: preferred_sink_available
+        ? preferred_sink_volume * 100 / normal_volume
+        : 0;
+
+    out property <string> icon: preferred_sink_available && !isDummyOutput(preferred_sink_name)
+        ? iconName(preferred_sink_volume, preferred_sink_muted, "")
+        : iconName(0, true, "");
+
+    function isDummyOutput(output_name: string) -> bool {
+        return output_name == dummyOutputName;
+    }
+
+    function iconName(volume: int, muted: bool, prefix: string) -> string {
+        if (muted || volume * 1.0 / maxVolumeValue <= 0.0) {
+            return (prefix == "" ? "audio-volume" : prefix) + "-muted";
+        } else if (volume * 1.0 / maxVolumeValue <= 0.25) {
+            return (prefix == "" ? "audio-volume" : prefix) + "-low";
+        } else if (volume * 1.0 / maxVolumeValue <= 0.75) {
+            return (prefix == "" ? "audio-volume" : prefix) + "-medium";
+        } else {
+            return (prefix == "" ? "audio-volume" : prefix) + "-high";
+        }
+    }
+}

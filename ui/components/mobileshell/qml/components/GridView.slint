@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component GridView inherits Rectangle {
+    background: transparent;
+
+    in-out property <int> currentIndex: -1;
+    in property <bool> hasCurrentItem: false;
+    in property <length> currentItemX: 0px;
+    in property <length> currentItemY: 0px;
+    in property <length> currentItemWidth: 0px;
+    in property <length> currentItemHeight: 0px;
+    in property <bool> rightEdge: false;
+    in property <bool> bottomEdge: false;
+
+    callback topEdgeCallback();
+    callback bottomEdgeCallback();
+    callback leftEdgeCallback();
+    callback rightEdgeCallback();
+
+    // Forward Qt key codes: Left 16777234, Up 16777235,
+    // Right 16777236, Down 16777237.
+    callback key_pressed(key: int);
+    callback focus_changed(active: bool);
+    callback dragging_changed(dragging: bool);
+
+    key_pressed(key) => {
+        if (hasCurrentItem) {
+            if (key == 16777234 && currentItemX == 0px) {
+                leftEdgeCallback();
+            }
+            if (key == 16777236 && rightEdge) {
+                rightEdgeCallback();
+            }
+            if (key == 16777235 && currentItemY == 0px) {
+                topEdgeCallback();
+            }
+            if (key == 16777237 && bottomEdge) {
+                bottomEdgeCallback();
+            }
+        }
+    }
+
+    focus_changed(active) => {
+        if (!active) {
+            currentIndex = -1;
+        }
+    }
+
+    dragging_changed(dragging) => {
+        if (dragging) {
+            currentIndex = -1;
+        }
+    }
+
+    if (hasCurrentItem && currentIndex >= 0) : Rectangle {
+        x: currentItemX;
+        y: currentItemY;
+        width: currentItemWidth;
+        height: currentItemHeight;
+        background: Theme.highlight;
+        z: -1;
+    }
+}

@@ -1,0 +1,80 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NavigationPanelButton inherits Rectangle {
+    in property <int> shrinkSize: 0;
+    in property <image> iconSource;
+    in property <bool> enabled: true;
+    out property <bool> buttonHeld: touch.pressed && enabled;
+
+    callback buttonVibrate();
+
+    background: transparent;
+
+    changed buttonHeld => {
+        root.showBackground(root.buttonHeld);
+    }
+
+    function showBackground(show: bool) {
+        if (!animating) {
+            if (show && animationTarget != 0.1) {
+                animationTarget = 0.1;
+                animating = true;
+                rect.opacity = animationTarget;
+            } else if (!show && animationTarget != 0) {
+                animationTarget = 0;
+                animating = true;
+                rect.opacity = animationTarget;
+            }
+        }
+    }
+
+    private property <bool> animating: false;
+    private property <float> animationTarget: 0;
+
+    rect := Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.text;
+        border-radius: root.height / 2;
+        opacity: 0;
+
+        animate opacity {
+            duration: Theme.short-duration;
+            easing: ease-in-out;
+        }
+    }
+
+    icon := Image {
+        source: root.iconSource;
+        width: Theme.icon-small-medium - root.shrinkSize * 1px;
+        height: Theme.icon-small-medium - root.shrinkSize * 1px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        image-fit: contain;
+    }
+
+    touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.enabled;
+
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.buttonVibrate();
+            }
+        }
+    }
+
+    Timer {
+        interval: Theme.short-duration;
+        running: root.animating;
+
+        triggered => {
+            root.animating = false;
+            root.showBackground(root.buttonHeld);
+        }
+    }
+}

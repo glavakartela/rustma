@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct ModemInfo {
+    present: bool,
+    signal_strength: int,
+    sim_locked: bool,
+    operator_name: string,
+}
+
+struct CellularModemList {
+    modem_available: bool,
+    primary_modem: ModemInfo,
+}
+
+export component SignalStrengthInfo inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in-out property <CellularModemList> _modemList: {
+        modem_available: false,
+        primary_modem: {
+            present: false,
+            signal_strength: 0,
+            sim_locked: false,
+            operator_name: "",
+        },
+    };
+
+    out property <string> icon: "network-mobile-" + signalStrengthSuffix(_modemList.primary_modem.signal_strength);
+    out property <string> label: modemLabel(_modemList.primary_modem);
+    out property <bool> showIndicator: _modemList.modem_available;
+
+    function signalStrengthSuffix(strength: int) -> string {
+        if (strength >= 100) {
+            return "100";
+        }
+        if (strength >= 80) {
+            return "80";
+        }
+        if (strength >= 60) {
+            return "60";
+        }
+        if (strength >= 40) {
+            return "40";
+        }
+        if (strength >= 20) {
+            return "20";
+        }
+        return "0";
+    }
+
+    function modemLabel(modem: ModemInfo) -> string {
+        if (!modem.present) {
+            return "";
+        }
+        if (modem.sim_locked) {
+            return @tr("SIM Locked");
+        }
+        return modem.operator_name;
+    }
+}

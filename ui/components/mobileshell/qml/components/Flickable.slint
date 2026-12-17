@@ -1,0 +1,9 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component MobileShellFlickable inherits Flickable {
+    out property <float> flick-deceleration: 1500;
+    out property <float> maximum-flick-velocity: 5000;
+}

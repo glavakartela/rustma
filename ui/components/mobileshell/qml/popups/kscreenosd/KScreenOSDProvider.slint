@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component KScreenOSDProvider inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: #00000000;
+
+    in property <int> outputs: 0;
+    in-out property <bool> initial_convergence_mode: false;
+    in-out property <bool> convergence_mode_enabled: false;
+
+    callback outputs_changed();
+    callback component_completed();
+
+    outputs_changed => {
+        if (outputs > 1) {
+            initial_convergence_mode = convergence_mode_enabled;
+        }
+        convergence_mode_enabled = outputs > 1 ? true : initial_convergence_mode;
+    }
+
+    component_completed => {
+        if (outputs < 2) {
+            initial_convergence_mode = convergence_mode_enabled;
+        }
+    }
+}

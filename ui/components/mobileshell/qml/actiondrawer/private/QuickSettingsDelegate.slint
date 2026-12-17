@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component QuickSettingsDelegate inherits Rectangle {
+    // Model interface
+    in property <bool> restrictedPermissions: false;
+    in property <string> text: "";
+    in property <string> status: "";
+    in property <string> icon: "";
+    in property <bool> enabled: true;
+    in property <string> settingsCommand: "";
+    in property <bool> hasToggle: false;
+    in property <bool> hasToggleFunction: false;
+
+    // Values needed by the settings-launch backend.
+    in property <int> currentScreenNumber: 0;
+    in property <float> iconItemWidth: 0;
+    in property <float> iconItemHeight: 0;
+
+    out property <string> statusText: status != "" ? status : (enabled ? "On" : "Off");
+
+    // Supplied by the backend using the original Kirigami/Qt color calculations.
+    in-out property <color> enabledButtonBorderColor: Theme.highlight;
+    in-out property <color> disabledButtonBorderColor: Theme.background;
+    in-out property <color> enabledButtonColor: Theme.highlight;
+    in-out property <color> enabledButtonPressedColor: Theme.highlight;
+    in-out property <color> disabledButtonColor: Theme.background;
+    in-out property <color> disabledButtonPressedColor: Theme.background;
+
+    in-out property <float> zoomScale: 1;
+
+    callback closeRequested();
+    callback delegateClick();
+    callback delegatePressAndHold();
+    callback separatorColorHelper(bg: color, fg: color, baseRatio: float) -> color;
+
+    // The source delegate has no visual children or background of its own.
+    background: transparent;
+    transform-scale: zoomScale;
+
+    animate zoomScale {
+        duration: Theme.long-duration;
+        easing: ease-out-expo;
+    }
+}

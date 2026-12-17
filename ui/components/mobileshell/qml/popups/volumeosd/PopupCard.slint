@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component PopupCard inherits Rectangle {
+    in property <float> scaleFactor: 1.0;
+    in property <brush> panel-background: Theme.view-background;
+
+    width: Theme.grid-unit * 20;
+    height: Theme.large-spacing * 2;
+    background: transparent;
+    transform-scale: scaleFactor;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: panel-background;
+    }
+}

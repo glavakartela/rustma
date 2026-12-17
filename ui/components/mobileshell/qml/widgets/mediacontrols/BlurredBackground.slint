@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BlurredBackground inherits Rectangle {
+    in property <image> imageSource;
+    in property <bool> darken: false;
+
+    background: transparent;
+    border-radius: Theme.corner-radius;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #000000;
+        border-radius: Theme.corner-radius;
+        opacity: root.darken ? 0.05 : 0;
+    }
+
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.imageSource;
+        image-fit: cover;
+        opacity: 0.1;
+    }
+}

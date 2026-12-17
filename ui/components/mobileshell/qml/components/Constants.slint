@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component Constants inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in property <string> screenName;
+    in property <float> statusBarScaleFactor;
+    in property <bool> navigationPanelEnabled;
+    in property <bool> gesturePanelEnabled;
+    in property <length> statusBarHeight;
+    in property <length> navigationPanelHeight;
+    in property <length> kwinScreenEdgeTouchTarget;
+
+    out property <length> defaultTopPanelHeight:
+        round((Theme.grid-unit / 1px) * statusBarScaleFactor / 2) * 2 * 1px + Theme.small-spacing;
+
+    out property <length> topPanelHeight:
+        statusBarHeight <= 0px ? defaultTopPanelHeight : statusBarHeight;
+
+    out property <length> defaultNavigationPanelThickness:
+        Theme.grid-unit * 2;
+
+    out property <length> defaultGesturePanelThickness:
+        Theme.grid-unit;
+
+    out property <length> navigationPanelThickness:
+        !navigationPanelEnabled
+            ? (gesturePanelEnabled ? defaultGesturePanelThickness : 0px)
+            : (navigationPanelHeight <= 0px
+                ? defaultNavigationPanelThickness
+                : navigationPanelHeight);
+
+    out property <length> screenEdgeTouchTarget:
+        gesturePanelEnabled && !navigationPanelEnabled
+            ? defaultGesturePanelThickness
+            : 8px;
+
+    callback setKwinScreenEdgeTouchTarget(target: length);
+
+    changed screenEdgeTouchTarget => {
+        if (kwinScreenEdgeTouchTarget != screenEdgeTouchTarget) {
+            setKwinScreenEdgeTouchTarget(screenEdgeTouchTarget);
+        }
+    }
+
+    function navigationPanelOnSide(screenWidth: float, screenHeight: float) -> bool {
+        return false;
+    }
+}

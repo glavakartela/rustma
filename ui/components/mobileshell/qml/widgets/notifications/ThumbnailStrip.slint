@@ -1,0 +1,119 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ThumbnailStrip inherits Rectangle {
+    background: transparent;
+
+    in property <[string]> urls;
+    in property <image> preview-image;
+    in property <image> fallback-icon;
+    in property <bool> thumbnail-busy: false;
+    in property <bool> thumbnail-has-preview: false;
+    in property <float> ratio: 1.0;
+    in property <length> rounded-icon-size: Theme.icon-medium;
+    in property <length> menu-button-size: Theme.icon-medium + 2 * Theme.small-spacing;
+    in property <int> left-padding: 0;
+    in property <int> right-padding: 0;
+    in property <int> top-padding: 0;
+    in property <int> bottom-padding: 0;
+    in-out property <bool> menu-open: false;
+
+    out property <length> implicit-height: max(
+        menu-button-size + 2 * Theme.small-spacing,
+        round(min((self.width / 1px) / 3, (self.width / 1px) / max(ratio, 0.001))) * 1px
+    ) + (top-padding + bottom-padding) * 1px;
+
+    callback open-url(url: string);
+    callback file-action-invoked(action: string);
+    callback open-file-menu();
+
+    height: implicit-height;
+    clip: true;
+
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.preview-image;
+        image-fit: cover;
+        opacity: 0.25;
+    }
+
+    Rectangle {
+        x: root.left-padding * 1px;
+        y: root.top-padding * 1px;
+        width: max(0px, parent.width - root.left-padding * 1px - root.right-padding * 1px);
+        height: max(0px, parent.height - root.top-padding * 1px - root.bottom-padding * 1px);
+        background: transparent;
+        clip: true;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.preview-image;
+            image-fit: contain;
+        }
+
+        if !root.thumbnail-busy && !root.thumbnail-has-preview : Image {
+            width: root.rounded-icon-size;
+            height: root.rounded-icon-size;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.fallback-icon;
+            image-fit: contain;
+        }
+
+        if root.thumbnail-busy : Rectangle {
+            width: 20px;
+            height: 20px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: transparent;
+            border-width: 2px;
+            border-color: Theme.text;
+            border-radius: 10px;
+            opacity: 0.8;
+        }
+
+        Rectangle {
+            x: parent.width - root.menu-button-size - Theme.small-spacing;
+            y: Theme.small-spacing;
+            width: root.menu-button-size;
+            height: root.menu-button-size;
+            background: transparent;
+            border-radius: self.width / 2;
+
+            if root.menu-open : Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                background: Theme.highlight;
+                opacity: 0.18;
+                border-radius: parent.width / 2;
+            }
+
+            Image {
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/application-menu.svg");
+                colorize: Theme.text;
+                image-fit: contain;
+            }
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.menu-open = true;
+                    root.open-file-menu();
+                }
+            }
+        }
+    }
+}

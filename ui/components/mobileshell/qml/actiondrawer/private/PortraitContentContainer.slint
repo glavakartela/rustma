@@ -1,0 +1,87 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct ActionDrawerState {
+    open_to_pinned_mode: bool,
+    opened: bool,
+    offset_resistance: length,
+}
+
+export component PortraitContentContainer inherits Rectangle {
+    in-out property <ActionDrawerState> actionDrawer: {
+        open_to_pinned_mode: false,
+        opened: false,
+        offset_resistance: 0px,
+    };
+
+    in-out property <string> quickSettings: "";
+    in-out property <string> statusBar: "";
+    in-out property <string> mediaControlsWidget: "";
+
+    in property <length> minimized-drawer-height: 0px;
+    in property <length> max-added-height: 0px;
+
+    out property <length> minimizedQuickSettingsOffset: minimized-drawer-height;
+    out property <length> maximizedQuickSettingsOffset: minimized-drawer-height + max-added-height;
+
+    out property <length> offsetHeight:
+        actionDrawer.open_to_pinned_mode
+            ? minimizedQuickSettingsOffset
+            : maximizedQuickSettingsOffset;
+
+    out property <length> offsetDist:
+        actionDrawer.offset_resistance - minimizedQuickSettingsOffset;
+
+    out property <length> totalOffsetDist:
+        maximizedQuickSettingsOffset - minimizedQuickSettingsOffset;
+
+    out property <length> addedHeight:
+        !actionDrawer.open_to_pinned_mode
+            ? max_length(
+                  maximizedQuickSettingsOffset - minimizedQuickSettingsOffset,
+                  actionDrawer.offset_resistance - minimizedQuickSettingsOffset
+              )
+            : max_length(0px, actionDrawer.offset_resistance - minimizedQuickSettingsOffset);
+
+    out property <float> minimizedToFullProgress:
+        actionDrawer.open_to_pinned_mode
+            ? (actionDrawer.opened
+                ? applyMinMax(offsetDist / totalOffsetDist)
+                : 0)
+            : 1;
+
+    private property <length> drawerTopMargin:
+        min_length(actionDrawer.offset_resistance - offsetHeight, 0px);
+
+    background: transparent;
+
+    function applyMinMax(val: float) -> float {
+        return max_float(0, min_float(1, val));
+    }
+
+    function min_float(a: float, b: float) -> float {
+        return a < b ? a : b;
+    }
+
+    function max_float(a: float, b: float) -> float {
+        return a > b ? a : b;
+    }
+
+    function min_length(a: length, b: length) -> length {
+        return a < b ? a : b;
+    }
+
+    function max_length(a: length, b: length) -> length {
+        return a > b ? a : b;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: root.drawerTopMargin;
+        width: parent.width;
+        height: root.minimizedQuickSettingsOffset + root.addedHeight;
+        background: transparent;
+    }
+}

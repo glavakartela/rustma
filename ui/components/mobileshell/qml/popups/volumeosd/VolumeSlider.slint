@@ -1,0 +1,84 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component VolumeSlider inherits Rectangle {
+    in-out property <int> volumeObject: 0;
+    in-out property <bool> muted: false;
+    in-out property <float> volume: 0;
+    in-out property <float> value: 0.5;
+    in-out property <float> to: 1;
+    in-out property <bool> mirrored: false;
+    in-out property <bool> meterAvailable: false;
+    in-out property <int> wheelDelta: 0;
+
+    callback moved();
+    callback handle-wheel(delta: int);
+
+    width: 12 * Theme.grid-unit;
+    height: Theme.grid-unit;
+    background: transparent;
+    opacity: muted ? 0.5 : 1;
+
+    private property <float> slider-position: value;
+
+    function normalized-volume() -> float {
+        return volume * slider-position;
+    }
+
+    animate volume {
+        duration: Theme.short-duration;
+        easing: ease-out;
+    }
+
+    animate to {
+        duration: Theme.short-duration;
+        easing: ease-in-out;
+    }
+
+    Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: parent.width;
+        height: 4px;
+        background: Theme.background-alt;
+    }
+
+    Rectangle {
+        x: mirrored ? parent.width - self.width : 0;
+        y: (parent.height - 4px) / 2;
+        width: parent.width * slider-position;
+        height: 4px;
+        background: Theme.highlight;
+    }
+
+    if meterAvailable && volume > 0 : Rectangle {
+        x: mirrored ? parent.width - self.width : 0;
+        y: (parent.height - 4px) / 2;
+        width: parent.width * normalized-volume();
+        height: 4px;
+        background: Theme.highlighted-text;
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        changed pressed => {
+            if self.pressed {
+                root.value = root.mirrored
+                    ? 1 - self.mouse-x / root.width
+                    : self.mouse-x / root.width;
+                root.moved();
+            }
+        }
+
+        moved => {
+            root.value = root.mirrored
+                ? 1 - self.mouse-x / root.width
+                : self.mouse-x / root.width;
+            root.moved();
+        }
+    }
+}

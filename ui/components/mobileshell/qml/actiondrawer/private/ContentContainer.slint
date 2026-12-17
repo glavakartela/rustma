@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ContentContainer inherits Rectangle {
+    in property <bool> portraitMode: false;
+    in-out property <bool> drawerVisible: false;
+    in-out property <bool> drawerOpened: false;
+    in-out property <bool> drawerDragging: false;
+    in-out property <float> drawerOffset: 0;
+    in property <float> offsetResistance: 0;
+    in property <bool> intendedToBeVisible: false;
+    in property <bool> openToPinnedMode: false;
+    in property <float> brightnessPressedValue: 1;
+
+    in property <float> minimizedQuickSettingsOffset: 0;
+    in property <float> maximizedQuickSettingsOffset: 0;
+
+    in property <length> notificationHeight: 0px;
+    in property <length> notificationMinWidthHeight: 0px;
+    in property <length> notificationWidgetRightMargin: 0px;
+    in property <bool> notificationListOverflowing: false;
+    in property <bool> hasNotifications: false;
+
+    out property <bool> swipeAreaMoving: false;
+    out property <float> offsetDist: drawerOffset - minimizedQuickSettingsOffset;
+    out property <float> totalOffsetDist: maximizedQuickSettingsOffset - minimizedQuickSettingsOffset;
+    out property <float> minimizedToFullProgress: openToPinnedMode
+        ? (drawerOpened ? applyMinMax(offsetDist / totalOffsetDist) : 0)
+        : 1;
+
+    callback cancelAnimations();
+    callback updateState();
+    callback closeDrawer();
+    callback clearNotificationHistory();
+    callback swipeStarted();
+    callback swipeEnded();
+    callback swipeMoved(totalDeltaX: float, totalDeltaY: float, deltaX: float, deltaY: float);
+    callback touchpadScrollStarted();
+    callback touchpadScrollEnded();
+    callback touchpadScrollMoved(totalDeltaX: float, totalDeltaY: float, deltaX: float, deltaY: float);
+
+    function applyMinMax(val: float) -> float {
+        return val < 0 ? 0 : (val > 1 ? 1 : val);
+    }
+
+    function startSwipe() {
+        cancelAnimations();
+        drawerDragging = true;
+        if (drawerVisible && !drawerOpened) {
+            drawerOpened = true;
+        }
+    }
+
+    function endSwipe() {
+        drawerDragging = false;
+        updateState();
+    }
+
+    function moveSwipe(totalDeltaX: float, totalDeltaY: float, deltaX: float, deltaY: float) {
+        drawerOffset += deltaY;
+        swipeMoved(totalDeltaX, totalDeltaY, deltaX, deltaY);
+    }
+
+    background: transparent;
+    clip: true;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background;
+        opacity: 0.9 * root.applyMinMax(root.brightnessPressedValue
+            * (root.drawerOffset / root.minimizedQuickSettingsOffset));
+
+        animate background {
+            duration: Theme.long-duration;
+            easing: ease-out;
+        }
+    }
+
+    // Base swipe surface, including the landscape content area.
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        mouse-cursor: default;
+        moved => {
+            root.swipeAreaMoving = self.pressed;
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.startSwipe();
+                root.swipeStarted();
+            }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.endSwipe();
+                root.swipeEnded();
+            }
+        }
+
+        // Content is supplied by the corresponding backend component.
+        if (!root.portraitMode): Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: transparent;
+        }
+
+        // In portrait mode, clicking the background dismisses the drawer.
+        if (root.portraitMode): TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.closeDrawer(); }
+        }
+
+        // Clear-all notification history controls.
+        if (root.intendedToBeVisible): Rectangle {
+            x: root.portraitMode ? 0px : 10px;
+            y: root.notificationHeight + 1px;
+            width: parent.width
+                - (root.portraitMode ? 0px
+                    : root.notificationWidgetRightMargin + Theme.grid-unit
+                        - root.notificationMinWidthHeight * 0.06 + 370px);
+            height: (root.notificationListOverflowing ? 1px : 0px)
+                + (root.hasNotifications ? 48px + Theme.large-spacing * 2 : 0px);
+            background: transparent;
+            opacity: root.applyMinMax(root.brightnessPressedValue
+                * (root.offsetResistance / root.minimizedQuickSettingsOffset));
+
+            if (root.notificationListOverflowing): Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.text;
+                opacity: 0.25;
+            }
+
+            if (root.hasNotifications): TouchArea {
+                x: Theme.large-spacing;
+                y: (root.notificationListOverflowing ? 1px : 0px) + Theme.large-spacing;
+                width: parent.width - Theme.large-spacing * 2;
+                height: 48px;
+                clicked => { root.clearNotificationHistory(); }
+
+                Image {
+                    source: @image-url("icons/edit-clear-history.svg");
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    x: (parent.width - self.width - root.clearButtonLabelWidth - 8px) / 2;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.text;
+                }
+
+                Text {
+                    x: root.hasNotifications ? (parent.width - self.width + 20px) / 2 : 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "Clear All Notifications";
+                    font-size: 12px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Notification drawer region; its visual component is supplied by the backend.
+    Rectangle {
+        x: root.portraitMode ? 0px : root.notificationMinWidthHeight * 0.06;
+        y: 0px;
+        width: parent.width - (root.portraitMode ? 0px : 360px);
+        height: root.notificationHeight;
+        background: transparent;
+        opacity: root.applyMinMax(root.brightnessPressedValue
+            * (root.offsetResistance / root.minimizedQuickSettingsOffset));
+    }
+
+    // Secondary portrait swipe surface, layered over the notification list.
+    if (root.portraitMode): TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.offsetResistance * 1px;
+        moved => {
+            root.swipeAreaMoving = self.pressed;
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.startSwipe();
+                root.swipeStarted();
+            }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.endSwipe();
+                root.swipeEnded();
+            }
+        }
+    }
+
+    // Portrait/landscape content is provided by the corresponding backend component.
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+    }
+
+    // The label is kept as a named element for the icon-and-text button layout.
+    private property <length> clearButtonLabelWidth: 180px;
+}

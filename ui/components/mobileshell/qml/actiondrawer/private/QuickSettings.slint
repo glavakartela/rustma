@@ -1,0 +1,173 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct QuickSetting {
+    text: string,
+    status: string,
+    icon: image,
+    enabled: bool,
+    settings-command: string,
+}
+
+export component QuickSettings inherits Rectangle {
+    in property <[QuickSetting]> quick-settings: [];
+    in property <int> configured-columns: 3;
+    in property <float> window-height: 0px;
+    in property <float> brightness-item-height: 0px;
+    in property <float> brightness-pressed-value: 1;
+    in property <bool> action-drawer-opened: true;
+    in property <bool> animations-enabled: true;
+
+    in-out property <float> full-view-progress: 1;
+    in-out property <int> current-page: 0;
+
+    out property <float> columns: round(min(6, max(configured-columns, self.width / intended-column-width)));
+    out property <float> column-width: columns > 0 ? floor(self.width / columns) : 0;
+    out property <int> minimized-columns: round(min(8, max(5, self.width / intended-minimized-column-width)));
+    out property <float> minimized-column-width: minimized-columns > 0 ? floor(self.width / minimized-columns) : 0;
+    out property <float> row-height: column-width * 0.7;
+    out property <float> full-height: full-view.height;
+    out property <float> intended-column-width: Theme.grid-unit * 7;
+    out property <float> intended-minimized-column-width: Theme.grid-unit * 4 + Theme.small-spacing;
+    out property <float> minimized-row-height: Theme.grid-unit * 4 + Theme.small-spacing;
+    out property <int> column-count: column-width > 0 ? floor(self.width / column-width) : 0;
+    out property <int> row-count: {
+        let total-rows = column-count > 0 ? ceil(quick-settings.length / column-count) : 0;
+        let target-rows = row-height > 0 ? floor(window-height * 0.65 / row-height) : 0;
+        max(0, min(5, min(total-rows, target-rows)))
+    }
+    out property <int> page-size: row-count * column-count;
+
+    callback reset-swipe-view();
+    callback quick-setting-activated(index: int, minimized: bool);
+    callback close-requested();
+    callback swipe-requested(direction: int);
+    callback brightness-interaction-requested();
+
+    clip: full-view-progress < 1;
+
+    function resetSwipeView() {
+        current-page = 0;
+        reset-swipe-view();
+    }
+
+    changed action-drawer-opened => {
+        if (!action-drawer-opened) {
+            root.resetSwipeView();
+        }
+    }
+
+    // Minimized settings row.
+    Rectangle {
+        x: 0;
+        y: -root.full-view-progress * self.height;
+        width: parent.width;
+        height: root.minimized-row-height;
+        opacity: 1 - root.full-view-progress;
+        background: transparent;
+
+        for setting[i] in root.quick-settings: TouchArea {
+            x: i * root.minimized-column-width;
+            y: 0;
+            width: root.minimized-column-width;
+            height: root.minimized-row-height;
+            visible: i < root.minimized-columns && i < root.page-size;
+            clicked => {
+                root.quick-setting-activated(i, true);
+            }
+        }
+    }
+
+    // Fully open settings view.
+    Rectangle {
+        id: full-view;
+        x: 0;
+        y: root.minimized-row-height * (1 - root.full-view-progress);
+        width: parent.width;
+        height: quick-settings-column.height + brightness.height;
+        opacity: root.full-view-progress;
+        background: transparent;
+
+        Rectangle {
+            id: quick-settings-column;
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: max(root.row-count * root.row-height, indicator.height + Theme.small-spacing);
+            opacity: root.brightness-pressed-value;
+            background: transparent;
+            clip: true;
+
+            for setting[i] in root.quick-settings: TouchArea {
+                x: root.column-width > 0 ? Math.mod(Math.mod(i, max(1, root.page-size)), root.columns) * root.column-width : 0;
+                y: root.row-height > 0 ? floor(Math.mod(i, max(1, root.page-size)) / max(1, root.columns)) * root.row-height : 0;
+                width: root.column-width;
+                height: root.row-height;
+                visible: root.page-size > 0
+                    && i >= root.current-page * root.page-size
+                    && i < (root.current-page + 1) * root.page-size;
+                clicked => {
+                    root.quick-setting-activated(i, false);
+                }
+            }
+
+            Rectangle {
+                id: indicator;
+                x: (parent.width - width) / 2;
+                y: root.row-count * root.row-height + Theme.small-spacing;
+                width: root.quick-settings.length > root.page-size && root.page-size > 0
+                    ? ceil(root.quick-settings.length / root.page-size) * 8
+                        + (ceil(root.quick-settings.length / root.page-size) - 1) * Theme.small-spacing
+                    : 0;
+                height: root.quick-settings.length > root.page-size && root.page-size > 0 ? 8 : 0;
+                background: transparent;
+
+                for dot[index] in root.quick-settings: Rectangle {
+                    x: index * (8 + Theme.small-spacing);
+                    y: 0;
+                    width: 8;
+                    height: 8;
+                    border-radius: 4px;
+                    background: Theme.disabled-text;
+                    opacity: index == root.current-page ? 0.95 : 0.45;
+                    visible: root.page-size > 0
+                        && index < ceil(root.quick-settings.length / root.page-size);
+                }
+            }
+
+            TouchArea {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                // The Rust backend maps drag direction to the source SwipeView's page change.
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.up) {
+                        root.swipe-requested(0);
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            id: brightness;
+            x: Theme.small-spacing;
+            y: quick-settings-column.height;
+            width: max(0px, parent.width - Theme.small-spacing * 2);
+            height: root.brightness-item-height + Theme.small-spacing * 2;
+            background: transparent;
+
+            TouchArea {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.brightness-interaction-requested();
+                }
+            }
+        }
+    }
+}

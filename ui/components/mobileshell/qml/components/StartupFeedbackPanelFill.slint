@@ -1,0 +1,34 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component StartupFeedbackPanelFill inherits Rectangle {
+    in property <length> full-height;
+    in property <int> screen;
+    out property <bool> is-showing: self.height > 0;
+
+    callback on_showing_window_changed();
+    callback on_app_launch_maximize_panel_animation_triggered(requested-screen: int, launch-color: color);
+
+    width: 100%;
+    height: 0px;
+    background: #ffffff;
+
+    animate height {
+        duration: 200ms;
+        easing: ease-out-expo;
+    }
+
+    on_showing_window_changed => {
+        root.background = transparent;
+        root.height = 0px;
+    }
+
+    on_app_launch_maximize_panel_animation_triggered(requested-screen, launch-color) => {
+        if (root.screen == requested-screen) {
+            root.background = launch-color;
+            root.height = root.full-height;
+        }
+    }
+}

@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct TextureSize {
+    width: length,
+    height: length,
+}
+
+export component BlurEffect inherits Rectangle {
+    in property <image> sourceLayer;
+    in property <image> maskSourceLayer;
+
+    in property <float> fullBlur: 1;
+    in property <float> blurTextureQuality: 0.5;
+    out property <TextureSize> textureSize: {
+        width: round(root.width / 1px * root.blurTextureQuality) * 1px,
+        height: round(root.height / 1px * root.blurTextureQuality) * 1px,
+    };
+    in property <int> fastBlurRadius: 42;
+
+    background: transparent;
+
+    Image {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        source: root.sourceLayer;
+        image-fit: fill;
+        opacity: root.fullBlur;
+        visible: root.fullBlur > 0;
+    }
+}

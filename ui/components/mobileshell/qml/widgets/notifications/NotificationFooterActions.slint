@@ -1,0 +1,114 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Button } from "std-widgets.slint";
+
+export struct NotificationAction {
+    actionName: string,
+    label: string,
+}
+
+export component NotificationFooterActions inherits Rectangle {
+    in property <[NotificationAction]> actions: [];
+    in property <bool> hasReplyAction: false;
+    in property <bool> popupNotification: false;
+    in property <string> replyPlaceholderText: "";
+    in property <string> replySubmitButtonText: "";
+    in property <string> replySubmitButtonIconName: "";
+    in property <length> actionAreaHeight: 36px;
+    in property <length> replyFieldHeight: 40px;
+
+    in-out property <bool> replying: false;
+    in-out property <string> replyText: "";
+
+    callback takeFocus();
+    callback actionInvoked(actionName: string);
+    callback replied(text: string);
+    callback beginReply();
+
+    private property <bool> replyActive: hasReplyAction && popupNotification;
+
+    width: 100%;
+    height: actionArea.height > replyField.height ? actionArea.height : replyField.height;
+    visible: actions.length > 0;
+
+    actionArea := HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: actionAreaHeight;
+        spacing: Theme.small-spacing;
+        opacity: replyActive ? 0 : 1;
+
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+
+        for action[i] in actions: Button {
+            text: action.label;
+            visible: !(hasReplyAction && popupNotification);
+
+            clicked => {
+                if (action.actionName == "inline-reply") {
+                    root.beginReply();
+                } else {
+                    root.actionInvoked(action.actionName);
+                }
+            }
+        }
+    }
+
+    replyField := Rectangle {
+        x: replyActive ? 0px : parent.width;
+        y: 0;
+        width: parent.width;
+        height: replyActive ? replyFieldHeight : 0px;
+        opacity: replyActive ? 1 : 0;
+        visible: replyActive;
+        background: transparent;
+
+        animate x {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+        animate opacity {
+            duration: Theme.long-duration;
+            easing: ease-in-out;
+        }
+
+        TextInput {
+            x: 0;
+            y: 0;
+            width: parent.width - submitButton.width - Theme.small-spacing;
+            height: parent.height;
+            text <=> root.replyText;
+        }
+
+        if root.replyText == "" : Text {
+            x: 0;
+            y: 0;
+            width: parent.width - submitButton.width - Theme.small-spacing;
+            height: parent.height;
+            text: root.replyPlaceholderText;
+            color: Theme.disabled-text;
+            vertical-alignment: center;
+        }
+
+        submitButton := Button {
+            x: parent.width - self.width;
+            y: 0;
+            text: root.replySubmitButtonText;
+            clicked => {
+                root.replied(root.replyText);
+            }
+        }
+    }
+
+    beginReply => {
+        root.takeFocus();
+        replyActive = true;
+        replying = true;
+    }
+}

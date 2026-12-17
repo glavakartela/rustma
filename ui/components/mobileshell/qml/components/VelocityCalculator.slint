@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component VelocityCalculator inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in-out property <bool> zeroVelocityCounts: false;
+    in-out property <float> velocity: 0;
+
+    callback changePosition(position: float);
+    callback startMeasure(position: float);
+}

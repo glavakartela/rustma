@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component VolumeIndicator inherits Rectangle {
+    in property <image> icon;
+    in property <bool> audio-visible: false;
+
+    width: Theme.icon-small;
+    height: Theme.icon-small;
+    background: transparent;
+
+    Image {
+        source: root.icon;
+        visible: root.audio-visible;
+        width: parent.width;
+        height: parent.height;
+    }
+}

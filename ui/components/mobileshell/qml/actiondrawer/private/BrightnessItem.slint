@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BrightnessItem inherits Rectangle {
+    in-out property<float> brightness: 1;
+    in property<float> max_brightness: 100;
+    in property<bool> brightness_available: true;
+    private property<float> brightness_pressed_value: 1;
+
+    callback brightness_changed(value: float);
+
+    function brightness_fraction() -> float {
+        if (root.max_brightness <= 1) {
+            return 0;
+        }
+        return (root.brightness - 1) / (root.max_brightness - 1);
+    }
+
+    width: 320px;
+    height: brightness_row.height;
+    background: transparent;
+    visible: root.brightness_available;
+
+    animate brightness_pressed_value {
+        duration: Theme.long-duration * 2;
+        easing: ease-in-out;
+    }
+
+    Rectangle {
+        x: -Theme.small-spacing;
+        y: -Theme.small-spacing * 2;
+        width: parent.width + Theme.small-spacing * 2;
+        height: parent.height + Theme.small-spacing * 4;
+        background: Theme.background;
+        border-radius: Theme.corner-radius;
+        z: 0;
+    }
+
+    brightness_row := HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: Theme.icon-small-medium;
+        spacing: Theme.small-spacing * 2;
+        z: 1;
+
+        Image {
+            source: @image-url("icons/low-brightness.svg");
+            colorize: Theme.text;
+            width: Theme.icon-small-medium;
+            height: Theme.icon-small-medium;
+        }
+
+        slider_area := Rectangle {
+            background: transparent;
+            height: Theme.icon-small-medium;
+            horizontal-stretch: 1;
+
+            Rectangle {
+                x: 0;
+                y: (parent.height - 4px) / 2;
+                width: parent.width;
+                height: 4px;
+                background: Theme.background-alt;
+                border-radius: 2px;
+            }
+
+            Rectangle {
+                x: 0;
+                y: (parent.height - 4px) / 2;
+                width: parent.width * root.brightness_fraction();
+                height: 4px;
+                background: Theme.highlight;
+                border-radius: 2px;
+            }
+
+            Rectangle {
+                x: parent.width * root.brightness_fraction() - 8px;
+                y: (parent.height - 16px) / 2;
+                width: 16px;
+                height: 16px;
+                background: Theme.highlight;
+                border-radius: 8px;
+            }
+
+            slider_touch := TouchArea {
+                width: parent.width;
+                height: parent.height;
+
+                clicked => {
+                    root.brightness = 1 + (root.max_brightness - 1) * self.mouse-x / parent.width;
+                    root.brightness_changed(root.brightness);
+                }
+
+                moved => {
+                    if (self.pressed) {
+                        root.brightness = 1 + (root.max_brightness - 1) * self.mouse-x / parent.width;
+                        root.brightness_changed(root.brightness);
+                    }
+                }
+            }
+
+            Timer {
+                interval: 100ms;
+                running: slider_touch.pressed;
+                triggered => {
+                    if (slider_touch.pressed) {
+                        root.brightness_pressed_value = 0;
+                    }
+                }
+            }
+
+            if slider_touch.pressed : Rectangle {
+                visible: false;
+            }
+        }
+
+        Image {
+            source: @image-url("icons/high-brightness.svg");
+            colorize: Theme.text;
+            width: Theme.icon-small-medium;
+            height: Theme.icon-small-medium;
+        }
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        clicked => {
+            root.brightness_pressed_value = 1;
+        }
+    }
+}

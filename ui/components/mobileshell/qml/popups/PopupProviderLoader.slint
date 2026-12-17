@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component PopupProviderLoader inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in-out property <bool> volume-osd-active: false;
+    in-out property <bool> kscreen-osd-active: false;
+    in-out property <bool> notifications-active: false;
+    in-out property <bool> action-buttons-active: false;
+
+    callback load();
+    callback create-volume-osd-provider();
+    callback create-kscreen-osd-provider();
+    callback create-notification-popup-provider();
+    callback create-action-buttons-provider();
+
+    load => {
+        if (!root.volume-osd-active) {
+            root.volume-osd-active = true;
+            root.create-volume-osd-provider();
+        }
+        if (!root.kscreen-osd-active) {
+            root.kscreen-osd-active = true;
+            root.create-kscreen-osd-provider();
+        }
+        if (!root.notifications-active) {
+            root.notifications-active = true;
+            root.create-notification-popup-provider();
+        }
+        if (!root.action-buttons-active) {
+            root.action-buttons-active = true;
+            root.create-action-buttons-provider();
+        }
+    }
+}

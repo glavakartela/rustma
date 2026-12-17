@@ -1,0 +1,49 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component InternetIndicator inherits Rectangle {
+    in property <image> icon;
+    in property <bool> indicator-running: false;
+
+    private property <angle> spin-angle: 0deg;
+
+    background: transparent;
+
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: root.icon;
+        image-fit: contain;
+        visible: !root.indicator-running;
+    }
+
+    if root.indicator-running : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 32px;
+        height: 32px;
+        background: transparent;
+        transform-rotation: root.spin-angle;
+
+        Rectangle { x: 14.5px; y: 0px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 1.0; }
+        Rectangle { x: 23px; y: 3.5px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.86; }
+        Rectangle { x: 27px; y: 14.5px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.72; }
+        Rectangle { x: 23px; y: 25px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.58; }
+        Rectangle { x: 14.5px; y: 29px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.44; }
+        Rectangle { x: 4px; y: 25px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.30; }
+        Rectangle { x: 0px; y: 14.5px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.20; }
+        Rectangle { x: 4px; y: 3.5px; width: 3px; height: 3px; border-radius: 1.5px; background: Theme.highlight; opacity: 0.12; }
+
+        Timer {
+            interval: 100ms;
+            running: root.indicator-running;
+            triggered => {
+                root.spin-angle = root.spin-angle + 45deg;
+            }
+        }
+    }
+}

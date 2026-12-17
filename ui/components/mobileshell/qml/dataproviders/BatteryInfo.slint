@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BatteryInfo inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+
+    in property <bool> hasInternalBatteries: false;
+    in-out property <int> percent: 0;
+    in-out property <bool> pluggedIn: false;
+
+    out property <bool> isVisible: hasInternalBatteries;
+
+    callback batteries();
+}

@@ -1,0 +1,255 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct MediaPlayer {
+    title: string,
+    artist: string,
+    identity: string,
+    art: image,
+    can-control: bool,
+    can-go-previous: bool,
+    can-go-next: bool,
+    playing: bool,
+    position: int,
+    length: int,
+}
+
+export component MediaControlsWidget inherits Rectangle {
+    in property <int> panel-type: 0;
+    in-out property <bool> detailled-view: false;
+    in property <bool> active: true;
+    in property <bool> window-visible: true;
+    in property <[MediaPlayer]> sources: [];
+    in property <length> font-point-size: 14px;
+    in property <length> grid-unit: Theme.grid-unit;
+    in property <length> small-medium-icon-size: Theme.icon-small-medium;
+    in property <length> large-spacing: Theme.large-spacing;
+    in property <length> small-spacing: Theme.small-spacing;
+
+    in-out property <int> current-index: 0;
+
+    out property <length> widget-padding: root.grid-unit;
+    out property <length> content-height: root.grid-unit * 2 * (root.detailled-view ? 2 : 1);
+    out property <bool> controls-active: root.active && root.visible && root.opacity > 0 && root.window-visible;
+
+    callback launch-or-activate-app(index: int);
+    callback close-action-drawer();
+    callback go-previous(index: int);
+    callback play-pause(index: int);
+    callback go-next(index: int);
+    callback refresh-position(index: int);
+    callback seek-requested(index: int);
+
+    background: transparent;
+    visible: root.sources.length > 0;
+    height: root.visible ? root.widget-padding * 2 + root.content-height : 0px;
+
+    animate height {
+        duration: root.visible ? Theme.long-duration : 0ms;
+        easing: ease-out;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.background-alt;
+        opacity: 0.96;
+    }
+
+    for source[i] in root.sources : Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        visible: i == root.current-index;
+        clip: true;
+        background: transparent;
+
+        Image {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            source: source.art;
+            image-fit: cover;
+            opacity: mouse.pressed ? 0.35 : 0.20;
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            background: Theme.background;
+            opacity: mouse.pressed ? 0.55 : 0.78;
+        }
+
+        VerticalLayout {
+            x: root.widget-padding;
+            y: root.widget-padding;
+            width: parent.width - root.widget-padding * 2;
+            height: root.content-height;
+            spacing: root.large-spacing;
+
+            HorizontalLayout {
+                width: parent.width;
+                height: root.grid-unit * 2;
+                spacing: 0px;
+
+                Image {
+                    width: root.grid-unit * 2;
+                    height: parent.height;
+                    source: source.art;
+                    image-fit: contain;
+                    visible: source.art != @image-url("");
+                }
+
+                VerticalLayout {
+                    width: parent.width - root.grid-unit * 2 - root.small-medium-icon-size * 3 - root.large-spacing;
+                    height: parent.height;
+                    spacing: root.small-spacing;
+
+                    Text {
+                        width: parent.width;
+                        height: root.font-point-size * 1.2;
+                        text: source.title == "" ? "No media playing" : source.title;
+                        font-size: root.font-point-size;
+                        color: Theme.text;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        width: parent.width;
+                        height: root.font-point-size * 1.1;
+                        text: source.artist != "" ? source.artist : source.identity;
+                        font-size: root.font-point-size * 0.9;
+                        color: Theme.text;
+                        opacity: 0.9;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if source.can-go-previous || source.can-go-next : Image {
+                    width: root.small-medium-icon-size;
+                    height: root.small-medium-icon-size;
+                    source: @image-url("icons/media-skip-backward.svg");
+                    colorize: Theme.text;
+                    opacity: source.can-go-previous ? 1 : 0.45;
+                }
+
+                Image {
+                    width: root.small-medium-icon-size;
+                    height: root.small-medium-icon-size;
+                    source: source.playing
+                        ? @image-url("icons/media-playback-pause.svg")
+                        : @image-url("icons/media-playback-start.svg");
+                    colorize: Theme.text;
+                }
+
+                if source.can-go-previous || source.can-go-next : Image {
+                    width: root.small-medium-icon-size;
+                    height: root.small-medium-icon-size;
+                    source: @image-url("icons/media-skip-forward.svg");
+                    colorize: Theme.text;
+                    opacity: source.can-go-next ? 1 : 0.45;
+                }
+            }
+
+            if root.detailled-view : HorizontalLayout {
+                width: parent.width;
+                height: root.font-point-size * 1.8;
+                spacing: root.large-spacing;
+
+                Text {
+                    width: root.font-point-size * 2.5;
+                    height: parent.height;
+                    text: "0:00";
+                    font-size: root.font-point-size * 0.9;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    width: parent.width - root.font-point-size * 5 - root.large-spacing * 2;
+                    height: 4px;
+                    y: (parent.height - self.height) / 2;
+                    background: Theme.text;
+                    opacity: 0.35;
+
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: source.length > 0
+                            ? parent.width * source.position / source.length
+                            : 0px;
+                        height: parent.height;
+                        background: Theme.highlight;
+                    }
+                }
+
+                Text {
+                    width: root.font-point-size * 2.5;
+                    height: parent.height;
+                    text: source.length > 0 ? "0:00" : "0:00";
+                    font-size: root.font-point-size * 0.9;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        mouse := TouchArea {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.detailled-view = !root.detailled-view;
+            }
+        }
+
+        if root.detailled-view : TouchArea {
+            x: root.widget-padding;
+            y: parent.height - root.widget-padding - root.font-point-size * 1.8;
+            width: parent.width - root.widget-padding * 2;
+            height: root.font-point-size * 1.8;
+            clicked => {
+                root.seek-requested(i);
+            }
+        }
+    }
+
+    if root.sources.length > 1 : HorizontalLayout {
+        x: 0;
+        y: parent.height - root.small-spacing * 2;
+        width: parent.width;
+        height: root.small-spacing;
+        spacing: root.small-spacing;
+        alignment: center;
+        z: 1;
+
+        for source[i] in root.sources : Rectangle {
+            width: root.small-spacing;
+            height: root.small-spacing;
+            border-radius: self.width / 2;
+            background: #ffffff;
+            opacity: i == root.current-index ? 1 : 0.5;
+        }
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        enabled: root.sources.length > 0;
+        pointer-event(event) => {
+        }
+    }
+}

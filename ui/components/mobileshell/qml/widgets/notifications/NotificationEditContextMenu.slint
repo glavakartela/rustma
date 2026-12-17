@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationEditContextMenu inherits Rectangle {
+    in-out property <string> __clipboard;
+    in property <string> link: "";
+    in property <string> target-text: "";
+    in property <bool> target-has-selection-range: false;
+    in property <int> target-selection-start: 0;
+    in property <int> target-selection-end: 0;
+    in property <bool> target-has-copy-function: false;
+    in property <bool> target-can-select-all: false;
+    in property <string> copy-link-label: "Copy Link Address";
+    in property <string> copy-label: "Copy";
+    in property <string> select-all-label: "Select All";
+
+    callback closed();
+    callback target-copy();
+    callback target-select-all();
+
+    width: 220px;
+    height: link != "" ? (target-can-select-all ? 105px : 73px)
+                       : (target-can-select-all ? 64px : 32px);
+    background: Theme.background;
+    clip: true;
+
+    if link != "" : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: 32px;
+        background: transparent;
+
+        Image {
+            x: 8px;
+            y: (parent.height - 16px) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/edit-copy-symbolic.svg");
+            colorize: Theme.text;
+        }
+
+        Text {
+            x: 32px;
+            y: 0px;
+            width: parent.width - 40px;
+            height: parent.height;
+            text: root.copy-link-label;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.__clipboard = root.link;
+            }
+        }
+    }
+
+    if link != "" : Rectangle {
+        x: 8px;
+        y: 36px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.background-alt;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: link != "" ? 41px : 0px;
+        width: parent.width;
+        height: 32px;
+        background: transparent;
+
+        Image {
+            x: 8px;
+            y: (parent.height - 16px) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/edit-copy-symbolic.svg");
+            colorize: root.target-has-selection-range
+                      ? (root.target-selection-start != root.target-selection-end ? Theme.text : Theme.disabled-text)
+                      : (root.target-text != "" ? Theme.text : Theme.disabled-text);
+        }
+
+        Text {
+            x: 32px;
+            y: 0px;
+            width: parent.width - 40px;
+            height: parent.height;
+            text: root.copy-label;
+            color: root.target-has-selection-range
+                   ? (root.target-selection-start != root.target-selection-end ? Theme.text : Theme.disabled-text)
+                   : (root.target-text != "" ? Theme.text : Theme.disabled-text);
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            enabled: root.target-has-selection-range
+                     ? root.target-selection-start != root.target-selection-end
+                     : root.target-text != "";
+            clicked => {
+                if (root.target-has-copy-function) {
+                    root.target-copy();
+                } else {
+                    root.__clipboard = root.target-text;
+                }
+            }
+        }
+    }
+
+    if target-can-select-all : Rectangle {
+        x: 0px;
+        y: link != "" ? 73px : 32px;
+        width: parent.width;
+        height: 32px;
+        background: transparent;
+
+        Image {
+            x: 8px;
+            y: (parent.height - 16px) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/edit-select-all-symbolic.svg");
+            colorize: Theme.text;
+        }
+
+        Text {
+            x: 32px;
+            y: 0px;
+            width: parent.width - 40px;
+            height: parent.height;
+            text: root.select-all-label;
+            color: Theme.text;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            clicked => {
+                root.target-select-all();
+            }
+        }
+    }
+}

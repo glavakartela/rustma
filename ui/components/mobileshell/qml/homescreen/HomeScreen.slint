@@ -1,0 +1,81 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ScreenPoint {
+    x: float,
+    y: float,
+}
+
+export component HomeScreen inherits Rectangle {
+    background: transparent;
+
+    in property <bool> showingWindow: false;
+    in property <bool> taskSwitcherVisible: false;
+
+    in property <float> availableScreenX: 0;
+    in property <float> availableScreenY: 0;
+    in property <float> availableScreenWidth: 0;
+    in property <float> availableScreenHeight: 0;
+
+    out property <float> topMargin: availableScreenY;
+    out property <float> bottomMargin: self.height / 1px - (availableScreenY + availableScreenHeight);
+    out property <float> leftMargin: availableScreenX;
+    out property <float> rightMargin: self.width / 1px - (availableScreenX + availableScreenWidth);
+    out property <float> contentOpacity: itemContainer.opacity;
+
+    callback homeTriggered();
+    callback resetHomeScreenPosition();
+    callback requestRelativeScroll(pos: ScreenPoint);
+
+    callback openHomeScreenRequested();
+    callback resetHomeScreenPositionRequested();
+    callback unsetAllMinimizedGeometries();
+    callback minimizeAll();
+
+    itemContainer := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        opacity: 0;
+        property <float> scaleAmount: 1;
+
+        transform-scale: scaleAmount;
+
+        animate opacity {
+            duration: 300ms;
+            easing: linear;
+        }
+
+        animate scaleAmount {
+            duration: 600ms;
+            easing: ease-out;
+        }
+    }
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        visible: root.showingWindow || root.taskSwitcherVisible;
+    }
+
+    states [
+        task-switcher when root.taskSwitcherVisible: {
+            itemContainer.opacity: 0;
+            itemContainer.scaleAmount: 0.8;
+        }
+        home-visible when !root.showingWindow && !root.taskSwitcherVisible: {
+            itemContainer.opacity: 1;
+            itemContainer.scaleAmount: 1;
+        }
+        window-visible when root.showingWindow && !root.taskSwitcherVisible: {
+            itemContainer.opacity: 0;
+            itemContainer.scaleAmount: 0.8;
+        }
+    ]
+}

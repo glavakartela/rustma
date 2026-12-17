@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component MarqueeLabel inherits Rectangle {
+    background: transparent;
+    height: label.preferred-height;
+    clip: true;
+
+    in property <string> input-text;
+    in property <string> font-family: "Sans";
+    in property <length> font-size: 14px;
+    in property <string> text-format: "rich";
+    in property <bool> scrolling-enabled: true;
+    in property <float> scroll-speed: 0.025;
+    in property <duration> wait-duration: 2000ms;
+
+    out property <string> filtered-text: input-text;
+    out property <length> text-advance-width: label.preferred-width;
+    out property <bool> characters-overflowing: text-advance-width > root.width;
+    out property <bool> should-animate: scrolling-enabled
+        && characters-overflowing
+        && self.visible;
+    out property <length> scroll-position: row.scroll-position;
+
+    private property <bool> scrolling-phase: false;
+    private property <length> scroll-distance: text-advance-width + 32px;
+    private property <duration> scroll-duration:
+        ((text-advance-width / 1px + 32) / scroll-speed) * 1ms;
+
+    row := Rectangle {
+        x: root.scroll-position;
+        y: 0px;
+        width: root.text-advance-width * 2 + 32px;
+        height: root.height;
+        background: transparent;
+
+        private property <length> scroll-position: 0px;
+
+        animate scroll-position {
+            duration: root.scroll-duration;
+            easing: linear;
+        }
+
+        label := Text {
+            x: 0px;
+            y: 0px;
+            width: root.text-advance-width;
+            height: root.height;
+            text: root.filtered-text;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            color: Theme.text;
+            wrap: no-wrap;
+            vertical-alignment: center;
+        }
+
+        if (root.should-animate): Text {
+            x: root.text-advance-width + 32px;
+            y: 0px;
+            width: root.text-advance-width;
+            height: root.height;
+            text: root.filtered-text;
+            font-family: root.font-family;
+            font-size: root.font-size;
+            color: Theme.text;
+            wrap: no-wrap;
+            vertical-alignment: center;
+        }
+    }
+
+    Timer {
+        interval: root.wait-duration;
+        running: root.should-animate && !root.scrolling-phase;
+
+        triggered => {
+            root.scrolling-phase = true;
+            row.scroll-position = -root.scroll-distance;
+        }
+    }
+
+    Timer {
+        interval: root.scroll-duration;
+        running: root.should-animate && root.scrolling-phase;
+
+        triggered => {
+            row.scroll-position = 0px;
+            root.scrolling-phase = false;
+        }
+    }
+
+    changed should-animate => {
+        if (!root.should-animate) {
+            root.scrolling-phase = false;
+            row.scroll-position = 0px;
+        }
+    }
+
+    changed filtered-text => {
+        root.scrolling-phase = false;
+        row.scroll-position = 0px;
+    }
+
+    changed characters-overflowing => {
+        if (root.characters-overflowing) {
+            row.scroll-position = 0px;
+        }
+    }
+}

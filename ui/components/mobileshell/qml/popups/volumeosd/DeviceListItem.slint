@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component DeviceListItem inherits Rectangle {
+    in property <string> currentPort;
+    in property <int> currentActivePortIndex;
+    in property <bool> currentMuted;
+    in property <int> activePortIndex;
+
+    in property <bool> onlyOne;
+    in property <string> modelDescription;
+    in property <string> modelName;
+
+    out property <string> label: device_label();
+
+    background: transparent;
+
+    function device_label() -> string {
+        if (currentPort != "") {
+            if (onlyOne || modelDescription == "") {
+                return currentPort;
+            } else {
+                return currentPort + " (" + modelDescription + ")";
+            }
+        }
+        if (modelDescription != "") {
+            return modelDescription;
+        }
+        if (modelName != "") {
+            return modelName;
+        }
+        return "Device name not found";
+    }
+}

@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct WallpaperItem {
+    source: string,
+    preview: image,
+}
+
+export component WallpaperSelector inherits Rectangle {
+    in property <bool> horizontal: true;
+    in property <bool> opened: false;
+    in property <length> parent-width: 0px;
+    in property <length> parent-height: 0px;
+    in property <length> screen-width: 1920px;
+    in property <length> screen-height: 1080px;
+    in property <[WallpaperItem]> wallpapers: [];
+    in-out property <int> current-index: -1;
+
+    callback wallpaper_settings_requested();
+    callback activate_wallpaper(index: int, source: string);
+    callback focus_wallpapers();
+    callback assign_to_mask();
+
+    width: horizontal ? Theme.grid-unit * 12 : parent-width;
+    height: horizontal ? parent-height : Theme.grid-unit * 10;
+    background: transparent;
+    visible: opened;
+
+    changed opened => {
+        if (opened) {
+            focus_wallpapers();
+        }
+    }
+
+    private property <length> tile-width: horizontal
+        ? self.width
+        : self.height * (screen-width / screen-height);
+    private property <length> tile-height: horizontal
+        ? self.width / (screen-width / screen-height)
+        : self.height;
+
+    Flickable {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+
+        viewport-width: self.width;
+        viewport-height: self.height;
+
+        Rectangle {
+            x: root.horizontal ? 0px : 0px;
+            y: root.horizontal ? 0px : 0px;
+            width: root.tile-width;
+            height: root.tile-height;
+            background: transparent;
+
+            Rectangle {
+                x: Theme.grid-unit / 2;
+                y: Theme.grid-unit / 2;
+                width: parent.width - Theme.grid-unit;
+                height: parent.height - Theme.grid-unit;
+                border-radius: Theme.corner-radius;
+                background: #ffffff33;
+
+                Image {
+                    width: Theme.icon-large;
+                    height: Theme.icon-large;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("icons/list-add.svg");
+                    colorize: #ffffff;
+                }
+            }
+
+            TouchArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.wallpaper_settings_requested();
+                }
+            }
+        }
+
+        for item[i] in root.wallpapers: Rectangle {
+            private property <length> item-padding: root.current-index == i
+                ? Theme.large-spacing - Theme.small-spacing
+                : Theme.large-spacing;
+            private property <length> scale-amount: root.current-index == i
+                ? 0px
+                : Theme.small-spacing;
+
+            animate item-padding {
+                duration: Theme.long-duration;
+                easing: ease-in-out;
+            }
+            animate scale-amount {
+                duration: Theme.long-duration;
+                easing: ease-in-out;
+            }
+
+            x: root.horizontal ? 0px : root.tile-width * (i + 1);
+            y: root.horizontal ? root.tile-height * (i + 1) : 0px;
+            width: root.tile-width;
+            height: root.tile-height;
+            background: transparent;
+            z: root.current-index == i ? 2 : 0;
+
+            Rectangle {
+                x: parent.scale-amount;
+                y: parent.scale-amount;
+                width: parent.width - parent.scale-amount * 2;
+                height: parent.height - parent.scale-amount * 2;
+                border-radius: Theme.corner-radius;
+                background: #ffffff33;
+            }
+
+            Image {
+                x: parent.item-padding;
+                y: parent.item-padding;
+                width: parent.width - parent.item-padding * 2;
+                height: parent.height - parent.item-padding * 2;
+                source: item.preview;
+                image-fit: cover;
+                visible: item.source != "";
+            }
+
+            if item.source == "" : Image {
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/view-preview.svg");
+                colorize: Theme.text;
+            }
+
+            TouchArea {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                clicked => {
+                    root.current-index = i;
+                    root.activate_wallpaper(i, item.source);
+                }
+            }
+        }
+    }
+}

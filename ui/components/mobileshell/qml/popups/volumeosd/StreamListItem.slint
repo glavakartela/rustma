@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component StreamListItem inherits Rectangle {
+    background: transparent;
+
+    in property <int> devicesModel;
+    in property <string> streamName;
+    in property <string> clientName;
+    in property <string> iconName;
+    in property <string> streamType;
+
+    out property <bool> isEventStream:
+        streamName == "sink-input-by-media-role:event";
+
+    out property <string> label: {
+        if (isEventStream) {
+            "Notification Sounds"
+        } else if (clientName != "") {
+            clientName + ": " + streamName
+        } else if (streamName != "") {
+            streamName
+        } else {
+            "Stream name not found"
+        }
+    }
+
+    out property <string> listIcon: {
+        if (iconName != "") {
+            iconName
+        } else if (streamType == "source-output") {
+            "audio-input-microphone"
+        } else {
+            "audio-volume-high"
+        }
+    }
+}

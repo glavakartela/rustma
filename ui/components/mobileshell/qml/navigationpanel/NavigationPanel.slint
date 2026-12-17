@@ -1,0 +1,187 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+component PanelActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> action-enabled: true;
+    in property <bool> shrink-size: false;
+    callback clicked();
+
+    background: transparent;
+    clip: true;
+
+    Rectangle {
+        width: root.icon.width * 1px;
+        height: root.icon.height * 1px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: transparent;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #cc000000;
+        drop-shadow-offset-y: 1px;
+
+        Image {
+            source: root.icon;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+
+    TouchArea {
+        enabled: root.action-enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component NavigationPanel inherits Rectangle {
+    in property <bool> shadow: false;
+    in property <color> background-color;
+    in property <bool> is-vertical: false;
+    in property <length> left-padding: 0px;
+    in property <length> right-padding: 0px;
+
+    in property <bool> left-action-visible: false;
+    in property <bool> left-action-enabled: true;
+    in property <bool> left-action-shrink-size: false;
+    in property <image> left-action-icon;
+
+    in property <bool> middle-action-visible: false;
+    in property <bool> middle-action-enabled: true;
+    in property <bool> middle-action-shrink-size: false;
+    in property <image> middle-action-icon;
+
+    in property <bool> right-action-visible: false;
+    in property <bool> right-action-enabled: true;
+    in property <bool> right-action-shrink-size: false;
+    in property <image> right-action-icon;
+
+    in property <bool> left-corner-action-visible: false;
+    in property <bool> left-corner-action-enabled: true;
+    in property <bool> left-corner-action-shrink-size: false;
+    in property <image> left-corner-action-icon;
+
+    in property <bool> right-corner-action-visible: false;
+    in property <bool> right-corner-action-enabled: true;
+    in property <bool> right-corner-action-shrink-size: false;
+    in property <image> right-corner-action-icon;
+
+    callback trigger-action(index: int);
+
+    background: transparent;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: root.background-color;
+    }
+
+    Rectangle {
+        x: root.is-vertical ? 0px : root.left-padding;
+        y: root.is-vertical ? root.left-padding : 0px;
+        width: root.is-vertical
+            ? parent.width
+            : parent.width - root.left-padding - root.right-padding;
+        height: root.is-vertical
+            ? parent.height - root.left-padding - root.right-padding
+            : parent.height;
+        background: transparent;
+
+        property <length> button-length: root.is-vertical
+            ? min(Theme.grid-unit * 10, self.height * 0.7 / 3)
+            : min(Theme.grid-unit * 8, self.width * 0.7 / 3);
+
+        PanelActionButton {
+            visible: root.left-corner-action-visible;
+            action-enabled: root.left-corner-action-enabled;
+            shrink-size: root.left-corner-action-shrink-size;
+            icon: root.left-corner-action-icon;
+
+            x: root.is-vertical ? (parent.width - self.width) / 2 : 0px;
+            y: root.is-vertical ? parent.height - self.height : (parent.height - self.height) / 2;
+            width: root.is-vertical ? parent.width : Theme.grid-unit * 2;
+            height: root.is-vertical ? Theme.grid-unit * 2 : parent.height;
+
+            clicked => {
+                if (root.left-corner-action-enabled) {
+                    root.trigger-action(0);
+                }
+            }
+        }
+
+        PanelActionButton {
+            visible: root.left-action-visible;
+            action-enabled: root.left-action-enabled;
+            shrink-size: root.left-action-shrink-size;
+            icon: root.left-action-icon;
+
+            x: root.is-vertical ? (parent.width - self.width) / 2 : parent.width / 2 - parent.button-length;
+            y: root.is-vertical ? parent.height / 2 : (parent.height - self.height) / 2;
+            width: root.is-vertical ? parent.width : parent.button-length;
+            height: root.is-vertical ? parent.button-length : parent.height;
+
+            clicked => {
+                if (root.left-action-enabled) {
+                    root.trigger-action(1);
+                }
+            }
+        }
+
+        PanelActionButton {
+            visible: root.middle-action-visible;
+            action-enabled: root.middle-action-enabled;
+            shrink-size: root.middle-action-shrink-size;
+            icon: root.middle-action-icon;
+
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.is-vertical ? parent.width : parent.button-length;
+            height: root.is-vertical ? parent.button-length : parent.height;
+
+            clicked => {
+                if (root.middle-action-enabled) {
+                    root.trigger-action(2);
+                }
+            }
+        }
+
+        PanelActionButton {
+            visible: root.right-action-visible;
+            action-enabled: root.right-action-enabled;
+            shrink-size: root.right-action-shrink-size;
+            icon: root.right-action-icon;
+
+            x: root.is-vertical ? (parent.width - self.width) / 2 : parent.width / 2;
+            y: root.is-vertical ? parent.height / 2 - parent.button-length : (parent.height - self.height) / 2;
+            width: root.is-vertical ? parent.width : parent.button-length;
+            height: root.is-vertical ? parent.button-length : parent.height;
+
+            clicked => {
+                if (root.right-action-enabled) {
+                    root.trigger-action(3);
+                }
+            }
+        }
+
+        PanelActionButton {
+            visible: root.right-corner-action-visible;
+            action-enabled: root.right-corner-action-enabled;
+            shrink-size: root.right-corner-action-shrink-size;
+            icon: root.right-corner-action-icon;
+
+            x: root.is-vertical ? (parent.width - self.width) / 2 : parent.width - self.width;
+            y: root.is-vertical ? 0px : (parent.height - self.height) / 2;
+            width: root.is-vertical ? parent.width : Theme.grid-unit * 2;
+            height: root.is-vertical ? Theme.grid-unit * 2 : parent.height;
+
+            clicked => {
+                if (root.right-corner-action-enabled) {
+                    root.trigger-action(4);
+                }
+            }
+        }
+    }
+}

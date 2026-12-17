@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationBodyLabel inherits Rectangle {
+    in property <string> text;
+
+    background: transparent;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: Theme.text;
+        wrap: word-wrap;
+        overflow: elide;
+        max-lines: 3;
+    }
+}

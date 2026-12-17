@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationPopup inherits Rectangle {
+    background: #00000000;
+    clip: false;
+
+    in property <int> index: 0;
+    in property <bool> popup-drawer-opened: false;
+    in property <int> notifications-model-type: 0;
+    in property <int> notification-count: 0;
+    in property <length> top-popup-offset: 0px;
+    in-out property <float> popup-drawer-animation-value: 0;
+    in property <bool> is-current-popup: index < 1;
+    in property <length> current-popup-height: 0px;
+    in property <length> current-popup-drag-offset: 0px;
+    in property <length> offset-from-current-popup: 0px;
+    in-out property <float> height-animation-value: 1;
+    in-out property <float> opacity-animation-value: index < 3 ? 1 : 0;
+    in-out property <length> vertical-offset: 0px;
+    in-out property <length> drag-offset: 0px;
+    in-out property <bool> closed-with-swipe: false;
+    in property <string> removal-type: "slide";
+    in-out property <bool> prevent-dismiss-timeout: false;
+    in property <int> timeout: 0;
+    in property <int> dismiss-timeout: 0;
+    in property <int> default-timeout: 5000;
+    in property <bool> is-expired: false;
+    in-out property <float> remaining-time-progress: 1;
+    in property <length> card-height: 0px;
+    in property <length> closed-offset: -(card-height + Theme.small-spacing);
+    in property <int> model-timeout: 0;
+    in property <int> effective-timeout:
+        timeout == -1 ? default-timeout :
+        (dismiss-timeout != 0 ? dismiss-timeout : model-timeout);
+    in property <bool> keyboard-interactivity-on-demand: false;
+
+    out property <bool> hide-timer-running:
+        effective-timeout > 0
+        && !prevent-dismiss-timeout
+        && is-current-popup
+        && !popup-drawer-opened;
+
+    callback update-touch-area();
+    callback open-popup-drawer();
+    callback set-keyboard-focus();
+    callback remove-keyboard-focus();
+    callback dismiss-clicked();
+    callback expired();
+    callback close-expired-notification();
+    callback drag-translation-changed(translation-y: float);
+    callback drag-finished();
+    callback delegate-added();
+    callback delegate-removal-requested();
+
+    width: 100%;
+    height: (card-height + Theme.large-spacing) * height-animation-value;
+    opacity: max(popup-drawer-animation-value, opacity-animation-value);
+
+    animate opacity-animation-value {
+        duration: Theme.very-long-duration * 1.5;
+        easing: ease-out;
+    }
+
+    animate drag-offset {
+        duration: Theme.very-long-duration * 1.5;
+        easing: ease-out;
+    }
+
+    animate remaining-time-progress {
+        duration: effective-timeout * 1ms;
+        easing: linear;
+    }
+
+    animate vertical-offset {
+        duration: Theme.very-long-duration * 1.25;
+        easing: ease-out;
+    }
+
+    animate height-animation-value {
+        duration: Theme.very-long-duration * 1.25;
+        easing: ease-out;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: vertical-offset + drag-offset
+            + max(current-popup-drag-offset, 0px)
+            + offset-from-current-popup * (1 - popup-drawer-animation-value);
+        width: parent.width;
+        height: card-height;
+        background: #00000000;
+        border-radius: 0px;
+        opacity: 1;
+        transform-scale:
+            (index > 0
+                ? 1 - (min(index, 3) * 0.075)
+                : 1) * (1 - popup-drawer-animation-value)
+            + popup-drawer-animation-value;
+
+        animate transform-scale {
+            duration: Theme.very-long-duration * 1.5;
+            easing: ease-out;
+        }
+
+        TouchArea {
+            x: 0px;
+            y: parent.height;
+            width: parent.width;
+            height: Theme.grid-unit * 1.5;
+            enabled: !popup-drawer-opened && notification-count > 1 && is-current-popup;
+
+            clicked => {
+                root.open-popup-drawer();
+                root.update-touch-area();
+                root.set-keyboard-focus();
+            }
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            enabled: index == 0 && !popup-drawer-opened;
+
+            moved => {
+                root.drag-translation-changed(self.mouse-y / 1px);
+            }
+
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.up) {
+                    root.drag-finished();
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: root.effective-timeout * 1ms;
+        running: root.hide-timer-running;
+        triggered => {
+            root.closePopup();
+        }
+    }
+
+    function closePopup() {
+        if (is-expired) {
+            close-expired-notification();
+        } else {
+            dismiss-clicked();
+        }
+    }
+
+    function calculateResistance(value: float, threshold: int) -> float {
+        calculate-resistance(value, threshold)
+    }
+
+    callback calculate-resistance(value: float, threshold: int) -> float;
+
+    changed height => {
+        if (is-current-popup) {
+            update-touch-area();
+        }
+    }
+
+    changed is-current-popup => {
+        if (is-current-popup) {
+            update-touch-area();
+        }
+    }
+
+    changed is-expired => {
+        if (is-expired) {
+            closePopup();
+        }
+    }
+}

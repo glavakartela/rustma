@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct NotificationRow {
+    isGroup: bool,
+    height: length,
+    showMore: bool,
+    isGroupExpanded: bool,
+    moreCount: int,
+}
+
+export component NotificationsWidget inherits Rectangle {
+    in property <bool> inLockScreen: false;
+    in property <int> panelType: 0;
+    in property <int> cardColorScheme: 0;
+    in property <[NotificationRow]> historyModel: [];
+    in property <int> historyModelType: 0;
+    in property <bool> actionsRequireUnlock: false;
+    in property <length> topPadding: 0px;
+    in property <length> bottomPadding: 0px;
+    in property <bool> showHeader: false;
+    in property <length> headerHeight: 0px;
+    in property <bool> headerVisible: false;
+
+    in property <bool> notificationServiceValid: true;
+    in property <string> currentOwnerVendor: "";
+    in property <string> currentOwnerName: "";
+    in property <bool> animationsEnabled: true;
+    in property <length> contentHeight: 0px;
+    in property <bool> doNotDisturbModeEnabled: false;
+
+    out property <bool> hasNotifications: historyModel.length > 0;
+    out property <duration> animationDuration: animationsEnabled ? Theme.long-duration : 0ms;
+    out property <bool> listOverflowing: contentHeight + Theme.large-spacing >= self.height;
+    out property <length> listHeight: contentHeight;
+
+    callback unlockRequested();
+    callback runPendingAction();
+    callback clearHistory();
+    callback setDoNotDisturbMode(enabled: bool);
+    callback openNotificationSettings();
+    callback onDoNotDisturbChanged(enabled: bool);
+    callback backgroundClicked();
+    callback notificationActionRequested(row: int);
+    callback setGroupExpanded(row: int, expanded: bool);
+
+    background: transparent;
+    clip: true;
+
+    function effective-list-height() -> length {
+        if (historyModel.length == 0) {
+            return topPadding + (showHeader ? headerHeight + contentHeight + Theme.large-spacing * 2 : 0px);
+        }
+        if (listOverflowing) {
+            return self.height;
+        }
+        return contentHeight + Theme.large-spacing;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.effective-list-height();
+        clip: true;
+        background: transparent;
+
+        Flickable {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            content-width: self.width;
+            content-height: root.contentHeight;
+
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: root.contentHeight;
+                spacing: Theme.large-spacing;
+
+                if root.showHeader : Rectangle {
+                    width: parent.width;
+                    height: root.headerHeight + root.topPadding + Theme.large-spacing * 2;
+                    background: transparent;
+                }
+
+                for row[index] in root.historyModel : Rectangle {
+                    width: parent.width;
+                    height: row.height;
+                    background: transparent;
+
+                    TouchArea {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        clicked => {
+                            if (row.showMore) {
+                                root.setGroupExpanded(index, !row.isGroupExpanded);
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: parent.width;
+                    height: root.bottomPadding;
+                    background: transparent;
+                }
+            }
+        }
+
+        if root.historyModel.length == 0 && !root.notificationServiceValid && root.historyModelType == 0 : VerticalLayout {
+            x: Theme.grid-unit * 2;
+            y: 0px;
+            width: parent.width - Theme.grid-unit * 4;
+            height: parent.height;
+            alignment: center;
+            spacing: Theme.small-spacing;
+
+            Text {
+                width: parent.width;
+                text: "Notification service not available";
+                color: Theme.text;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+
+            if root.currentOwnerVendor != "" && root.currentOwnerName != "" : Text {
+                width: parent.width;
+                text: "Notifications are currently provided by '" + root.currentOwnerVendor + " " + root.currentOwnerName + "'";
+                color: Theme.text;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

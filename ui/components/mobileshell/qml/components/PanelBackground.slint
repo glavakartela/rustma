@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component PanelBackground inherits Rectangle {
+    in property <int> panel-type: 1;
+    in property <float> flatten: 0;
+    in property <bool> pressed: false;
+    in property <bool> animate: false;
+    in property <bool> dark-background: false;
+
+    out property <bool> shadow:
+        panel-type == 1 || panel-type == 2 || panel-type == 3 ||
+        panel-type == 4 || panel-type == 5;
+    out property <bool> complex-shadow:
+        panel-type == 1 || panel-type == 3 || panel-type == 4 || panel-type == 5;
+    out property <bool> panel-border:
+        panel-type == 1 || panel-type == 2 || panel-type == 5;
+    out property <bool> force-border: panel-type == 2;
+    out property <bool> translucent: panel-type == 5 || panel-type == 4;
+    out property <color> panel-color:
+        panel-type == 5 ? Theme.background : Theme.view-background;
+
+    in property <int> radius: Theme.corner-radius / 1px;
+
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: 1px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.radius * 1px;
+        background: #000000;
+        opacity: root.shadow && root.flatten < 1
+            ? (root.complex-shadow ? 0 : 0.15 * (1 - root.flatten))
+            : 0;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.radius * 1px;
+        background: root.panel-color;
+        opacity: root.translucent ? 0.9 : 1;
+        drop-shadow-blur: root.complex-shadow && root.flatten < 1 ? 16px : 0px;
+        drop-shadow-color: root.complex-shadow && root.flatten < 1
+            ? (root.panel-type == 1 ? #80000000 : #33000000)
+            : #00000000;
+        drop-shadow-offset-x: 0px;
+        drop-shadow-offset-y: 1px;
+
+        animate background {
+            duration: root.animate ? Theme.very-long-duration * 1.5 : 0ms;
+            easing: ease-out-expo;
+        }
+    }
+
+    if root.panel-type == 3 || root.panel-type == 4 || root.panel-type == 5 : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.radius * 1px;
+        background: #ffffff;
+        opacity: root.panel-type == 5 ? 0.035 : 0.06;
+    }
+
+    if root.pressed : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.radius * 1px;
+        background: #000000;
+        opacity: 0.7142857;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.radius * 1px;
+        background: transparent;
+        border-width: root.panel-border && root.flatten < 1 &&
+            (root.dark-background || root.force-border) ? 1px : 0px;
+        border-color: Theme.text;
+        opacity: 1 - root.flatten;
+    }
+}

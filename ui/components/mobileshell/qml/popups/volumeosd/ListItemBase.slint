@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ListItemBase inherits Rectangle {
+    in property <string> label: "";
+    in property <image> listIcon: @image-url("icons/unknown.svg");
+    in property <string> type: "";
+    in property <bool> onlyOne: false;
+    in property <bool> selected: false;
+    in property <bool> supportsSelection: type == "sink" || type == "source";
+
+    in property <float> volume: 0;
+    in property <float> normalVolume: 100;
+    in property <float> maximalVolume: 150;
+    in property <bool> volumeWritable: true;
+    in property <bool> muted: false;
+    in property <bool> hasVolume: true;
+    in property <bool> hasMenuContent: false;
+
+    callback makeDefault();
+    callback volumeInteraction();
+    callback openAdditionalOptions();
+
+    private property <bool> pressed: backgroundTouch.pressed;
+    private property <length> mediumSpacing: Theme.small-spacing * 1.5;
+    private property <float> sliderMax: volume >= normalVolume * 1.01 ? maximalVolume : normalVolume;
+
+    width: 360px;
+    height: 56px;
+    background: #00000000;
+    border-radius: Theme.corner-radius;
+
+    animate background { duration: Theme.short-duration; easing: ease-in-out; }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        border-radius: Theme.corner-radius;
+        background: root.pressed ? Theme.highlight : #00000000;
+        opacity: root.pressed ? 0.3 : 1;
+        backgroundTouch := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.makeDefault(); }
+        }
+    }
+
+    if (root.type == "sink-input" || root.type == "source-output") : Image {
+        x: root.mediumSpacing;
+        y: (parent.height - Theme.icon-small-medium) / 2;
+        width: Theme.icon-small-medium;
+        height: Theme.icon-small-medium;
+        source: root.listIcon;
+    }
+
+    if (root.supportsSelection && !root.onlyOne) : Rectangle {
+        x: root.mediumSpacing + (root.type == "sink-input" || root.type == "source-output" ? Theme.icon-small-medium + Theme.small-spacing : 0);
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.selected ? Theme.highlight : Theme.disabled-text;
+        background: #00000000;
+        Rectangle {
+            x: 4px;
+            y: 4px;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.selected ? Theme.highlight : #00000000;
+        }
+    }
+
+    private property <length> contentX: root.mediumSpacing
+        + ((root.type == "sink-input" || root.type == "source-output") ? Theme.icon-small-medium + Theme.small-spacing : 0)
+        + ((root.supportsSelection && !root.onlyOne) ? 20px : 0);
+
+    Text {
+        x: root.contentX;
+        y: root.mediumSpacing;
+        width: parent.width - root.contentX - root.mediumSpacing - (root.hasMenuContent ? 28px : 0);
+        height: 20px;
+        text: root.label;
+        color: Theme.text;
+        font-size: 14px;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    if (root.hasMenuContent) : Image {
+        x: parent.width - root.mediumSpacing - 24px;
+        y: root.mediumSpacing - Theme.small-spacing;
+        width: 24px;
+        height: 24px;
+        source: @image-url("icons/view-more-symbolic.svg");
+        colorize: Theme.text;
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.openAdditionalOptions(); }
+        }
+    }
+
+    if (root.hasVolume) : Rectangle {
+        x: root.contentX;
+        y: parent.height - root.mediumSpacing - 12px;
+        width: parent.width - root.contentX - root.mediumSpacing - 38px;
+        height: 12px;
+        background: #00000000;
+
+        Rectangle {
+            x: 0;
+            y: 4px;
+            width: parent.width;
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.background-alt;
+        }
+        Rectangle {
+            x: 0;
+            y: 4px;
+            width: root.sliderMax > 0 ? parent.width * root.volume / root.sliderMax : 0px;
+            height: 4px;
+            border-radius: 2px;
+            background: root.volumeWritable ? Theme.highlight : Theme.disabled-text;
+            animate width { duration: Theme.short-duration; easing: ease-in-out; }
+        }
+        Rectangle {
+            x: (root.sliderMax > 0 ? parent.width * root.volume / root.sliderMax : 0px) - 6px;
+            y: 0;
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            background: root.volumeWritable ? Theme.highlight : Theme.disabled-text;
+        }
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+            clicked => { root.volumeInteraction(); }
+        }
+    }
+
+    if (root.hasVolume) : Text {
+        x: parent.width - root.mediumSpacing - 34px;
+        y: parent.height - root.mediumSpacing - 16px;
+        width: 34px;
+        height: 16px;
+        text: round(root.volume / root.normalVolume * 100) + "%";
+        color: root.volume / root.normalVolume * 100 <= 100
+            ? Theme.text
+            : (root.volume / root.normalVolume * 100 <= 125 ? Theme.neutral : Theme.negative);
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}

@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ScreenEdgeDragEffect inherits Rectangle {
+    in-out property <bool> isHorizontal: false;
+    in-out property <length> length: Theme.grid-unit * 10;
+    in-out property <length> offsetLimit: Theme.grid-unit * 2;
+    in-out property <length> startPoint: 0px;
+    in-out property <length> sidePoint: 0px;
+    in-out property <length> offsetPoint: 0px;
+
+    width: isHorizontal ? length : offsetLimit + 3px;
+    height: isHorizontal ? offsetLimit + 3px : length;
+    background: transparent;
+    visible: offsetPoint != 0px;
+    clip: false;
+
+    function calculateResistance(value: length, threshold: length) -> length {
+        if (value > threshold) {
+            return threshold + (value - threshold + 1px) * pow(
+                max(0.8 - (value - threshold) / ((isHorizontal ? width : height - threshold) * 2), 0.65),
+                1
+            );
+        } else {
+            return value;
+        }
+    }
+
+    function point_x(index: int) -> length {
+        let flip = offsetPoint > 0px ? -1 : 1;
+        let sp = max(min(sidePoint, length), -Theme.grid-unit * 10);
+        let op = max(min(-calculateResistance(-offsetPoint, 0px), 0px), -offsetLimit + 3px);
+        let raw = index == 0 ? 3px * flip
+            : index == 1 ? 2px * flip
+            : index == 2 ? 0px
+            : index == 3 ? op
+            : index == 4 ? 0px
+            : index == 5 ? 2px * flip
+            : 3px * flip;
+        return isHorizontal ? raw : point_y_raw(index, sp);
+    }
+
+    function point_y_raw(index: int, sp: length) -> length {
+        let flip = offsetPoint > 0px ? -1 : 1;
+        let op = max(min(-calculateResistance(-offsetPoint, 0px), 0px), -offsetLimit + 3px);
+        return index == 0 ? 0px
+            : index == 1 ? 0px
+            : index == 2 ? length * 0.2 + sp * 0.16
+            : index == 3 ? length * 0.5 + sp * 0.35
+            : index == 4 ? length * 0.8 + sp * 0.16
+            : index == 5 ? length
+            : length;
+    }
+
+    function point_y(index: int) -> length {
+        let sp = max(min(sidePoint, length), -Theme.grid-unit * 10);
+        let raw = point_y_raw(index, sp);
+        let flip = offsetPoint > 0px ? -1 : 1;
+        let raw_x = index == 0 ? 3px * flip
+            : index == 1 ? 2px * flip
+            : index == 2 ? 0px
+            : index == 3 ? max(min(-calculateResistance(-offsetPoint, 0px), 0px), -offsetLimit + 3px)
+            : index == 4 ? 0px
+            : index == 5 ? 2px * flip
+            : 3px * flip;
+        return isHorizontal ? raw : raw_x;
+    }
+
+    function previous(index: int) -> int {
+        return max(index - 1, 0);
+    }
+
+    function next(index: int) -> int {
+        return min(index + 1, 6);
+    }
+
+    function next2(index: int) -> int {
+        return min(index + 2, 6);
+    }
+
+    function control1_x(index: int) -> length {
+        return point_x(index) + (point_x(next(index)) - point_x(previous(index))) / 6;
+    }
+
+    function control1_y(index: int) -> length {
+        return point_y(index) + (point_y(next(index)) - point_y(previous(index))) / 6;
+    }
+
+    function control2_x(index: int) -> length {
+        return point_x(next(index)) - (point_x(next2(index)) - point_x(index)) / 6;
+    }
+
+    function control2_y(index: int) -> length {
+        return point_y(next(index)) - (point_y(next2(index)) - point_y(index)) / 6;
+    }
+
+    Path {
+        x: isHorizontal ? 0px : startPoint - length / 2;
+        y: isHorizontal ? startPoint - length / 2 : 0px;
+        width: isHorizontal ? length : offsetLimit + 3px;
+        height: isHorizontal ? offsetLimit + 3px : length;
+        fill: #000000;
+        stroke: #000000;
+        stroke-width: 1px;
+        elements: [
+            PathMoveTo { x: point_x(0); y: point_y(0); },
+            PathCubicTo { control-1-x: control1_x(0); control-1-y: control1_y(0); control-2-x: control2_x(0); control-2-y: control2_y(0); x: point_x(1); y: point_y(1); },
+            PathCubicTo { control-1-x: control1_x(1); control-1-y: control1_y(1); control-2-x: control2_x(1); control-2-y: control2_y(1); x: point_x(2); y: point_y(2); },
+            PathCubicTo { control-1-x: control1_x(2); control-1-y: control1_y(2); control-2-x: control2_x(2); control-2-y: control2_y(2); x: point_x(3); y: point_y(3); },
+            PathCubicTo { control-1-x: control1_x(3); control-1-y: control1_y(3); control-2-x: control2_x(3); control-2-y: control2_y(3); x: point_x(4); y: point_y(4); },
+            PathCubicTo { control-1-x: control1_x(4); control-1-y: control1_y(4); control-2-x: control2_x(4); control-2-y: control2_y(4); x: point_x(5); y: point_y(5); },
+            PathCubicTo { control-1-x: control1_x(5); control-1-y: control1_y(5); control-2-x: control2_x(5); control-2-y: control2_y(5); x: point_x(6); y: point_y(6); },
+            PathClose { }
+        ];
+    }
+}

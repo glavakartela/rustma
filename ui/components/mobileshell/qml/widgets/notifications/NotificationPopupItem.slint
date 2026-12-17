@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationPopupItem inherits Rectangle {
+    in property <string> applicationName;
+    in property <string> originName;
+    in property <string> heading;
+    in property <string> body;
+    in property <string> timeText;
+
+    in property <image> applicationIconSource;
+    in property <image> notificationIconSource;
+    in property <bool> applicationIconValid;
+    in property <bool> shouldBeShown;
+
+    in property <bool> inPopupDrawer: false;
+    in property <bool> animateHeight: false;
+    in property <int> currentPopupHeight: 0;
+    in property <float> remainingTimeProgress: 1;
+    in property <bool> closeTimerRunning: false;
+    in property <bool> inLockScreen: false;
+    in property <int> panelType: 0;
+
+    in property <bool> hasDefaultAction: false;
+    in property <bool> closable: false;
+    in property <bool> jobActive: false;
+    in property <bool> thumbnailStripActive: false;
+
+    in property <length> defaultFontPointSize: 14px;
+    in property <length> jobContentHeight: 0px;
+    in property <length> footerActionsHeight: 0px;
+    in property <length> thumbnailStripHeight: 0px;
+
+    out property <length> cardHeight: contentColumn.height;
+
+    callback dragStart();
+    callback dragEnd();
+    callback takeFocus();
+    callback dismissRequested();
+    callback defaultActionInvoked();
+    callback closeRequested();
+    callback suspendJobClicked();
+    callback resumeJobClicked();
+    callback killJobClicked();
+    callback openUrl(url: string);
+    callback fileActionInvoked(action: string);
+
+    background: #00000000;
+    height: contentColumn.preferred-height;
+
+    contentColumn := VerticalLayout {
+        width: parent.width;
+        spacing: 0px;
+        opacity: root.inPopupDrawer ? 0 : 1;
+
+        animate opacity {
+            duration: Theme.very-long-duration;
+            easing: ease-out;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: Theme.small-spacing;
+            background: #00000000;
+        }
+
+        HorizontalLayout {
+            width: parent.width;
+            spacing: 0px;
+
+            if root.applicationIconValid: Image {
+                source: root.applicationIconSource;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                image-fit: contain;
+            }
+
+            Rectangle {
+                width: Theme.small-spacing;
+                height: 1px;
+                background: #00000000;
+            }
+
+            Text {
+                text: root.applicationName + (root.originName != "" ? " · " + root.originName : "");
+                font-size: root.defaultFontPointSize;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-alignment: left;
+                width: 1px;
+            }
+
+            Text {
+                text: root.timeText;
+                font-size: root.defaultFontPointSize;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+
+            Rectangle {
+                width: Theme.small-spacing;
+                height: 1px;
+                background: #00000000;
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: Theme.small-spacing;
+            background: #00000000;
+        }
+
+        HorizontalLayout {
+            width: parent.width;
+            spacing: Theme.small-spacing;
+
+            VerticalLayout {
+                width: parent.width - Theme.icon-medium - Theme.small-spacing;
+                spacing: 0px;
+
+                if root.heading != "": Text {
+                    text: root.heading;
+                    font-size: root.defaultFontPointSize;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    vertical-alignment: top;
+                    horizontal-alignment: left;
+                    height: root.defaultFontPointSize * 3;
+                }
+
+                Text {
+                    text: root.body;
+                    font-size: root.defaultFontPointSize;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                    horizontal-alignment: left;
+                    width: parent.width;
+                }
+            }
+
+            if root.shouldBeShown: Image {
+                source: root.notificationIconSource;
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                image-fit: contain;
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: Theme.small-spacing;
+            background: #00000000;
+        }
+
+        if root.jobActive: Rectangle {
+            width: parent.width;
+            height: root.jobContentHeight;
+            background: #00000000;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: Theme.small-spacing;
+            background: #00000000;
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: root.footerActionsHeight;
+            background: #00000000;
+
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                clicked => { root.takeFocus(); }
+            }
+        }
+
+        if root.thumbnailStripActive: Rectangle {
+            width: parent.width;
+            height: Theme.large-spacing + root.thumbnailStripHeight;
+            background: #00000000;
+        }
+    }
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+
+        clicked => {
+            if (root.hasDefaultAction) {
+                root.defaultActionInvoked();
+            }
+        }
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                root.dragStart();
+            }
+        }
+    }
+}

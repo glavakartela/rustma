@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NavigationPanelAction inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    background: transparent;
+    visible: true;
+
+    in property <bool> enabled: false;
+    in property <string> iconSource: "";
+    in property <float> shrinkSize: 0;
+    in property <string> accessibleText: "";
+
+    callback triggered();
+}

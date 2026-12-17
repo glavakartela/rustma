@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component FlickableOpacityGradient inherits Rectangle {
+    in property <image> source;
+    in property <bool> at-y-beginning;
+    in property <bool> at-y-end;
+
+    private property <float> gradient-pct: (Theme.grid-unit * 2) / self.height;
+
+    background: transparent;
+    clip: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: fill;
+    }
+}

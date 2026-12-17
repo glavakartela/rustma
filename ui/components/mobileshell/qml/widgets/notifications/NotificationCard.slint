@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationCard inherits Rectangle {
+    in-out property <int> panel-type: 0;
+    in-out property <bool> popup-notification: false;
+    in-out property <bool> in-popup-drawer: false;
+    in-out property <bool> in-lock-screen: false;
+    in-out property <bool> animate-height: false;
+    in-out property <length> current-popup-height: 0px;
+    in-out property <float> remaining-time-progress: 1;
+    in-out property <bool> close-timer-running: false;
+    in-out property <bool> tap-enabled: false;
+    in-out property <bool> swipe-gesture-enabled: false;
+    in-out property <length> drag-offset: 0px;
+    in property <length> content-height: 0px;
+    in property <brush> panel-background: Theme.background;
+    in property <color> progress-color: Theme.background;
+
+    out property <length> card-height: main-card.height;
+
+    callback tapped();
+    callback dismiss-requested();
+    callback configure-clicked();
+    callback drag-start();
+    callback drag-end();
+    callback drag-translation-changed(translation: length);
+    callback drag-active-changed(active: bool);
+
+    height: content-parent.height;
+    background: transparent;
+
+    main-card := Rectangle {
+        x: root.main-card-x;
+        y: 0px;
+        width: root.main-card-width;
+        height: root.in-popup-drawer ? root.current-popup-height : content-parent.height;
+        background: root.panel-background;
+        border-radius: Theme.corner-radius;
+        z: 0;
+    }
+
+    Rectangle {
+        x: max(root.drag-offset, 0px);
+        y: 0px;
+        width: max(root.width - abs(root.drag-offset), 0px);
+        height: root.in-popup-drawer ? root.current-popup-height : content-parent.height;
+        background: transparent;
+        clip: true;
+        z: 1;
+
+        animate height {
+            duration: root.animate-height ? Theme.very-long-duration : 0ms;
+            easing: ease-out-expo;
+        }
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 2px;
+            opacity: root.close-timer-running ? 1 : 0;
+            clip: true;
+            background: transparent;
+            z: 2;
+
+            animate opacity {
+                duration: Theme.long-duration;
+                easing: ease-out-quad;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: min(root.remaining-time-progress * (parent.width + root.drag-offset), parent.width);
+                height: max(Theme.corner-radius * 2, parent.height);
+                background: root.progress-color;
+                border-radius: Theme.corner-radius;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: min(root.remaining-time-progress * (parent.width + root.drag-offset), parent.width - Theme.corner-radius);
+                height: max(Theme.corner-radius * 2, parent.height);
+                background: root.progress-color;
+                border-radius: Theme.corner-radius;
+            }
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            z: 3;
+
+            clicked => {
+                if (root.tap-enabled) {
+                    root.tapped();
+                }
+            }
+        }
+
+        Rectangle {
+            x: Theme.large-spacing;
+            y: Theme.large-spacing;
+            width: max(root.width - 2 * Theme.large-spacing, 0px);
+            height: max(root.content-height, 0px);
+            background: transparent;
+            z: 4;
+
+            @children
+        }
+    }
+
+    private property <length> main-card-x: max(root.drag-offset, 0px);
+    private property <length> main-card-width: max(root.width - abs(root.drag-offset), 0px);
+
+    Rectangle {
+        x: root.main-card-x;
+        y: 0px;
+        width: root.main-card-width;
+        height: root.in-popup-drawer ? root.current-popup-height : content-parent.height;
+        background: transparent;
+        z: -1;
+
+        animate height {
+            duration: root.animate-height ? Theme.very-long-duration : 0ms;
+            easing: ease-out-expo;
+        }
+    }
+
+    private property <length> content-parent-height: root.content-height + 2 * Theme.large-spacing;
+
+    content-parent := Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.content-parent-height;
+        background: transparent;
+        z: -2;
+    }
+
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: content-parent.height;
+        enabled: root.swipe-gesture-enabled;
+        z: 5;
+
+        moved => {
+            root.drag-translation-changed(self.mouse-x);
+        }
+
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.drag-active-changed(true);
+                root.drag-start();
+            }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up) {
+                root.drag-active-changed(false);
+                root.drag-end();
+            }
+        }
+    }
+
+    animate drag-offset {
+        duration: Theme.long-duration;
+        easing: ease-out;
+    }
+}

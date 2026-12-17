@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component SignalStrengthIndicator inherits Rectangle {
+    background: transparent;
+
+    in property <image> strength-icon-source;
+    in property <string> signal-label: "";
+    in property <bool> signal-indicator-visible: true;
+    in property <bool> internet-indicator-mobile-data: false;
+    in property <bool> hotspot-connected: false;
+    in property <bool> show-label: true;
+    in property <length> text-pixel-size: Theme.grid-unit * 0.6;
+
+    width: strength-icon.width + label.width;
+
+    strength-icon := Image {
+        x: 0px;
+        y: 0px;
+        width: parent.height;
+        height: parent.height;
+        source: root.strength-icon-source;
+        visible: (!root.internet-indicator-mobile-data || root.hotspot-connected)
+            && root.signal-indicator-visible;
+    }
+
+    label := Text {
+        x: strength-icon.x + strength-icon.width + Theme.small-spacing;
+        y: (parent.height - self.height) / 2;
+        width: root.show-label ? self.preferred-width : 0px;
+        text: root.signal-label;
+        font-size: root.text-pixel-size;
+        color: Theme.text;
+        visible: root.show-label;
+        vertical-alignment: center;
+    }
+}

@@ -1,0 +1,149 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct AudioRow {
+    name: string,
+}
+
+export component AudioApplet inherits Rectangle {
+    in property <float> scale: 1.0;
+
+    // Supply these model arrays from the Rust/backend adapter. The filter-model
+    // properties represent the corresponding QML PulseObjectFilterModel results.
+    in property <[AudioRow]> pa_source_model: [];
+    in property <[AudioRow]> pa_sink_model: [];
+    in property <[AudioRow]> pa_sink_input_model: [];
+    in property <[AudioRow]> pa_source_output_model: [];
+    in property <[AudioRow]> pa_source_filter_model: [];
+    in property <[AudioRow]> pa_sink_filter_model: [];
+    in property <[AudioRow]> pa_sink_input_filter_model: [];
+    in property <[AudioRow]> pa_source_output_filter_model: [];
+    in property <[AudioRow]> pa_card_model: [];
+
+    VerticalLayout {
+        spacing: 0px;
+        alignment: start;
+
+        Rectangle {
+            width: parent.width;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+
+            VerticalLayout {
+                spacing: Theme.small-spacing;
+
+                Text {
+                    text: "Output Devices";
+                    font-size: 20px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+
+                for item in root.pa_sink_filter_model: Text {
+                    width: parent.width;
+                    text: item.name;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: Theme.grid-unit;
+            background: transparent;
+        }
+
+        Rectangle {
+            width: parent.width;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+
+            VerticalLayout {
+                spacing: Theme.small-spacing;
+
+                Text {
+                    text: "Input Devices";
+                    font-size: 20px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+
+                for item in root.pa_source_filter_model: Text {
+                    width: parent.width;
+                    text: item.name;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: Theme.grid-unit;
+            background: transparent;
+        }
+
+        if (root.pa_sink_input_filter_model.length > 0): Rectangle {
+            width: parent.width;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+
+            VerticalLayout {
+                spacing: Theme.small-spacing;
+
+                Text {
+                    text: "Playback Streams";
+                    font-size: 20px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+
+                for item in root.pa_sink_input_filter_model: Text {
+                    width: parent.width;
+                    text: item.name;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if (root.pa_sink_input_filter_model.length > 0): Rectangle {
+            width: parent.width;
+            height: Theme.grid-unit;
+            background: transparent;
+        }
+
+        if (root.pa_source_output_filter_model.length > 0): Rectangle {
+            width: parent.width;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+
+            VerticalLayout {
+                spacing: Theme.small-spacing;
+
+                Text {
+                    text: "Recording Streams";
+                    font-size: 20px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+
+                for item in root.pa_source_output_filter_model: Text {
+                    width: parent.width;
+                    text: item.name;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if (root.pa_source_output_filter_model.length > 0): Rectangle {
+            width: parent.width;
+            height: Theme.grid-unit;
+            background: transparent;
+        }
+    }
+}

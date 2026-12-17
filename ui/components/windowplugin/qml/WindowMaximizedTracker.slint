@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export struct ScreenGeometry {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+export component WindowMaximizedTracker inherits Rectangle {
+    background: transparent;
+    width: 0px;
+    height: 0px;
+
+    in-out property<ScreenGeometry> screenGeometry: {
+        x: 0px,
+        y: 0px,
+        width: 0px,
+        height: 0px,
+    };
+
+    // Backend-supplied model state. __internal corresponds to the proxy's row count.
+    in-out property<int> __internal: 0;
+    in-out property<bool> currentFullscreen: false;
+    in-out property<bool> isShowingDesktop: false;
+
+    out property<bool> isCurrentWindowFullscreen:
+        __internal > 0 && currentFullscreen && !isShowingDesktop;
+    out property<bool> showingWindow:
+        __internal > 0 && !isShowingDesktop;
+    out property<int> windowCount: __internal;
+
+    callback configureTaskModel(geometry: ScreenGeometry);
+
+    changed screenGeometry => {
+        configureTaskModel(screenGeometry);
+    }
+}

@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+import { Button, LineEdit } from "std-widgets.slint";
+
+export component NotificationReplyField inherits Rectangle {
+    callback beginReplyRequested();
+    callback replied(text: string);
+
+    in property <bool> replying: false;
+    in-out property <string> text <=> reply_text_field.text;
+    in-out property <string> placeholderText;
+    in-out property <string> buttonIconName;
+    in-out property <string> buttonText;
+    in property <image> button-icon: @image-url("icons/document-send.svg");
+
+    function activate() {
+        reply_text_field.focus();
+    }
+
+    layout := HorizontalLayout {
+        spacing: Theme.small-spacing;
+
+        reply_text_field := LineEdit {
+            horizontal-stretch: 1;
+            placeholder-text: root.placeholderText == "" ? "Type a reply…" : root.placeholderText;
+
+            accepted => {
+                if (reply_button.enabled) {
+                    root.replied(reply_text_field.text);
+                }
+            }
+        }
+
+        reply_button := Button {
+            text: root.buttonText == "" ? "Send" : root.buttonText;
+            icon: root.button-icon;
+            enabled: reply_text_field.text != "";
+
+            clicked => {
+                root.replied(reply_text_field.text);
+            }
+        }
+    }
+
+    if !root.replying : TouchArea {
+        x: layout.x + reply_text_field.x;
+        y: layout.y + reply_text_field.y;
+        width: reply_text_field.width;
+        height: reply_text_field.height;
+
+        clicked => {
+            root.beginReplyRequested();
+        }
+    }
+}

@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component ActionDrawerWindow inherits Window {
+    in-out property <string> state: "close";
+    in property <bool> drawer-intended-to-be-visible: false;
+    in property <bool> active: true;
+
+    callback set-input-transparent(transparent: bool);
+    callback raise-window();
+    callback close-drawer();
+
+    private property <bool> preload-complete: false;
+
+    background: #00000000;
+    visible: !preload-complete || drawer-intended-to-be-visible;
+
+    changed state => {
+        set-input-transparent(state == "close");
+    }
+
+    changed visible => {
+        if (self.visible) {
+            raise-window();
+        }
+    }
+
+    changed active => {
+        if (!active) {
+            close-drawer();
+        }
+    }
+
+    Timer {
+        interval: 1ms;
+        running: !root.preload-complete;
+        triggered => {
+            root.preload-complete = true;
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: #00000000;
+    }
+}

@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component BluetoothIndicator inherits Rectangle {
+    in property <image> icon_source;
+    in property <bool> icon_visible: true;
+
+    width: Theme.icon-small-medium;
+    height: Theme.icon-small-medium;
+    background: transparent;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.icon_source;
+        colorize: Theme.text;
+        visible: root.icon_visible;
+    }
+}

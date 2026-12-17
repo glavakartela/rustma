@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component NotificationGroupHeader inherits Rectangle {
+    in property <image> applicationIconSource;
+    in property <bool> applicationIconValid: false;
+    in property <string> applicationName;
+    in property <string> originName;
+
+    height: max(applicationNameLabel.height, Theme.icon-small);
+    background: transparent;
+
+    Image {
+        x: 0;
+        y: Theme.small-spacing;
+        width: applicationIconValid ? Theme.icon-small : 0px;
+        height: Theme.icon-small;
+        source: root.applicationIconSource;
+        visible: root.applicationIconValid;
+    }
+
+    applicationNameLabel := Text {
+        x: (root.applicationIconValid ? Theme.icon-small + Theme.small-spacing : 0px) + Theme.small-spacing;
+        y: 0px;
+        width: max(0px, (root.width - self.x) / 2);
+        height: 16px;
+        color: Theme.text;
+        opacity: 0.75;
+        font-weight: 700;
+        overflow: elide;
+        vertical-alignment: center;
+        text: root.applicationName + (root.originName != "" ? " · " + root.originName : "");
+    }
+
+    Rectangle {
+        x: applicationNameLabel.x + applicationNameLabel.width + Theme.small-spacing;
+        y: 0px;
+        width: max(0px, root.width - self.x);
+        height: root.height;
+        background: transparent;
+    }
+}

@@ -1,0 +1,350 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+struct JobDetails {
+    has_details: bool,
+    total_files: int,
+    processed_bytes: int,
+    total_bytes: int,
+    processed_files: int,
+    description_url: string,
+    dest_url: string,
+}
+
+export component NotificationJobItem inherits Rectangle {
+    in property <int> job-state;
+    in property <int> job-error;
+    in-out property <int> percentage: 0;
+    in-out property <bool> suspendable: true;
+    in-out property <bool> killable: true;
+    in property <JobDetails> job-details;
+    in property <string> url: "";
+    in property <bool> file-busy: false;
+    in property <bool> file-error: false;
+    in property <bool> file-open-action: false;
+    in property <bool> file-open-action-enabled: false;
+    in property <string> file-open-action-text: "";
+    in property <image> file-open-action-icon;
+    in-out property <bool> menu-open: false;
+
+    in property <int> running-state: 1;
+    in property <int> suspended-state: 2;
+    in property <int> stopped-state: 3;
+
+    out property <int> total-files: job-details.total_files;
+
+    callback suspend-job-clicked();
+    callback resume-job-clicked();
+    callback kill-job-clicked();
+    callback open-url(url: string);
+    callback file-action-invoked();
+    callback open-file-menu();
+    callback trigger-file-open-action();
+
+    in property <image> busy-indicator-image;
+    private property <bool> busy-delay-done: false;
+    private property <bool> expand-checked: false;
+    private property <bool> suspend-checked: false;
+
+    width: 360px;
+    height: content.implicit-height;
+    background: transparent;
+
+    content := VerticalLayout {
+        spacing: Theme.small-spacing;
+
+        Rectangle {
+            width: 0px;
+            height: 0px;
+        }
+
+        Rectangle {
+            width: 0px;
+            height: 0px;
+        }
+
+        progress-row := HorizontalLayout {
+            width: parent.width;
+            spacing: Theme.large-spacing;
+            min-height: progress-label.implicit-height;
+
+            Rectangle {
+                width: 0px;
+                height: 1px;
+            }
+
+            Rectangle {
+                width: parent.width - progress-label.width - Theme.large-spacing;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.background-alt;
+
+                Rectangle {
+                    width: parent.width * root.percentage / 100;
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: Theme.highlight;
+                }
+            }
+
+            progress-label := Text {
+                text: root.percentage + "%";
+                font-size: 14px;
+                color: Theme.text;
+                vertical-alignment: center;
+                visible: !(root.job-state == root.running-state
+                    && root.percentage < 1
+                    && (root.job-details.processed_bytes == 0 || root.job-details.total_bytes == 0)
+                    && root.job-details.processed_files == 0);
+            }
+        }
+
+        job-actions-row := HorizontalLayout {
+            width: parent.width;
+            spacing: Theme.small-spacing;
+
+            Rectangle {
+                width: 92px;
+                height: 32px;
+                border-radius: Theme.corner-radius;
+                background: expand-area.pressed ? Theme.background-alt : transparent;
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Image {
+                        width: 16px;
+                        height: 16px;
+                        source: root.expand-checked
+                            ? @image-url("icons/collapse-symbolic.svg")
+                            : @image-url("icons/expand-symbolic.svg");
+                        colorize: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Details";
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                expand-area := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: root.job-details.has_details;
+                    clicked => { root.expand-checked = !root.expand-checked; }
+                }
+            }
+
+            Rectangle {
+                width: 1px;
+                height: 1px;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: 82px;
+                height: 32px;
+                border-radius: Theme.corner-radius;
+                background: suspend-area.pressed ? Theme.background-alt : transparent;
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Image {
+                        width: 16px;
+                        height: 16px;
+                        source: @image-url("icons/media-playback-pause-symbolic.svg");
+                        colorize: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Pause";
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                suspend-area := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        if (root.job-state == root.suspended-state) {
+                            root.resume-job-clicked();
+                        } else {
+                            root.suspend-job-clicked();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                width: 88px;
+                height: 32px;
+                border-radius: Theme.corner-radius;
+                background: kill-area.pressed ? Theme.background-alt : transparent;
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Image {
+                        width: 16px;
+                        height: 16px;
+                        source: @image-url("icons/dialog-cancel-symbolic.svg");
+                        colorize: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "Cancel";
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                    }
+                }
+                kill-area := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => { root.kill-job-clicked(); }
+                }
+            }
+        }
+
+        if root.expand-checked : Rectangle {
+            width: parent.width;
+            height: root.job-details.has_details ? 48px : 0px;
+            visible: root.job-details.has_details;
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: "";
+                color: Theme.text;
+            }
+        }
+
+        Rectangle {
+            width: parent.width;
+            height: root.url != "" && !root.file-error ? 32px : 0px;
+            visible: root.url != "" && !root.file-error;
+
+            Rectangle {
+                x: parent.width - other-actions.width;
+                y: 0px;
+                width: other-actions.width;
+                height: parent.height;
+                border-radius: Theme.corner-radius;
+                background: other-actions-area.pressed ? Theme.background-alt : transparent;
+
+                Image {
+                    x: (parent.width - 16px) / 2;
+                    y: (parent.height - 16px) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("icons/application-menu-symbolic.svg");
+                    colorize: Theme.text;
+                }
+                other-actions-area := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    clicked => {
+                        root.menu-open = !root.menu-open;
+                        root.open-file-menu();
+                    }
+                }
+            }
+
+            other-actions := Rectangle {
+                width: 36px;
+                height: parent.height;
+            }
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width - other-actions.width - Theme.small-spacing;
+                height: parent.height;
+                border-radius: Theme.corner-radius;
+                background: open-area.pressed ? Theme.background-alt : transparent;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    open-label-icon := Image {
+                        width: 16px;
+                        height: 16px;
+                        visible: root.job-details.total_files != 1 || root.file-open-action;
+                        source: root.file-open-action
+                            ? root.file-open-action-icon
+                            : @image-url("icons/folder-open-symbolic.svg");
+                        colorize: Theme.text;
+                        vertical-alignment: center;
+                    }
+                    open-label := Text {
+                        text: root.file-open-action
+                            ? root.file-open-action-text
+                            : (root.job-details.total_files != 1 ? "Open Containing Folder" : "Open");
+                        font-size: 14px;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                }
+
+                open-area := TouchArea {
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: !root.file-open-action || root.file-open-action-enabled;
+                    clicked => {
+                        if (root.file-open-action) {
+                            root.trigger-file-open-action();
+                            root.file-action-invoked();
+                        } else {
+                            root.open-url(root.url);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 500ms;
+        running: root.file-busy;
+        triggered => { root.busy-delay-done = true; }
+    }
+
+    if root.file-busy && root.busy-delay-done : Image {
+        x: (root.width - 24px) / 2;
+        y: 0px;
+        width: 24px;
+        height: 24px;
+        source: root.busy-indicator-image;
+    }
+
+    states [
+        running when root.job-state == root.running-state : {
+            root.suspend-checked: false;
+        }
+        suspended when root.job-state == root.suspended-state : {
+            root.suspend-checked: true;
+        }
+        stopped when root.job-state == root.stopped-state : {
+            progress-row.visible: false;
+            job-actions-row.visible: false;
+            root.expand-checked: false;
+        }
+        folder-open when root.job-details.total_files != 1 : {
+            open-label.text: "Open Containing Folder";
+        }
+        file-open-action when root.file-open-action : {
+            open-label.text: root.file-open-action-text;
+            open-label-icon.source: root.file-open-action-icon;
+            open-area.enabled: root.file-open-action-enabled;
+        }
+    ]
+}

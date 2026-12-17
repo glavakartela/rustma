@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "theme.slint";
+
+export component VolumeChangedPopup inherits Window {
+    in property <length> screen-width;
+    in property <image> audio-icon;
+    in property <bool> sink-available: true;
+    in-out property <bool> muted: false;
+    in-out property <float> volume-value: 0;
+    in property <float> volume-minimum: 0;
+    in property <float> volume-maximum: 1;
+
+    private property <bool> opened: false;
+    private property <bool> window-visible: false;
+    private property <bool> is-closing: false;
+    private property <bool> slider-pressed: false;
+
+    private property <length> open-offset: Theme.grid-unit + Theme.small-spacing * 3;
+    private property <length> closed-offset: -(56px + Theme.small-spacing);
+
+    callback show-overlay();
+    callback request-open();
+    callback request-close();
+    callback update-touch-region(x: int, y: int, width: int, height: int);
+    callback set-input-transparent(transparent: bool);
+    callback set-volume(value: float);
+    callback set-muted(value: bool);
+    callback show-volume-applet();
+    callback timer-restarted();
+
+    width: min(Theme.grid-unit * 15, screen-width - Theme.grid-unit * 2) + 6px;
+    height: 56px + 6px + open-offset;
+    visible: window-visible;
+    background: transparent;
+
+    function open() {
+        is-closing = false;
+        window-visible = true;
+        opened = true;
+        set-input-transparent(true);
+        request-open();
+    }
+
+    function close() {
+        is-closing = true;
+        opened = false;
+        set-input-transparent(true);
+        request-close();
+    }
+
+    function updateTouchRegion() {
+        update-touch-region(0, open-offset, round(self.width / 1px), round((56px + 6px) / 1px));
+    }
+
+    function showOverlay() {
+        if (!opened) {
+            open();
+        } else if (!slider-pressed) {
+            hide_timer.restart();
+            timer-restarted();
+        }
+    }
+
+    hide_timer := Timer {
+        interval: 2000ms;
+        running: false;
+        triggered => {
+            root.close();
+        }
+    }
+
+    Timer {
+        interval: Theme.very-long-duration * 1.25;
+        running: root.window-visible && root.opened;
+        triggered => {
+            root.set-input-transparent(false);
+            root.updateTouchRegion();
+            hide_timer.restart();
+            root.timer-restarted();
+        }
+    }
+
+    Timer {
+        interval: Theme.very-long-duration * 1.25;
+        running: root.is-closing;
+        triggered => {
+            root.is-closing = false;
+            root.window-visible = false;
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        clip: true;
+
+        Rectangle {
+            x: 3px;
+            y: root.offset + 1px;
+            width: parent.width - 6px;
+            height: 56px;
+            background: Theme.view-background;
+            border-radius: Theme.corner-radius;
+
+            Image {
+                x: Theme.small-spacing * 2;
+                y: (parent.height - Theme.icon-medium) / 2;
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: root.muted || !root.sink-available
+                    ? @image-url("icons/audio-volume-muted.svg")
+                    : root.audio-icon;
+                image-fit: contain;
+
+                TouchArea {
+                    clicked => {
+                        hide_timer.restart();
+                        root.timer-restarted();
+                        root.muted = !root.muted;
+                        root.set-muted(root.muted);
+                    }
+                }
+            }
+
+            Rectangle {
+                x: Theme.small-spacing * 2 + Theme.icon-medium + Theme.small-spacing * 2;
+                y: (parent.height - 4px) / 2;
+                width: parent.width - (Theme.small-spacing * 2 + Theme.icon-medium + Theme.small-spacing * 2)
+                    - (Theme.small-spacing + Theme.icon-medium + Theme.small-spacing * 3);
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.background-alt;
+
+                Rectangle {
+                    width: parent.width * max(0, min(1,
+                        (root.volume-value - root.volume-minimum)
+                        / max(0.0001, root.volume-maximum - root.volume-minimum)));
+                    height: parent.height;
+                    border-radius: parent.border-radius;
+                    background: Theme.highlight;
+                }
+
+                Rectangle {
+                    x: parent.width * max(0, min(1,
+                        (root.volume-value - root.volume-minimum)
+                        / max(0.0001, root.volume-maximum - root.volume-minimum))) - 6px;
+                    y: -4px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: Theme.highlight;
+                }
+
+                TouchArea {
+                    x: -8px;
+                    y: -16px;
+                    width: parent.width + 16px;
+                    height: 36px;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.slider-pressed = true;
+                            hide_timer.stop();
+                        } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                            root.slider-pressed = false;
+                            hide_timer.restart();
+                            root.timer-restarted();
+                        }
+                    }
+                    clicked => {
+                        root.set-volume(root.volume-value);
+                    }
+                }
+            }
+
+            Image {
+                x: parent.width - Theme.small-spacing - Theme.icon-medium;
+                y: (parent.height - Theme.icon-medium) / 2;
+                width: Theme.icon-medium;
+                height: Theme.icon-medium;
+                source: @image-url("icons/arrow-down.svg");
+                image-fit: contain;
+
+                TouchArea {
+                    clicked => {
+                        root.show-volume-applet();
+                    }
+                }
+            }
+        }
+    }
+
+    states [
+        opened when opened: {
+            offset: open-offset;
+            in {
+                animate offset {
+                    duration: Theme.very-long-duration * 1.25;
+                    easing: ease-out;
+                }
+            }
+        }
+        closed when !opened: {
+            offset: closed-offset;
+            in {
+                animate offset {
+                    duration: Theme.very-long-duration * 1.25;
+                    easing: ease-in;
+                }
+            }
+        }
+    ]
+
+    private property <length> offset: closed-offset;
+}
