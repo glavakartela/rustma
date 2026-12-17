@@ -1,0 +1,858 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+import { Theme } from "Theme.slint";
+import {
+    BreezeButton,
+    BreezeToolButton,
+    PlaceholderMessage,
+    FormCard,
+    FormSeparator,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "keyboard/VirtualKeyboard.slint";
+
+export struct PhonebookRow {
+    id: string,
+    name: string,
+    phone: string,
+    email: string,
+    birthday: string,
+    notes: string,
+    initials: string,
+    avatar-color: color,
+}
+
+component FormFieldRow inherits Rectangle {
+    in property <string> label;
+    in-out property <string> value;
+    in property <string> placeholder: "";
+    in property <bool> active-for-vk: false;
+    callback focused();
+
+    height: 58px;
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 2px;
+
+        Text {
+            text: root.label;
+            color: (inp.has-focus || root.active-for-vk) ? Theme.highlight : Theme.disabled-text;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: Theme.corner-radius;
+            background: Theme.view-bg;
+            border-width: 1px;
+            border-color: (inp.has-focus || root.active-for-vk) ? Theme.highlight : Theme.border;
+            animate border-color { duration: Theme.press-duration; }
+
+            inp := TextInput {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                text <=> root.value;
+                color: Theme.text;
+                font-size: 13.5px;
+                vertical-alignment: center;
+            }
+
+            if root.value == "" : Text {
+                x: 8px;
+                width: parent.width - 16px;
+                height: parent.height;
+                text: root.placeholder;
+                color: #606870;
+                font-size: 13.5px;
+                horizontal-alignment: left;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // Tap label strip to route virtual keyboard to this field
+    TouchArea {
+        height: 22px;
+        width: parent.width;
+        y: 0px;
+        clicked => { root.focused(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Phonebook";
+    default-font-family: "Noto Sans";
+    preferred-width: 360px;
+    preferred-height: 720px;
+    min-width: 300px;
+    min-height: 520px;
+    background: Theme.window-bg;
+
+    // 0 = Contacts List, 1 = Contact Detail, 2 = Add/Edit Form
+    in-out property <int> page: 0;
+    in-out property <string> search-query: "";
+    in property <[PhonebookRow]> contacts: [];
+
+    // Selected contact detail
+    in-out property <string> sel-id: "";
+    in-out property <string> sel-name: "";
+    in-out property <string> sel-phone: "";
+    in-out property <string> sel-email: "";
+    in-out property <string> sel-birthday: "";
+    in-out property <string> sel-notes: "";
+    in-out property <string> sel-initials: "";
+    in-out property <color> sel-color: Theme.highlight;
+
+    // Add / Edit form fields
+    in-out property <bool> form-is-edit: false;
+    in-out property <string> form-id: "";
+    in-out property <string> form-name: "";
+    in-out property <string> form-phone: "";
+    in-out property <string> form-email: "";
+    in-out property <string> form-birthday: "";
+    in-out property <string> form-notes: "";
+    in-out property <int> form-active-field: 0;
+    in-out property <bool> show-keyboard: false;
+
+    // Toast notification
+    in-out property <string> toast-text: "";
+
+    // Breeze icons
+    in property <image> icon-search;
+    in property <image> icon-add;
+    in property <image> icon-add-small;
+    in property <image> icon-back;
+    in property <image> icon-call;
+    in property <image> icon-message;
+    in property <image> icon-mail;
+    in property <image> icon-edit;
+    in property <image> icon-edit-small;
+    in property <image> icon-delete;
+    in property <image> icon-delete-small;
+    in property <image> icon-export;
+    in property <image> icon-save;
+    in property <image> icon-keyboard;
+    in property <image> icon-contacts;
+
+    // Callbacks
+    callback search-changed(string);
+    callback select-contact(string);
+    callback start-add-contact();
+    callback start-edit-contact();
+    callback save-contact();
+    callback delete-contact(string);
+    callback call-number(string);
+    callback message-number(string);
+    callback export-vcard();
+    callback vk-key(string);
+
+    // Clipped Page Stack Root
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        background: Theme.window-bg;
+
+        // ============================================================
+        // PAGE 0: CONTACTS LIST
+        // ============================================================
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            x: root.page == 0 ? 0px : -24px;
+            opacity: root.page == 0 ? 1.0 : 0.35;
+            visible: root.page == 0 || self.x > -23px;
+            background: Theme.window-bg;
+            animate x, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                // Kirigami 48px Header with Breeze Toolbar Actions (NO floating Material FAB!)
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 8px;
+                        alignment: space-between;
+
+                        Text {
+                            text: "Phonebook";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 4px;
+                            if root.contacts.length > 0 : BreezeToolButton {
+                                icon: root.icon-export;
+                                icon-size: 18px;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.export-vcard(); }
+                            }
+                            BreezeToolButton {
+                                icon: root.icon-add;
+                                icon-size: 20px;
+                                icon-color: Theme.highlight;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.start-add-contact(); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Breeze Search Bar
+                Rectangle {
+                    height: 50px;
+                    background: Theme.window-bg;
+
+                    Rectangle {
+                        x: 10px; y: 7px;
+                        width: parent.width - 20px;
+                        height: 36px;
+                        border-radius: Theme.corner-radius;
+                        background: Theme.view-bg;
+                        border-width: 1px;
+                        border-color: s-inp.has-focus ? Theme.highlight : Theme.border;
+                        animate border-color { duration: Theme.press-duration; }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 8px;
+
+                            Image {
+                                source: root.icon-search;
+                                width: 16px; height: 16px; y: 10px;
+                                colorize: Theme.disabled-text;
+                            }
+
+                            s-inp := TextInput {
+                                horizontal-stretch: 1;
+                                text <=> root.search-query;
+                                color: Theme.text;
+                                font-size: 13.5px;
+                                vertical-alignment: center;
+                                edited => { root.search-changed(self.text); }
+                            }
+
+                            if root.search-query != "" : Rectangle {
+                                width: 24px; height: 24px; y: 6px; border-radius: Theme.corner-radius;
+                                Text { text: "✕"; color: Theme.disabled-text; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea {
+                                    clicked => {
+                                        root.search-query = "";
+                                        root.search-changed("");
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.search-query == "" : Text {
+                            x: 34px; y: 0px;
+                            height: parent.height;
+                            text: "Search contacts…";
+                            color: Theme.disabled-text;
+                            font-size: 13.5px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                // List or Authentic Kirigami PlaceholderMessage Empty State
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: Theme.view-bg;
+
+                    if root.contacts.length == 0 : PlaceholderMessage {
+                        width: parent.width;
+                        height: parent.height;
+                        icon: root.icon-contacts;
+                        title: root.search-query == "" ? "No contacts" : "No matching contacts";
+                        subtitle: root.search-query == "" ? "Add a contact or place vCard (.vcf) files in ~/.local/share/contacts/" : "Try a different search query";
+                        action-text: root.search-query == "" ? "Add Contact" : "";
+                        action-icon: root.icon-add-small;
+                        action-clicked => { root.start-add-contact(); }
+                    }
+
+                    if root.contacts.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: list-col.preferred-height;
+
+                        list-col := VerticalLayout {
+                            width: parent.width;
+                            padding: 8px;
+                            spacing: 6px;
+
+                            for c in root.contacts : FormCard {
+                                height: 62px;
+                                background: row-t.pressed ? Theme.button-hover : Theme.card-bg;
+                                border-color: row-t.pressed ? Theme.highlight : Theme.border;
+                                animate background, border-color { duration: Theme.press-duration; }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 12px;
+                                    spacing: 12px;
+
+                                    Rectangle {
+                                        width: 40px; height: 40px; y: 11px; border-radius: 20px;
+                                        background: c.avatar-color;
+                                        Text {
+                                            text: c.initials;
+                                            color: #ffffff;
+                                            font-size: 14.5px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+
+                                        Text {
+                                            text: c.name;
+                                            color: Theme.text;
+                                            font-size: 14px;
+                                            font-weight: 600;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: c.phone != "" ? c.phone : c.email;
+                                            color: Theme.disabled-text;
+                                            font-size: 12px;
+                                            overflow: elide;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "›";
+                                        color: Theme.disabled-text;
+                                        font-size: 18px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                row-t := TouchArea {
+                                    clicked => { root.select-contact(c.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // PAGE 1: CONTACT DETAIL VIEW (240ms OutExpo horizontal slide from right)
+        // ============================================================
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            x: root.page == 1 ? 0px : 48px;
+            opacity: root.page == 1 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            background: Theme.window-bg;
+            animate x, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                // Header bar with Back, Edit, Export, Delete Breeze ToolButtons
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+
+                        BreezeToolButton {
+                            icon: root.icon-back;
+                            icon-size: 20px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.page = 0; }
+                        }
+
+                        Text {
+                            text: root.sel-name;
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-edit;
+                            icon-size: 18px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.start-edit-contact(); }
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-export;
+                            icon-size: 18px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.export-vcard(); }
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-delete;
+                            icon-size: 18px;
+                            destructive: true;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.delete-contact(root.sel-id); }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: detail-col.preferred-height;
+
+                    detail-col := VerticalLayout {
+                        width: parent.width;
+                        spacing: 12px;
+                        padding-bottom: 24px;
+
+                        // Hero Avatar Header (Plasma Phonebook DetailPage.qml style)
+                        Rectangle {
+                            height: 156px;
+                            background: @linear-gradient(180deg, #27303a 0%, #202326 100%);
+
+                            HorizontalLayout {
+                                padding-left: 20px;
+                                padding-right: 16px;
+                                spacing: 16px;
+
+                                Rectangle {
+                                    width: 88px; height: 88px; y: 34px; border-radius: 44px;
+                                    background: root.sel-color;
+                                    border-width: 2px;
+                                    border-color: #ffffff28;
+
+                                    Text {
+                                        text: root.sel-initials;
+                                        color: #ffffff;
+                                        font-size: 32px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 4px;
+
+                                    Text {
+                                        text: root.sel-name;
+                                        color: Theme.text;
+                                        font-size: 20px;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                    }
+
+                                    if root.sel-phone != "" : Text {
+                                        text: root.sel-phone;
+                                        color: Theme.disabled-text;
+                                        font-size: 13px;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Breeze 5px Action Buttons (Call & Message)
+                        if root.sel-phone != "" : HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                height: 38px;
+                                text: "Call";
+                                icon: root.icon-call;
+                                positive: true;
+                                clicked => { root.call-number(root.sel-phone); }
+                            }
+
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                height: 38px;
+                                text: "Message";
+                                icon: root.icon-message;
+                                primary: true;
+                                clicked => { root.message-number(root.sel-phone); }
+                            }
+                        }
+
+                        // Kirigami FormCard with hairline dividers (#232629, 5px radius, 1px #3e4349)
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            if root.sel-phone != "" || root.sel-email != "" : FormCard {
+                                VerticalLayout {
+                                    spacing: 0px;
+
+                                    if root.sel-phone != "" : Rectangle {
+                                        height: 60px;
+                                        background: transparent;
+
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 8px;
+                                            spacing: 6px;
+
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text { text: "Mobile"; color: Theme.disabled-text; font-size: 11.5px; font-weight: 600; }
+                                                Text { text: root.sel-phone; color: Theme.text; font-size: 14px; overflow: elide; }
+                                            }
+
+                                            BreezeToolButton {
+                                                icon: root.icon-call;
+                                                icon-size: 16px;
+                                                icon-color: Theme.positive;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => { root.call-number(root.sel-phone); }
+                                            }
+                                            BreezeToolButton {
+                                                icon: root.icon-message;
+                                                icon-size: 16px;
+                                                icon-color: Theme.highlight;
+                                                y: (parent.height - self.height) / 2;
+                                                clicked => { root.message-number(root.sel-phone); }
+                                            }
+                                        }
+                                    }
+
+                                    if root.sel-phone != "" && root.sel-email != "" : FormSeparator {}
+
+                                    if root.sel-email != "" : Rectangle {
+                                        height: 60px;
+                                        background: transparent;
+
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            spacing: 8px;
+
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                spacing: 2px;
+                                                Text { text: "E-Mail"; color: Theme.disabled-text; font-size: 11.5px; font-weight: 600; }
+                                                Text { text: root.sel-email; color: Theme.text; font-size: 14px; overflow: elide; }
+                                            }
+
+                                            Image {
+                                                source: root.icon-mail;
+                                                width: 18px; height: 18px;
+                                                y: (parent.height - self.height) / 2;
+                                                colorize: Theme.highlight;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.sel-birthday != "" || root.sel-notes != "" : FormCard {
+                                VerticalLayout {
+                                    spacing: 0px;
+
+                                    if root.sel-birthday != "" : Rectangle {
+                                        height: 58px;
+                                        background: transparent;
+
+                                        VerticalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text { text: "Birthday"; color: Theme.disabled-text; font-size: 11.5px; font-weight: 600; }
+                                            Text { text: root.sel-birthday; color: Theme.text; font-size: 14px; }
+                                        }
+                                    }
+
+                                    if root.sel-birthday != "" && root.sel-notes != "" : FormSeparator {}
+
+                                    if root.sel-notes != "" : Rectangle {
+                                        min-height: 62px;
+                                        background: transparent;
+
+                                        VerticalLayout {
+                                            padding: 12px;
+                                            spacing: 4px;
+                                            Text { text: "Notes"; color: Theme.disabled-text; font-size: 11.5px; font-weight: 600; }
+                                            Text { text: root.sel-notes; color: Theme.text; font-size: 13.5px; wrap: word-wrap; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Secondary Breeze actions row: Edit | Delete
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Edit Contact";
+                                icon: root.icon-edit-small;
+                                clicked => { root.start-edit-contact(); }
+                            }
+                            BreezeButton {
+                                horizontal-stretch: 1;
+                                text: "Delete";
+                                icon: root.icon-delete-small;
+                                destructive: true;
+                                clicked => { root.delete-contact(root.sel-id); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================
+        // PAGE 2: ADD / EDIT CONTACT SHEET (240ms OutExpo slide-up + fade)
+        // ============================================================
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            y: root.page == 2 ? 0px : 64px;
+            opacity: root.page == 2 ? 1.0 : 0.0;
+            visible: self.opacity > 0.01;
+            background: Theme.window-bg;
+            clip: true;
+            animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+            VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                Rectangle {
+                    height: Theme.header-height;
+                    background: Theme.header-bg;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 6px;
+
+                        BreezeToolButton {
+                            icon: root.icon-back;
+                            icon-size: 20px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.show-keyboard = false;
+                                root.page = root.form-is-edit ? 1 : 0;
+                            }
+                        }
+
+                        Text {
+                            text: root.form-is-edit ? "Edit Contact" : "New Contact";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        BreezeToolButton {
+                            icon: root.icon-keyboard;
+                            icon-size: 18px;
+                            active: root.show-keyboard;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.show-keyboard = !root.show-keyboard; }
+                        }
+
+                        BreezeButton {
+                            text: "Save";
+                            icon: root.icon-save;
+                            primary: true;
+                            height: 32px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => {
+                                root.show-keyboard = false;
+                                root.save-contact();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        width: parent.width;
+                        background: Theme.separator;
+                    }
+                }
+
+                // Scrollable FormCard container (leaves animated room for VirtualKeyboard)
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    background: Theme.window-bg;
+
+                    Flickable {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: max(0px, parent.height - (root.show-keyboard ? 236px : 0px));
+                        content-height: form-col.preferred-height;
+                        animate height { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                        form-col := VerticalLayout {
+                            width: parent.width;
+                            padding: 12px;
+                            spacing: 10px;
+
+                            FormCard {
+                                VerticalLayout {
+                                    spacing: 0px;
+
+                                    FormFieldRow {
+                                        label: "Full Name *";
+                                        value <=> root.form-name;
+                                        placeholder: "Enter full name";
+                                        active-for-vk: root.show-keyboard && root.form-active-field == 0;
+                                        focused => { root.form-active-field = 0; }
+                                    }
+                                    FormSeparator {}
+                                    FormFieldRow {
+                                        label: "Phone Number";
+                                        value <=> root.form-phone;
+                                        placeholder: "+1 555 000 0000";
+                                        active-for-vk: root.show-keyboard && root.form-active-field == 1;
+                                        focused => { root.form-active-field = 1; }
+                                    }
+                                    FormSeparator {}
+                                    FormFieldRow {
+                                        label: "E-Mail";
+                                        value <=> root.form-email;
+                                        placeholder: "name@example.com";
+                                        active-for-vk: root.show-keyboard && root.form-active-field == 2;
+                                        focused => { root.form-active-field = 2; }
+                                    }
+                                    FormSeparator {}
+                                    FormFieldRow {
+                                        label: "Birthday";
+                                        value <=> root.form-birthday;
+                                        placeholder: "YYYY-MM-DD";
+                                        active-for-vk: root.show-keyboard && root.form-active-field == 3;
+                                        focused => { root.form-active-field = 3; }
+                                    }
+                                    FormSeparator {}
+                                    FormFieldRow {
+                                        label: "Notes";
+                                        value <=> root.form-notes;
+                                        placeholder: "Optional notes…";
+                                        active-for-vk: root.show-keyboard && root.form-active-field == 4;
+                                        focused => { root.form-active-field = 4; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Smoothly animated bottom-to-top VirtualKeyboard (240ms OutExpo)
+            Rectangle {
+                x: 0px;
+                width: parent.width;
+                height: 236px;
+                y: root.show-keyboard ? parent.height - self.height : parent.height;
+                opacity: root.show-keyboard ? 1.0 : 0.0;
+                visible: self.y < parent.height - 1px;
+                background: transparent;
+                animate y, opacity { duration: Theme.page-duration; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+                VirtualKeyboard {
+                    width: parent.width;
+                    height: parent.height;
+                    show-gesture-pill: false;
+                    key-pressed(k) => { root.vk-key(k); }
+                    hide-requested => { root.show-keyboard = false; }
+                }
+            }
+        }
+    }
+
+    // Breeze Dark Toast Banner (animated)
+    Rectangle {
+        x: 16px;
+        y: root.toast-text != "" ? parent.height - 56px : parent.height + 10px;
+        width: parent.width - 32px;
+        height: 38px;
+        border-radius: Theme.corner-radius;
+        background: Theme.button-bg;
+        border-width: 1px;
+        border-color: Theme.highlight;
+        opacity: root.toast-text != "" ? 1.0 : 0.0;
+        visible: self.opacity > 0.01;
+        animate y, opacity { duration: 200ms; easing: cubic-bezier(0.16, 1.0, 0.3, 1.0); }
+
+        Text {
+            text: root.toast-text;
+            color: Theme.text;
+            font-size: 12.5px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
