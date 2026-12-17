@@ -1,0 +1,13 @@
+[package]
+name = "rustma-utils-common"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+
+[dependencies]
+slint.workspace = true
+png.workspace = true
+resvg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
