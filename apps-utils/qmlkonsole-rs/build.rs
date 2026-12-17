@@ -3,6 +3,9 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=ui/Main.slint");
-    println!("cargo:rerun-if-changed=ui/keyboard/VirtualKeyboard.slint");
-    slint_build::compile("ui/Main.slint").expect("failed to compile qmlkonsole-rs Slint UI");
+    println!("cargo:rerun-if-changed=../../ui/keyboard/VirtualKeyboard.slint");
+    let config = slint_build::CompilerConfiguration::new()
+        .with_include_paths(vec!["../../ui/keyboard".into()]);
+    slint_build::compile_with_config("ui/Main.slint", config)
+        .expect("failed to compile qmlkonsole-rs Slint UI");
 }

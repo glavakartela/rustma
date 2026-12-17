@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 fn main() {
+    println!("cargo:rerun-if-changed=../../../ui/keyboard/VirtualKeyboard.slint");
     let config = slint_build::CompilerConfiguration::new()
-        .with_include_paths(vec!["../../ui-common".into()]);
+        .with_include_paths(vec!["../../ui-common".into(), "../../../ui/keyboard".into()]);
     slint_build::compile_with_config("ui/Main.slint", config).unwrap();
 }
