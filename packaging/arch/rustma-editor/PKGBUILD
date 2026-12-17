@@ -1,0 +1,79 @@
+# Maintainer: Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Optional standalone companion app for Rustma:
+# pixel-level shell geometry, KWin effects studio (Wobbly Windows, Magic Lamp,
+# Blur, Scale, Cube), and custom Theme Color Studio.
+
+pkgname=rustma-editor
+pkgver=0.5.0
+pkgrel=1
+pkgdesc='Optional pixel-level UI geometry, Theme Color Studio, and KWin effects editor for Rustma'
+arch=('x86_64' 'aarch64')
+url='https://github.com/glavakartela/rustma'
+license=('GPL-2.0-or-later')
+depends=(
+    'wayland'
+    'libxkbcommon'
+    'fontconfig'
+    'breeze-icons'
+    'noto-fonts'
+    'dbus'
+)
+makedepends=(
+    'rust'
+    'cargo'
+    'git'
+    'pkgconf'
+    'fontconfig'
+    'wayland'
+    'libxkbcommon'
+)
+optdepends=(
+    'kwin: Live KWin compositor effect toggling and reconfiguration via D-Bus'
+    'rustma-shell: Live shell geometry and custom theme reload'
+)
+install=rustma-editor.install
+source=("rustma::git+https://github.com/glavakartela/rustma.git")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$srcdir/rustma"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$srcdir/rustma"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR="$srcdir/rustma/target"
+    cargo build --frozen --release -p rustma-editor --bin rustma-editor
+}
+
+check() {
+    cd "$srcdir/rustma"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR="$srcdir/rustma/target"
+    cargo test --frozen -p rustma-editor
+}
+
+package() {
+    cd "$srcdir/rustma"
+
+    install -Dm755 "target/release/rustma-editor" "$pkgdir/usr/bin/rustma-editor"
+    install -Dm644 "assets/icons/org.rustma.editor.svg" \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.rustma.editor.svg"
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/org.rustma.editor.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Rustma Editor
+GenericName=UI & KWin Effects Editor
+Comment=Pixel-level shell geometry, KWin effects, and Theme Color Studio for Rustma
+Icon=org.rustma.editor
+Exec=/usr/bin/rustma-editor
+Categories=Settings;DesktopSettings;Qt;KDE;
+Terminal=false
+EOF
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

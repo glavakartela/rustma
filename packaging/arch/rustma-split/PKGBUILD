@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Modular split PKGBUILD for Arch Linux / Arch Linux ARM (whyred):
-# produces rustma-shell, rustma-settings, rustma-apps, and meta package rustma.
+# produces rustma-shell, rustma-settings, rustma-apps, optional rustma-editor,
+# and meta package rustma.
 
 pkgbase=rustma
-pkgname=('rustma-shell' 'rustma-settings' 'rustma-apps' 'rustma')
+pkgname=('rustma-shell' 'rustma-settings' 'rustma-apps' 'rustma-editor' 'rustma')
 pkgver=0.5.0
 pkgrel=1
 arch=('x86_64' 'aarch64')
@@ -41,6 +42,7 @@ package_rustma-shell() {
     pkgdesc='Rustma mobile Wayland shell, Folio/Halcyon homescreens, and Wayland virtual keyboard'
     depends=(
         'kwin'
+        'libkscreen'
         'kconfig'
         'kservice'
         'dbus'
@@ -101,7 +103,7 @@ EOF
 
 package_rustma-settings() {
     pkgdesc='Standalone Rustma mobile system settings'
-    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts' 'dbus' 'systemd' 'networkmanager')
+    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts' 'dbus' 'systemd' 'networkmanager' 'libkscreen')
     optdepends=(
         'bluez-utils: Bluetooth management'
         'brightnessctl: Display brightness control'
@@ -152,7 +154,7 @@ package_rustma-apps() {
         install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
     done
     for svg in assets/icons/org.rustma.*.svg; do
-        [[ "$(basename "$svg")" == "org.rustma.settings.svg" ]] && continue
+        [[ "$(basename "$svg")" == "org.rustma.settings.svg" || "$(basename "$svg")" == "org.rustma.editor.svg" ]] && continue
         install -Dm644 "$svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$(basename "$svg")"
     done
     _desktop() {
@@ -182,7 +184,36 @@ package_rustma-apps() {
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
+package_rustma-editor() {
+    pkgdesc='Optional pixel-level UI geometry, Theme Color Studio, and KWin effects editor for Rustma'
+    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts' 'dbus')
+    optdepends=(
+        'kwin: Live KWin compositor effect toggling and reconfiguration via D-Bus'
+        'rustma-shell: Live shell geometry and custom theme reload'
+    )
+
+    cd "$srcdir/$pkgbase"
+    install -Dm755 "target/release/rustma-editor" "$pkgdir/usr/bin/rustma-editor"
+    install -Dm644 "assets/icons/org.rustma.editor.svg" \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.rustma.editor.svg"
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/org.rustma.editor.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Rustma Editor
+GenericName=UI & KWin Effects Editor
+Comment=Pixel-level shell geometry, KWin effects, and Theme Color Studio for Rustma
+Icon=org.rustma.editor
+Exec=/usr/bin/rustma-editor
+Categories=Settings;DesktopSettings;Qt;KDE;
+Terminal=false
+EOF
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
 package_rustma() {
     pkgdesc='Complete Rustma mobile desktop environment (meta package)'
     depends=('rustma-shell' 'rustma-settings' 'rustma-apps')
+    optdepends=(
+        'rustma-editor: Optional pixel-level UI and KWin effects editor (Wobbly Windows, Blur, Dock)'
+    )
 }

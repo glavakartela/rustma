@@ -16,6 +16,7 @@ url='https://github.com/glavakartela/rustma'
 license=('GPL-2.0-or-later')
 depends=(
     'kwin'
+    'libkscreen'
     'kconfig'
     'kservice'
     'dbus'
@@ -60,6 +61,7 @@ optdepends=(
     'unrar: RAR archive support in Rustma Ark'
     'wl-clipboard: Copy system info to Wayland clipboard'
     'xdg-utils: Open external files from Dolphin and Files'
+    'rustma-editor: Optional pixel-level UI and KWin effects editor (Wobbly Windows, Blur, Dock)'
 )
 provides=(
     'plasma-mobile-rust'
@@ -81,14 +83,14 @@ build() {
     cd "$srcdir/$pkgname"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR="$srcdir/$pkgname/target"
-    cargo build --frozen --release --workspace --bins
+    cargo build --frozen --release --workspace --exclude rustma-editor --bins
 }
 
 check() {
     cd "$srcdir/$pkgname"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR="$srcdir/$pkgname/target"
-    cargo test --frozen --workspace
+    cargo test --frozen --workspace --exclude rustma-editor
 }
 
 package() {
@@ -152,6 +154,7 @@ EOF
     install -Dm644 "ui/assets/plasma-mobile-rust-logo-256.png" \
         "$pkgdir/usr/share/icons/hicolor/256x256/apps/plasma-mobile-rust.png"
     for svg in assets/icons/org.rustma.*.svg; do
+        [[ "$(basename "$svg")" == "org.rustma.editor.svg" ]] && continue
         install -Dm644 "$svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$(basename "$svg")"
     done
 
