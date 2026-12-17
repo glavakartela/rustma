@@ -1,0 +1,164 @@
+# Maintainer: Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Modular split PKGBUILD for Arch Linux / Arch Linux ARM (whyred):
+# produces rustma-shell, rustma-settings, rustma-apps, and meta package rustma.
+
+pkgbase=rustma
+pkgname=('rustma-shell' 'rustma-settings' 'rustma-apps' 'rustma')
+pkgver=0.5.0
+pkgrel=1
+arch=('x86_64' 'aarch64')
+url='https://github.com/glavakartela/rustma'
+license=('GPL-2.0-or-later')
+makedepends=(
+    'rust'
+    'cargo'
+    'git'
+    'pkgconf'
+    'fontconfig'
+    'wayland'
+    'libxkbcommon'
+)
+source=("$pkgbase::git+https://github.com/glavakartela/rustma.git")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$srcdir/$pkgbase"
+    export RUSTUP_TOOLCHAIN=stable
+    for manifest in \
+        Cargo.toml \
+        plasma-settings-rs/Cargo.toml \
+        apps-comm/Cargo.toml \
+        apps-utils/Cargo.toml \
+        apps-extra/Cargo.toml; do
+        cargo fetch --locked --manifest-path "$manifest" --target "$(rustc -vV | sed -n 's/host: //p')"
+    done
+}
+
+build() {
+    cd "$srcdir/$pkgbase"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR="$srcdir/$pkgbase/target"
+    cargo build --frozen --release --bins
+    cargo build --frozen --release --manifest-path plasma-settings-rs/Cargo.toml --bins
+    cargo build --frozen --release --manifest-path apps-comm/Cargo.toml --bins
+    cargo build --frozen --release --manifest-path apps-utils/Cargo.toml --bins
+    cargo build --frozen --release --manifest-path apps-extra/Cargo.toml --bins
+}
+
+package_rustma-shell() {
+    pkgdesc='Rustma Plasma Mobile Wayland shell, Folio/Halcyon homescreens, and Wayland virtual keyboard'
+    depends=('kwin' 'dbus' 'wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts' 'noto-fonts-emoji' 'pipewire' 'wireplumber' 'networkmanager')
+    provides=('plasma-mobile-rust' 'plasma-mobile-keyboard')
+
+    cd "$srcdir/$pkgbase"
+    for bin in plasma_mobile plasma-mobile-keyboard plasma-mobile-initial-start plasma-mobile-envmanager; do
+        install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
+    done
+    install -Dm755 "scripts/start-plasma-mobile-rust.sh" "$pkgdir/usr/bin/start-plasma-mobile-rust"
+    install -Dm755 "scripts/plasma-mobile-rust-client.sh" "$pkgdir/usr/bin/plasma-mobile-rust-client"
+    install -Dm644 "ui/assets/plasma-mobile-rust-logo-256.png" \
+        "$pkgdir/usr/share/icons/hicolor/256x256/apps/plasma-mobile-rust.png"
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/wayland-sessions/plasma-mobile-rust.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Plasma Mobile (Rustma)
+Comment=Standalone Rust + Slint Plasma Mobile Wayland desktop environment
+Exec=/usr/bin/start-plasma-mobile-rust
+TryExec=/usr/bin/start-plasma-mobile-rust
+Icon=plasma-mobile-rust
+DesktopNames=KDE;Rustma
+X-KDE-StartupNotify=false
+EOF
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/org.plasma.mobile.rust.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Plasma Mobile (Rustma Shell)
+Icon=plasma-mobile-rust
+Exec=/usr/bin/plasma_mobile
+X-KDE-ExecutablePath=/usr/bin/plasma_mobile
+NoDisplay=true
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
+EOF
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_rustma-settings() {
+    pkgdesc='Standalone Rustma Plasma Mobile System Settings (themes, audio, keyboard, display, power, about)'
+    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts')
+
+    cd "$srcdir/$pkgbase"
+    install -Dm755 "target/release/plasma-settings" "$pkgdir/usr/bin/plasma-settings"
+    install -Dm644 "assets/icons/org.rustma.settings.svg" \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.rustma.settings.svg"
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/org.rustma.settings.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=System Settings
+Icon=org.rustma.settings
+Exec=/usr/bin/plasma-settings
+Categories=Settings;System;
+Terminal=false
+EOF
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_rustma-apps() {
+    pkgdesc='Rustma mobile application suite (Ark, Dolphin, Files, Koko, KRecorder, Marknote, SysMon, KCalc, Dialer, Phonebook, Spacebar, KClock, KWeather, QMLKonsole)'
+    depends=('wayland' 'libxkbcommon' 'fontconfig' 'breeze-icons' 'noto-fonts')
+    optdepends=(
+        'tar: Tar archive support in Ark'
+        'zip: ZIP creation in Ark'
+        'unzip: ZIP extraction in Ark'
+        'p7zip: 7z support in Ark'
+        'unrar: RAR support in Ark'
+        'zstd: Zstd support in Ark'
+        'pipewire: Voice recording in KRecorder'
+        'xdg-utils: External file opening in Dolphin/Files'
+    )
+
+    cd "$srcdir/$pkgbase"
+    for bin in \
+        rustma-kcalc rustma-dialer rustma-phonebook rustma-spacebar \
+        rustma-kclock rustma-kweather rustma-qmlkonsole \
+        rustma-koko rustma-krecorder rustma-marknote rustma-files rustma-sysmon rustma-ark rustma-dolphin; do
+        install -Dm755 "target/release/$bin" "$pkgdir/usr/bin/$bin"
+    done
+    for svg in assets/icons/org.rustma.*.svg; do
+        [[ "$(basename "$svg")" == "org.rustma.settings.svg" ]] && continue
+        install -Dm644 "$svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$(basename "$svg")"
+    done
+    _desktop() {
+        local id="$1" name="$2" generic="$3" cats="$4" exec_cmd="$5" mime="${6:-}"
+        {
+            printf '[Desktop Entry]\nType=Application\nName=%s\nGenericName=%s\nIcon=%s\nExec=%s\nCategories=%s\nTerminal=false\n' \
+                "$name" "$generic" "$id" "$exec_cmd" "$cats"
+            [[ -n "$mime" ]] && printf 'MimeType=%s\n' "$mime"
+        } | install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/${id}.desktop"
+    }
+    _desktop "org.rustma.kcalc"      "Calculator"     "Scientific Calculator" "Utility;Calculator;"      "/usr/bin/rustma-kcalc"
+    _desktop "org.rustma.dialer"     "Phone"          "Dialer"                "Network;Telephony;"       "/usr/bin/rustma-dialer"
+    _desktop "org.rustma.phonebook"  "Contacts"       "Address Book"          "Office;ContactManagement;" "/usr/bin/rustma-phonebook"
+    _desktop "org.rustma.spacebar"   "Messages"       "SMS & Messaging"       "Network;InstantMessaging;" "/usr/bin/rustma-spacebar"
+    _desktop "org.rustma.kclock"     "Clock"          "Clock, Alarms & Timers" "Utility;"                "/usr/bin/rustma-kclock"
+    _desktop "org.rustma.kweather"   "Weather"        "Weather Forecast"      "Utility;"                 "/usr/bin/rustma-kweather"
+    _desktop "org.rustma.qmlkonsole" "QMLKonsole"     "Mobile Terminal"       "System;TerminalEmulator;" "/usr/bin/rustma-qmlkonsole"
+    _desktop "org.rustma.koko"       "Photos"         "Photo Gallery"         "Graphics;Viewer;"         "/usr/bin/rustma-koko"
+    _desktop "org.rustma.krecorder"  "Recorder"       "Voice Recorder"        "AudioVideo;Recorder;"     "/usr/bin/rustma-krecorder"
+    _desktop "org.rustma.marknote"   "Marknote"       "Markdown Notes"        "Office;TextEditor;"       "/usr/bin/rustma-marknote"
+    _desktop "org.rustma.files"      "Files"          "File Manager"          "System;FileManager;"      "/usr/bin/rustma-files"
+    _desktop "org.rustma.sysmon"     "System Monitor" "System Monitor"        "System;Monitor;"          "/usr/bin/rustma-sysmon"
+    _desktop "org.rustma.ark"        "Ark"            "Archiving Tool"        "Utility;Archiving;"       "/usr/bin/rustma-ark %u" \
+        "application/x-tar;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/x-zstd-compressed-tar;application/zip;application/x-7z-compressed;application/vnd.rar;"
+    _desktop "org.rustma.dolphin"    "Dolphin"        "File Manager"          "System;FileManager;"      "/usr/bin/rustma-dolphin %u" \
+        "inode/directory;"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_rustma() {
+    pkgdesc='Complete Rustma Plasma Mobile desktop environment (meta package)'
+    depends=('rustma-shell' 'rustma-settings' 'rustma-apps')
+}
