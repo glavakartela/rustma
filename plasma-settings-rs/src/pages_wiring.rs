@@ -45,6 +45,8 @@ pub fn module_id_to_detail(id: &str) -> Option<i32> {
     })
 }
 
+pub type ThemeSwitchedCallback = Rc<dyn Fn(&Main, bool)>;
+
 /// Shared cache for pages that need list lookups (timezones, default apps, display output name).
 #[derive(Default)]
 struct PageCache {
@@ -53,7 +55,7 @@ struct PageCache {
     browsers: Vec<String>,
     terminals: Vec<String>,
     file_managers: Vec<String>,
-    on_theme_switched: Option<Rc<dyn Fn(&Main, bool)>>,
+    on_theme_switched: Option<ThemeSwitchedCallback>,
 }
 
 fn notify_theme_switched(window: &Main, is_light: bool) {
@@ -603,7 +605,7 @@ thread_local! {
 }
 
 /// Registers all `NativeSettings` callbacks and returns a background clock timer.
-pub fn wire_all(window: &Main, on_theme_switched: Rc<dyn Fn(&Main, bool)>) -> slint::Timer {
+pub fn wire_all(window: &Main, on_theme_switched: ThemeSwitchedCallback) -> slint::Timer {
     CACHE.with(|c| {
         c.borrow_mut().on_theme_switched = Some(on_theme_switched);
     });
@@ -801,11 +803,12 @@ pub fn wire_all(window: &Main, on_theme_switched: Rc<dyn Fn(&Main, bool)>) -> sl
             ns.set_hotspot_status(if on { "Starting hotspot…" } else { "Stopping hotspot…" }.into());
             let weak = weak.clone();
             std::thread::spawn(move || {
-                let msg = network::hotspot_set_active(on, &ssid, &pw);
+                let (msg, effective_pw) = network::hotspot_set_active(on, &ssid, &pw);
                 let st = network::hotspot_state();
                 let _ = weak.upgrade_in_event_loop(move |w| {
                     let ns = w.global::<NativeSettings>();
                     ns.set_hotspot_active(st.active);
+                    ns.set_hotspot_password(effective_pw.into());
                     ns.set_hotspot_status(msg.into());
                 });
             });

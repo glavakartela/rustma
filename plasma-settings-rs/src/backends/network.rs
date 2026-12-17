@@ -216,9 +216,74 @@ pub struct HotspotState {
     pub status: String,
 }
 
+const HOTSPOT_PW_ALPHABET: &[u8] =
+    b"abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const HOTSPOT_PW_LEN: usize = 12;
+
+/// Generates a 12-character random alphanumeric hotspot passphrase from `/dev/urandom`
+/// (with a fallback mixing PID + timestamp nanos if `/dev/urandom` is unreadable).
+pub fn generate_hotspot_password() -> String {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static FALLBACK_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    let alphabet = HOTSPOT_PW_ALPHABET;
+    let limit = (u8::MAX as usize / alphabet.len()) * alphabet.len();
+    let mut out = String::with_capacity(HOTSPOT_PW_LEN);
+
+    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+        let mut buf = [0u8; 32];
+        while out.len() < HOTSPOT_PW_LEN {
+            if file.read_exact(&mut buf).is_err() {
+                break;
+            }
+            for &b in &buf {
+                if (b as usize) < limit {
+                    out.push(alphabet[(b as usize) % alphabet.len()] as char);
+                    if out.len() == HOTSPOT_PW_LEN {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if out.len() < HOTSPOT_PW_LEN {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let pid = std::process::id() as u64;
+        let seq = FALLBACK_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut state = nanos
+            ^ pid.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ seq.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        while out.len() < HOTSPOT_PW_LEN {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let idx = (z as usize) % alphabet.len();
+            out.push(alphabet[idx] as char);
+        }
+    }
+
+    out
+}
+
 pub fn hotspot_state() -> HotspotState {
     let ssid = config::read_value("Hotspot", "SSID").unwrap_or_else(|| "PlasmaMobile".into());
-    let password = config::read_value("Hotspot", "Password").unwrap_or_else(|| "12345678".into());
+    let password = match config::read_value("Hotspot", "Password") {
+        Some(pw) if pw.trim().len() >= 8 => pw,
+        _ => {
+            let generated = generate_hotspot_password();
+            config::write_value("Hotspot", "Password", &generated);
+            generated
+        }
+    };
     let mut active = false;
     if has_tool("nmcli") {
         let (ok, out, _) = run_cmd("nmcli", &["-t", "-f", "NAME,TYPE,STATE", "connection", "show", "--active"]);
@@ -393,25 +458,49 @@ fn start_hotspot_dbus(ssid: &str, psk: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn hotspot_set_active(on: bool, ssid: &str, password: &str) -> String {
-    hotspot_save_config(ssid, password);
-    if on {
-        let ssid_eff = if ssid.trim().is_empty() { "PlasmaMobile" } else { ssid.trim() };
-        let pw_eff = if password.len() < 8 { "12345678" } else { password };
-        match start_hotspot_dbus(ssid_eff, pw_eff) {
-            Ok(()) => format!("Hotspot started: {ssid_eff}"),
-            Err(msg) => format!("Hotspot failed: {msg}"),
-        }
+pub fn hotspot_set_active(on: bool, ssid: &str, password: &str) -> (String, String) {
+    let ssid_eff = if ssid.trim().is_empty() {
+        "PlasmaMobile"
     } else {
+        ssid.trim()
+    };
+    if on {
+        let (pw_eff, generated) = if password.trim().len() < 8 {
+            (generate_hotspot_password(), true)
+        } else {
+            (password.to_string(), false)
+        };
+        hotspot_save_config(ssid_eff, &pw_eff);
+        let status = match start_hotspot_dbus(ssid_eff, &pw_eff) {
+            Ok(()) if generated => {
+                format!("Hotspot started: {ssid_eff} (new password generated: {pw_eff})")
+            }
+            Ok(()) => format!("Hotspot started: {ssid_eff}"),
+            Err(msg) if generated => {
+                format!("Hotspot failed (new password generated: {pw_eff}): {msg}")
+            }
+            Err(msg) => format!("Hotspot failed: {msg}"),
+        };
+        (status, pw_eff)
+    } else {
+        let pw_saved = if password.trim().len() >= 8 {
+            password.to_string()
+        } else {
+            config::read_value("Hotspot", "Password")
+                .filter(|pw| pw.trim().len() >= 8)
+                .unwrap_or_else(generate_hotspot_password)
+        };
+        hotspot_save_config(ssid_eff, &pw_saved);
         if !has_tool("nmcli") {
-            return "NetworkManager (nmcli) not installed".into();
+            return ("NetworkManager (nmcli) not installed".into(), pw_saved);
         }
         let (ok, _, err) = run_cmd("nmcli", &["connection", "down", "Hotspot"]);
-        if ok {
+        let status = if ok {
             "Hotspot stopped".into()
         } else {
             format!("Could not stop hotspot: {}", err.trim())
-        }
+        };
+        (status, pw_saved)
     }
 }
 
@@ -663,6 +752,36 @@ mod tests {
         assert!(
             !code.contains("\"password\""),
             "network.rs must never pass password arguments in nmcli argv"
+        );
+    }
+
+    #[test]
+    fn generated_hotspot_password_is_valid_and_distinct() {
+        let weak_default = concat!("1234", "5678");
+        let mut seen = HashSet::new();
+        for _ in 0..16 {
+            let pw = generate_hotspot_password();
+            assert_eq!(pw.len(), HOTSPOT_PW_LEN);
+            assert!(
+                pw.bytes().all(|b| HOTSPOT_PW_ALPHABET.contains(&b)),
+                "password contains unexpected character: {pw}"
+            );
+            assert_ne!(pw, weak_default);
+            seen.insert(pw);
+        }
+        assert!(
+            seen.len() > 1,
+            "generate_hotspot_password should produce distinct values across calls"
+        );
+    }
+
+    #[test]
+    fn no_hardcoded_weak_hotspot_password() {
+        let src = include_str!("network.rs");
+        let weak_default = concat!("1234", "5678");
+        assert!(
+            !src.contains(weak_default),
+            "network.rs must not contain the hardcoded weak hotspot password"
         );
     }
 }
