@@ -166,22 +166,64 @@ fn capture_window(id: &str) -> Option<Thumb> {
             rgba.extend_from_slice(&[r, g, b, if opaque { 255 } else { px[3] }]);
         }
     }
-    Some(Thumb {
-        width,
-        height,
-        rgba,
-    })
+    Some(capture_window_finish(width, height, rgba))
+}
+
+const THUMB_MAX_EDGE: u32 = 480;
+const THUMB_MAX_ENTRIES: usize = 16;
+
+fn downscale_thumb_rgba(width: u32, height: u32, rgba: Vec<u8>, max_edge: u32) -> (u32, u32, Vec<u8>) {
+    let long = width.max(height);
+    if long <= max_edge || width == 0 || height == 0 {
+        return (width, height, rgba);
+    }
+    let scale = max_edge as f32 / long as f32;
+    let nw = ((width as f32 * scale).round() as u32).max(1);
+    let nh = ((height as f32 * scale).round() as u32).max(1);
+    let mut out = vec![0u8; (nw * nh * 4) as usize];
+    for ny in 0..nh {
+        let sy = ((ny as u64 * height as u64) / nh as u64).min(height as u64 - 1) as usize;
+        for nx in 0..nw {
+            let sx = ((nx as u64 * width as u64) / nw as u64).min(width as u64 - 1) as usize;
+            let src = (sy * width as usize + sx) * 4;
+            let dst = (ny as usize * nw as usize + nx as usize) * 4;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+        }
+    }
+    (nw, nh, out)
+}
+
+fn trim_heap_after_free() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+fn capture_window_finish(width: u32, height: u32, rgba: Vec<u8>) -> Thumb {
+    let (w, h, scaled) = downscale_thumb_rgba(width, height, rgba, THUMB_MAX_EDGE);
+    Thumb {
+        width: w,
+        height: h,
+        rgba: scaled,
+    }
 }
 
 fn refresh_thumbnail(id: &str) {
     if let Some(thumb) = capture_window(id) {
         let updated = if let Ok(mut map) = thumbs().lock() {
+            if map.len() >= THUMB_MAX_ENTRIES && !map.contains_key(id) {
+                if let Some(oldest) = map.keys().next().cloned() {
+                    map.remove(&oldest);
+                }
+            }
             map.insert(id.to_owned(), thumb);
             THUMB_VERSION.fetch_add(1, Ordering::Relaxed);
             true
         } else {
             false
         };
+        trim_heap_after_free();
         if updated {
             notify_wake();
         }
@@ -267,8 +309,14 @@ impl Service {
                 })
             })
             .collect::<Vec<_>>();
+        let mut evicted = false;
         if let Ok(mut map) = thumbs().lock() {
+            let before = map.len();
             map.retain(|id, _| windows.iter().any(|w| &w.id == id));
+            evicted = map.len() < before;
+        }
+        if evicted {
+            trim_heap_after_free();
         }
         if let Ok(mut last) = latest().lock() {
             *last = windows.clone();
