@@ -805,9 +805,10 @@ export component VirtualKeyboard inherits Rectangle {
         }
 
         VerticalLayout {
-            x: 4px;
+            private property <length> inner-w: min(parent.width - 8px, 760px);
+            x: (parent.width - self.inner-w) / 2;
             y: 5px;
-            width: parent.width - 8px;
+            width: self.inner-w;
             height: parent.height - 5px - root.gesture-clearance;
             spacing: 5px;
 

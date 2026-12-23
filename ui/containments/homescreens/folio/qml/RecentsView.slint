@@ -29,10 +29,10 @@ export component RecentsView inherits Rectangle {
     private property <bool> closing-to-app: false;
     private property <bool> dismissing-all: false;
     private property <int> count: root.windows.length;
-    // Plasma Mobile's carousel: previews are 60% of the screen, a header row above each.
+    // Plasma Mobile's carousel: cap card width on wide screens so cards stay proportional.
     private property <length> header-h: 44px;
-    private property <length> card-w: root.width * 0.6;
-    private property <length> card-h: root.header-h + root.height * 0.6;
+    private property <length> card-w: min(root.width * 0.6, root.height * 0.44);
+    private property <length> card-h: root.header-h + min(root.height * 0.6, self.card-w * 1.65);
     private property <length> gap: 18px;
     private property <length> card-y: max(36px, (root.height - root.card-h) / 2 - 24px);
 

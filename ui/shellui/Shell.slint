@@ -1255,9 +1255,9 @@ export component ShellOverlay inherits Rectangle {
 
         // brightness slider (BrightnessItem.qml)
         if ShellState.brightness-available : Rectangle {
-            x: 8px;
+            x: root.content-x + 8px;
             y: 4px + root.header-h + 4px + root.grid-h + 6px;
-            width: parent.width - 16px;
+            width: root.content-w - 16px;
             height: 28px;
             opacity: root.t;
             visible: root.t > 0;

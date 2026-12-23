@@ -448,6 +448,9 @@ export component FolioSettingsDialog inherits Rectangle {
     }
 
     // 2-tab Breeze Segmented Bar: Homescreen | About System
+    private property <length> sheet-w: min(root.width, 520px);
+    private property <length> sheet-x: (root.width - root.sheet-w) / 2;
+
     tab-bar := Rectangle {
         x: 0px;
         y: root.top-padding + 40px;
@@ -456,9 +459,9 @@ export component FolioSettingsDialog inherits Rectangle {
         background: Theme.header-bg;
 
         Rectangle {
-            x: 12px;
+            x: root.sheet-x + 12px;
             y: 5px;
-            width: parent.width - 24px;
+            width: root.sheet-w - 24px;
             height: 30px;
             border-radius: 8px;
             background: Theme.field-bg;
@@ -534,16 +537,16 @@ export component FolioSettingsDialog inherits Rectangle {
 
     // ---- TAB 0: Homescreen Settings ----
     if root.active-tab == 0 : Flickable {
-        x: 0px;
+        x: root.sheet-x;
         y: root.top-padding + 80px;
-        width: parent.width;
+        width: root.sheet-w;
         height: max(0px, parent.height - self.y - root.bottom-padding);
-        content-width: parent.width;
+        content-width: root.sheet-w;
         content-height: form-col.preferred-height;
         content-y <=> root.scroll-y;
 
         form-col := VerticalLayout {
-            width: parent.width;
+            width: root.sheet-w;
             padding: 10px;
             spacing: 6px;
 
@@ -807,16 +810,16 @@ export component FolioSettingsDialog inherits Rectangle {
 
     // ---- TAB 1: Minimalist KDE Plasma 6 kcm_about-distro (Kirigami FormCard) ----
     if root.active-tab == 1 : Flickable {
-        x: 0px;
+        x: root.sheet-x;
         y: root.top-padding + 80px;
-        width: parent.width;
+        width: root.sheet-w;
         height: max(0px, parent.height - self.y - min(root.bottom-padding, 14px));
-        content-width: parent.width;
+        content-width: root.sheet-w;
         content-height: about-col.preferred-height;
         content-y <=> root.scroll-y;
 
         about-col := VerticalLayout {
-            width: parent.width;
+            width: root.sheet-w;
             padding-left: 12px;
             padding-right: 12px;
             padding-top: 8px;
