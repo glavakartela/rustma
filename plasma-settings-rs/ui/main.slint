@@ -51,6 +51,9 @@ export global Settings {
     in-out property <int> q-apps;
     in-out property <int> q-recents;
     in-out property <int> softness;
+    in-out property <int> renderer;
+    in-out property <int> low-memory;
+    in-out property <int> wallpaper-size;
     in-out property <bool> guard: true;
     callback choice(string, int);
     callback guard-changed(bool);
@@ -496,6 +499,51 @@ component ShellPage inherits Flickable {
                 options: ["Auto", "28", "32", "36", "40", "44"];
                 selected <=> Settings.status-height;
                 chosen(i) => { Settings.choice("height", i); }
+            }
+        }
+
+        SectionTitle { text: "PERFORMANCE"; }
+        Card {
+            order: 2;
+            ChoiceRow {
+                title: "Memory saver";
+                subtitle: "No GPU compositing, effects or X11 apps. Applies after logging in again.";
+                options: ["Off", "On"];
+                selected <=> Settings.low-memory;
+                chosen(i) => { Settings.choice("low-memory", i); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Renderer";
+                subtitle: "GPU is faster, Software uses less RAM. Applies after logging in again.";
+                options: ["Auto", "GPU", "Software"];
+                selected <=> Settings.renderer;
+                chosen(i) => { Settings.choice("renderer", i); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Wallpaper size";
+                subtitle: "Screen crops the picture to your display. Restart the shell to apply.";
+                options: ["Screen", "Original"];
+                controlled: true;
+                selected: Settings.wallpaper-size == 0 ? 0 : Settings.wallpaper-size == 7 ? 1 : -1;
+                chosen(i) => { Settings.wallpaper-size = i * 7; Settings.choice("wallpaper-size", i * 7); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Landscape presets";
+                options: ["1920×1080", "1920×1200", "2560×1600"];
+                controlled: true;
+                selected: Settings.wallpaper-size - 1;
+                chosen(i) => { Settings.wallpaper-size = i + 1; Settings.choice("wallpaper-size", i + 1); }
+            }
+            Divider {}
+            ChoiceRow {
+                title: "Portrait presets";
+                options: ["1080×1920", "1080×2160", "1080×2400"];
+                controlled: true;
+                selected: Settings.wallpaper-size - 4;
+                chosen(i) => { Settings.wallpaper-size = i + 4; Settings.choice("wallpaper-size", i + 4); }
             }
         }
 

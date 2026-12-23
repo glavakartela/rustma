@@ -219,6 +219,9 @@ fn load_native_page(window: &Main) {
     settings.set_q_apps(native::Q_APPS.current() as i32);
     settings.set_q_recents(native::Q_RECENTS.current() as i32);
     settings.set_softness(native::SOFTNESS.current() as i32);
+    settings.set_low_memory(native::LOW_MEMORY.current() as i32);
+    settings.set_renderer(native::RENDERER.current() as i32);
+    settings.set_wallpaper_size(native::WALLPAPER_SIZE.current() as i32);
     settings.set_guard(native::guard_enabled());
     settings.set_version(format!("Version {}", env!("CARGO_PKG_VERSION")).into());
     pages_wiring::load_about_system_page(window);

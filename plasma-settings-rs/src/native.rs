@@ -28,6 +28,10 @@ pub const Q_APPS: Choice = Choice { group: "Assets", key: "apps_quality_assets",
 pub const Q_RECENTS: Choice = Choice { group: "Assets", key: "recents_quality_assets", values: &["640", "960", "1280", "1920"], default: 2 };
 pub const SOFTNESS: Choice = Choice { group: "Assets", key: "softness", values: &["auto", "off", "0.3", "0.5", "0.8"], default: 0 };
 
+pub const RENDERER: Choice = Choice { group: "General", key: "Renderer", values: &["auto", "gpu", "software"], default: 0 };
+pub const LOW_MEMORY: Choice = Choice { group: "General", key: "LowMemory", values: &["false", "true"], default: 0 };
+pub const WALLPAPER_SIZE: Choice = Choice { group: "Assets", key: "wallpaper_size", values: &["auto", "1920x1080", "1920x1200", "2560x1600", "1080x1920", "1080x2160", "1080x2400", "original"], default: 0 };
+
 pub fn choice_for(key: &str) -> Option<&'static Choice> {
     Some(match key {
         "homescreen" => &HOMESCREEN,
@@ -37,6 +41,9 @@ pub fn choice_for(key: &str) -> Option<&'static Choice> {
         "q-apps" => &Q_APPS,
         "q-recents" => &Q_RECENTS,
         "softness" => &SOFTNESS,
+        "renderer" => &RENDERER,
+        "low-memory" => &LOW_MEMORY,
+        "wallpaper-size" => &WALLPAPER_SIZE,
         _ => return None,
     })
 }
@@ -46,6 +53,9 @@ impl Choice {
     pub fn current(&self) -> usize {
         let Some(raw) = config::read_value(self.group, self.key) else { return self.default };
         let raw = raw.trim().to_lowercase();
+        if let Some(index) = self.values.iter().position(|v| v.to_lowercase() == raw) {
+            return index;
+        }
         let raw = raw.split('x').next().unwrap_or("").trim().to_owned();
         self.values
             .iter()

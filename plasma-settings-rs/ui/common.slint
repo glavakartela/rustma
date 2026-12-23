@@ -612,6 +612,8 @@ export component ChoiceRow inherits Rectangle {
     in property <string> subtitle: "";
     in property <[string]> options;
     in-out property <int> selected;
+    // Set when several rows share one value, so `selected` stays bound.
+    in property <bool> controlled: false;
     callback chosen(int);
 
     VerticalLayout {
@@ -668,7 +670,7 @@ export component ChoiceRow inherits Rectangle {
                 }
                 TouchArea {
                     clicked => {
-                        root.selected = i;
+                        if !root.controlled { root.selected = i; }
                         root.chosen(i);
                     }
                 }
