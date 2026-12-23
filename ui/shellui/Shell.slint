@@ -822,8 +822,11 @@ export component ShellOverlay inherits Rectangle {
     private property <length> pinned-h: 4px + root.header-h + 4px + root.pinned-row-h + root.handle-h;
 
     private property <length> grid-pad: 4px;
-    private property <length> grid-w: max(1px, root.width - root.grid-pad * 2);
-    private property <int> cols: root.width >= 560px ? 6 : 4;
+    // On tablets the shade content stays a centred column instead of stretching.
+    private property <length> content-w: min(root.width, 640px);
+    private property <length> content-x: (root.width - root.content-w) / 2;
+    private property <length> grid-w: max(1px, root.content-w - root.grid-pad * 2);
+    private property <int> cols: root.content-w >= 560px ? 6 : 4;
     private property <length> col-w: round(root.grid-w / 1px / root.cols) * 1px;
     private property <length> sh: ShellState.screen-height > 0px ? ShellState.screen-height : root.height;
     // QuickSettings.qml: rowHeight = columnWidth * 0.7 (~60px at 360px screen width); rounded to integer px
@@ -1051,9 +1054,9 @@ export component ShellOverlay inherits Rectangle {
     // ---- notifications area (NotificationsWidget.qml + ContentContainer.qml)
     // Empty when there are no notifications (no giant grey box or placeholder).
     if (root.offset > 0px || root.dragging) && ShellState.notifications.length > 0 : Rectangle {
-        x: 0px;
+        x: root.content-x;
         y: root.notif-y;
-        width: parent.width;
+        width: root.content-w;
         height: max(0px, root.height - root.notif-y);
         clip: true;
         opacity: root.progress * root.chrome-opacity;
@@ -1174,9 +1177,9 @@ export component ShellOverlay inherits Rectangle {
 
         // Drawer header: always 2-row in portrait mode (StatusBar.qml showSecondRow: true)
         StatusBarView {
-            x: 0px;
+            x: root.content-x;
             y: 4px;
-            width: parent.width;
+            width: root.content-w;
             height: root.header-h;
             two-row: true;
             fg: root.fg;
@@ -1186,7 +1189,7 @@ export component ShellOverlay inherits Rectangle {
 
         // minimized (pinned) row
         Rectangle {
-            x: root.grid-pad;
+            x: root.content-x + root.grid-pad;
             y: 4px + root.header-h + 4px - 14px * root.t;
             width: root.grid-w;
             height: root.pinned-row-h;
@@ -1222,7 +1225,7 @@ export component ShellOverlay inherits Rectangle {
 
         // full 4-column quick settings grid
         Rectangle {
-            x: root.grid-pad;
+            x: root.content-x + root.grid-pad;
             y: 4px + root.header-h + 4px;
             width: root.grid-w;
             height: root.grid-h;
@@ -1341,9 +1344,9 @@ export component ShellOverlay inherits Rectangle {
 
     // ---- heads-up notification popup (NotificationPopupItem.qml) ----------
     popup-holder := Rectangle {
-        x: 10px;
+        x: root.content-x + 10px;
         y: root.status-h + 6px - (1.0 - root.popup-p) * (popup-card.height + root.status-h + 14px);
-        width: parent.width - 20px;
+        width: root.content-w - 20px;
         height: popup-card.height;
         opacity: root.popup-p;
         visible: root.popup-p > 0.001 && root.offset <= 0px;
@@ -1400,9 +1403,9 @@ export component ShellOverlay inherits Rectangle {
             }
 
             vol-osd-col := VerticalLayout {
-                x: 16px;
+                x: root.content-x + 16px;
                 y: 8px;
-                width: parent.width - 32px;
+                width: root.content-w - 32px;
                 spacing: 12px;
                 alignment: start;
 

@@ -50,7 +50,9 @@ export component AppDrawer inherits Rectangle {
         max(root.drawer-icon-size + root.label-height + 24px, root.cell-w * 1.16);
     out property <int> columns:
         root.container-w >= 320px
-            ? min(max(round(root.container-w / 72px), 5), 8)
+            ? (root.container-w > 700px
+                ? round(root.container-w / 120px)
+                : min(max(round(root.container-w / 72px), 5), 8))
             : max(root.base-columns, 4);
 
     callback search-edited(text: string);

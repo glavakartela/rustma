@@ -234,7 +234,7 @@ export component FolioHomeScreen inherits Rectangle {
     private property <length> pages-y: root.top-margin;
     private property <length> pages-w: max(0px, root.width - root.left-margin - root.right-margin);
     private property <length> pages-h: max(0px, root.fav-y - Theme.large-spacing - root.pages-y);
-    private property <length> content-w: round(root.pages-w / 1px * 0.95) * 1px;
+    private property <length> content-w: round(min(root.pages-w / 1px * 0.95, 840)) * 1px;
     private property <length> content-h: round(root.pages-h / 1px * 0.95) * 1px;
     private property <length> cell-w: round(root.content-w / 1px / root.columns) * 1px;
     private property <length> cell-h: round(root.content-h / 1px / root.rows) * 1px;
@@ -1225,13 +1225,15 @@ export component FolioHomeScreen inherits Rectangle {
 
         // Favourites bar scrim (hidden in Settings mode).
         if root.show-favourites-background : Rectangle {
-            x: root.dock-margin-x;
+            // On wide screens the dock hugs the grid instead of spanning the display.
+            private property <bool> wide: parent.width > 900px;
+            x: self.wide ? root.fav-center - self.width / 2 : root.dock-margin-x;
             y: root.fav-y;
-            width: max(0px, parent.width - root.dock-margin-x * 2);
+            width: self.wide ? root.content-w + 32px : max(0px, parent.width - root.dock-margin-x * 2);
             height: (root.dock-bottom-offset > 0px || root.dock-radius > 0px || root.dock-margin-x > 0px)
                 ? root.fav-h
                 : (parent.height - root.fav-y);
-            border-radius: root.dock-radius;
+            border-radius: self.wide ? max(root.dock-radius, 16px) : root.dock-radius;
             background: #ffffff;
             opacity: (1.0 - root.settings-progress) * root.dock-opacity;
         }
