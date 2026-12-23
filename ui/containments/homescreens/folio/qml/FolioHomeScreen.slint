@@ -1225,15 +1225,13 @@ export component FolioHomeScreen inherits Rectangle {
 
         // Favourites bar scrim (hidden in Settings mode).
         if root.show-favourites-background : Rectangle {
-            // On wide screens the dock hugs the grid instead of spanning the display.
-            private property <bool> wide: parent.width > 900px;
-            x: self.wide ? root.fav-center - self.width / 2 : root.dock-margin-x;
+            x: root.dock-margin-x;
             y: root.fav-y;
-            width: self.wide ? root.content-w + 32px : max(0px, parent.width - root.dock-margin-x * 2);
+            width: max(0px, parent.width - root.dock-margin-x * 2);
             height: (root.dock-bottom-offset > 0px || root.dock-radius > 0px || root.dock-margin-x > 0px)
                 ? root.fav-h
                 : (parent.height - root.fav-y);
-            border-radius: self.wide ? max(root.dock-radius, 16px) : root.dock-radius;
+            border-radius: root.dock-radius;
             background: #ffffff;
             opacity: (1.0 - root.settings-progress) * root.dock-opacity;
         }

@@ -629,7 +629,7 @@ pub struct EditorConfig {
 impl Default for EditorConfig {
     fn default() -> Self {
         Self {
-            corner_radius: 12,
+            corner_radius: 5,
             dock_radius: 0,
             dock_margin_x: 0,
             dock_bottom_offset: 0,
@@ -637,8 +637,8 @@ impl Default for EditorConfig {
             navbar_height: 24,
             pill_width: 110,
             pill_height: 4,
-            qs_tile_radius: 12,
-            recents_card_radius: 12,
+            qs_tile_radius: 5,
+            recents_card_radius: 5,
             kwin_wobbly_windows: false,
             kwin_magic_lamp: false,
             kwin_blur: true,
@@ -713,8 +713,8 @@ pub fn parse_editor_config<F: Fn(&str) -> Option<String>>(lookup: F) -> EditorCo
         navbar_height: parse_i32_clamped(get(&["navbar_height", "navbarHeight"]).as_deref(), def.navbar_height, 16, 40),
         pill_width: parse_i32_clamped(get(&["pill_width", "pillWidth"]).as_deref(), def.pill_width, 60, 180),
         pill_height: parse_i32_clamped(get(&["pill_height", "pillHeight"]).as_deref(), def.pill_height, 2, 8),
-        qs_tile_radius: parse_i32_clamped(get(&["qs_tile_radius", "qsTileRadius"]).as_deref(), def.qs_tile_radius, 4, 24),
-        recents_card_radius: parse_i32_clamped(get(&["recents_card_radius", "recentsCardRadius"]).as_deref(), def.recents_card_radius, 4, 24),
+        qs_tile_radius: parse_i32_clamped(get(&["qs_tile_radius", "qsTileRadius"]).as_deref(), def.qs_tile_radius, 0, 24),
+        recents_card_radius: parse_i32_clamped(get(&["recents_card_radius", "recentsCardRadius"]).as_deref(), def.recents_card_radius, 0, 24),
         kwin_wobbly_windows: parse_bool_str(get(&["kwin_wobbly_windows", "kwinWobblyWindows", "wobbly_windows", "wobblyWindows"]).as_deref(), def.kwin_wobbly_windows),
         kwin_magic_lamp: parse_bool_str(get(&["kwin_magic_lamp", "kwinMagicLamp", "magic_lamp", "magicLamp"]).as_deref(), def.kwin_magic_lamp),
         kwin_blur: parse_bool_str(get(&["kwin_blur", "kwinBlur", "blur"]).as_deref(), def.kwin_blur),
@@ -794,7 +794,7 @@ mod tests {
     fn editor_config_defaults_match_spec() {
         let cfg = parse_editor_config(|_| None);
         assert_eq!(cfg, EditorConfig::default());
-        assert_eq!(cfg.corner_radius, 12);
+        assert_eq!(cfg.corner_radius, 5);
         assert_eq!(cfg.dock_radius, 0);
         assert_eq!(cfg.dock_margin_x, 0);
         assert_eq!(cfg.dock_bottom_offset, 0);
@@ -802,8 +802,8 @@ mod tests {
         assert_eq!(cfg.navbar_height, 24);
         assert_eq!(cfg.pill_width, 110);
         assert_eq!(cfg.pill_height, 4);
-        assert_eq!(cfg.qs_tile_radius, 12);
-        assert_eq!(cfg.recents_card_radius, 12);
+        assert_eq!(cfg.qs_tile_radius, 5);
+        assert_eq!(cfg.recents_card_radius, 5);
         assert!(!cfg.kwin_wobbly_windows);
         assert!(!cfg.kwin_magic_lamp);
         assert!(cfg.kwin_blur);
@@ -824,8 +824,8 @@ mod tests {
             "navbar_height" => Some("4".into()),
             "pill_width" => Some("10".into()),
             "pill_height" => Some("0".into()),
-            "qs_tile_radius" => Some("1".into()),
-            "recents_card_radius" => Some("0".into()),
+            "qs_tile_radius" => Some("-2".into()),
+            "recents_card_radius" => Some("-1".into()),
             "kwin_wobbly_windows" => Some("true".into()),
             "kwin_magic_lamp" => Some("1".into()),
             "kwin_blur" => Some("false".into()),
@@ -843,8 +843,8 @@ mod tests {
         assert_eq!(low.navbar_height, 16);
         assert_eq!(low.pill_width, 60);
         assert_eq!(low.pill_height, 2);
-        assert_eq!(low.qs_tile_radius, 4);
-        assert_eq!(low.recents_card_radius, 4);
+        assert_eq!(low.qs_tile_radius, 0);
+        assert_eq!(low.recents_card_radius, 0);
         assert!(low.kwin_wobbly_windows);
         assert!(low.kwin_magic_lamp);
         assert!(!low.kwin_blur);

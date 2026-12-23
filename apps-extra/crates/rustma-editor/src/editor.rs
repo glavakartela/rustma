@@ -116,9 +116,9 @@ impl Default for EditorState {
             icon_size_px: 48,
             columns: 4,
             rows: 6,
-            corner_radius: 12,
-            qs_tile_radius: 12,
-            recents_card_radius: 12,
+            corner_radius: 5,
+            qs_tile_radius: 5,
+            recents_card_radius: 5,
 
             // Theme Color Studio (Breeze Dark defaults)
             theme_name: "My Breeze Studio".into(),
@@ -156,8 +156,8 @@ impl EditorState {
         s.columns = s.columns.clamp(3, 6);
         s.rows = s.rows.clamp(4, 8);
         s.corner_radius = s.corner_radius.clamp(0, 28);
-        s.qs_tile_radius = s.qs_tile_radius.clamp(4, 24);
-        s.recents_card_radius = s.recents_card_radius.clamp(4, 24);
+        s.qs_tile_radius = s.qs_tile_radius.clamp(0, 24);
+        s.recents_card_radius = s.recents_card_radius.clamp(0, 24);
         s
     }
 
@@ -175,9 +175,9 @@ impl EditorState {
                 self.icon_size_px = 48;
                 self.columns = 4;
                 self.rows = 6;
-                self.corner_radius = 12;
-                self.qs_tile_radius = 12;
-                self.recents_card_radius = 12;
+                self.corner_radius = 5;
+                self.qs_tile_radius = 5;
+                self.recents_card_radius = 5;
             }
             LayoutPreset::FloatingDock => {
                 self.statusbar_height = 30;

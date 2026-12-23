@@ -382,9 +382,9 @@ export component Main inherits Window {
     in-out property <int> icon-size-px: 48;
     in-out property <int> grid-columns: 4;
     in-out property <int> grid-rows: 6;
-    in-out property <int> corner-radius: 12;
-    in-out property <int> qs-tile-radius: 12;
-    in-out property <int> recents-card-radius: 12;
+    in-out property <int> corner-radius: 5;
+    in-out property <int> qs-tile-radius: 5;
+    in-out property <int> recents-card-radius: 5;
 
     // --- Theme Color Studio ---
     in-out property <string> theme-name: "My Breeze Studio";
@@ -1034,7 +1034,7 @@ export component Main inherits Window {
                                     title: "Quick Settings Tile Radius";
                                     value-text: root.qs-tile-radius + " px";
                                     value <=> root.qs-tile-radius;
-                                    min-val: 4;
+                                    min-val: 0;
                                     max-val: 24;
                                     step: 1;
                                     changed-val(_) => { root.layout-changed(); }
@@ -1044,7 +1044,7 @@ export component Main inherits Window {
                                     title: "Recents Card Radius";
                                     value-text: root.recents-card-radius + " px";
                                     value <=> root.recents-card-radius;
-                                    min-val: 4;
+                                    min-val: 0;
                                     max-val: 24;
                                     step: 1;
                                     changed-val(_) => { root.layout-changed(); }
