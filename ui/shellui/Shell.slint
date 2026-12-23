@@ -68,7 +68,7 @@ export global ShellState {
 
     // quick settings
     in property <[QsTile]> tiles: [];
-    in property <length> qs-tile-radius: 12px;
+    in property <length> qs-tile-radius: 5px;
     in-out property <float> brightness: 0.5;
     in property <bool> brightness-available: true;
     in-out property <bool> brightness-dragging: false;
@@ -196,11 +196,13 @@ component PlasmaSlider inherits Rectangle {
     in property <color> track: #7f8c8d;
     in property <color> handle: #292c30;
     in property <color> handle-border: #8d969e;
+    in property <float> ui-scale: 1.0;
     callback moved(float);
     callback pressed-changed(bool);
 
-    height: 26px;
-    private property <length> knob: 20px;
+    height: round(26 * root.ui-scale) * 1px;
+    private property <length> knob: round(20 * root.ui-scale) * 1px;
+    private property <length> groove-h: round(6 * root.ui-scale) * 1px;
 
     function set-from(x: length) {
         root.value = clamp((x - root.knob / 2) / max(1px, root.width - root.knob), 0, 1);
@@ -212,8 +214,8 @@ component PlasmaSlider inherits Rectangle {
         x: root.knob / 2;
         y: (parent.height - self.height) / 2;
         width: parent.width - root.knob;
-        height: 6px;
-        border-radius: 3px;
+        height: root.groove-h;
+        border-radius: root.groove-h / 2;
         background: root.track.transparentize(0.68);
         border-width: 1px;
         border-color: root.track.transparentize(0.8);
@@ -223,7 +225,7 @@ component PlasmaSlider inherits Rectangle {
             y: 0px;
             width: root.value * parent.width;
             height: parent.height;
-            border-radius: 3px;
+            border-radius: root.groove-h / 2;
             background: root.accent;
         }
     }
@@ -260,8 +262,9 @@ component StatusIndicators inherits HorizontalLayout {
     in property <color> fg: #fcfcfc;
     in property <length> icon-size: 16px;
     in property <length> text-size: 11px;
+    in property <float> ui-scale: 1.0;
 
-    spacing: 6px;
+    spacing: round(6 * root.ui-scale) * 1px;
     alignment: end;
 
     if ShellState.show-signal : Image {
@@ -320,10 +323,12 @@ component StatusBarView inherits Rectangle {
     in property <bool> two-row: false;
     in property <color> fg: #fcfcfc;
     in property <color> muted-fg: #a1a9b1;
-    // Matches StatusBar.qml: 11px normal text, 9px date on second row, crisp integer 16px icons.
-    private property <length> icon-size: max(16px, round(ShellState.status-bar-height / 1px * 0.57) * 1px);
-    private property <length> text-size: max(11px, ShellState.status-bar-height * 0.39);
-    private property <length> small-text-size: max(9px, ShellState.status-bar-height * 0.34);
+    in property <length> bar-h: ShellState.status-bar-height;
+    in property <float> ui-scale: 1.0;
+    // Matches StatusBar.qml: 11px normal text, 9px date on second row, crisp integer 16px icons at 1x.
+    private property <length> icon-size: max(16px, round(root.bar-h / 1px * 0.57) * 1px);
+    private property <length> text-size: max(11px, root.bar-h * 0.39);
+    private property <length> small-text-size: max(9px, root.bar-h * 0.34);
 
     if !root.two-row : HorizontalLayout {
         padding-left: 12px;
@@ -358,21 +363,22 @@ component StatusBarView inherits Rectangle {
             fg: root.fg;
             icon-size: root.icon-size;
             text-size: root.text-size;
+            ui-scale: 1.0;
         }
     }
 
     if root.two-row : VerticalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: 3px;
-        padding-bottom: 2px;
+        padding-left: round(12 * root.ui-scale) * 1px;
+        padding-right: round(12 * root.ui-scale) * 1px;
+        padding-top: round(3 * root.ui-scale) * 1px;
+        padding-bottom: round(2 * root.ui-scale) * 1px;
         spacing: 0px;
         alignment: center;
 
         // Top row: clock on left, indicators aligned with clock on right (StatusBar.qml)
         HorizontalLayout {
             height: max(16px, root.icon-size + 1px);
-            spacing: 6px;
+            spacing: round(6 * root.ui-scale) * 1px;
 
             Text {
                 text: ShellState.clock;
@@ -390,6 +396,7 @@ component StatusBarView inherits Rectangle {
                 fg: root.fg;
                 icon-size: root.icon-size;
                 text-size: root.text-size;
+                ui-scale: root.ui-scale;
             }
         }
 
@@ -469,6 +476,7 @@ component TileView inherits Rectangle {
     in property <QsTile> tile;
     in property <bool> mini: false;
     in property <bool> animations-active: true;
+    in property <float> ui-scale: 1.0;
     callback clicked();
     callback held();
 
@@ -476,6 +484,10 @@ component TileView inherits Rectangle {
     private property <color> on-bg: ShellState.accent;
     private property <color> off-bg: ShellState.field-bg;
     private property <color> fg: tile.on ? ShellState.on-accent : ShellState.text-color;
+    private property <length> icon-px: round(16 * root.ui-scale) * 1px;
+    private property <length> mini-icon-px: round(22 * root.ui-scale) * 1px;
+    private property <length> pad-x: round(6 * root.ui-scale) * 1px;
+    private property <length> pad-y: round(5 * root.ui-scale) * 1px;
 
     // Press feedback matching QuickSettingsDelegate.qml: soft shrink with ease-out-expo.
     transform-scale: ta.pressed ? 0.9 : 1.0;
@@ -501,46 +513,46 @@ component TileView inherits Rectangle {
         animate background, border-color { duration: 150ms; easing: ease-in-out; }
     }
 
-    // Minimized (pinned) delegate: centered 22px icon (Kirigami.Units.iconSizes.smallMedium)
+    // Minimized (pinned) delegate: centered 22px icon at 1x (Kirigami.Units.iconSizes.smallMedium)
     if root.mini : Image {
         source: root.tile.pinned-icon;
         colorize: root.fg;
-        width: 22px;
-        height: 22px;
+        width: root.mini-icon-px;
+        height: root.mini-icon-px;
         image-fit: contain;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
     }
 
-    // Full delegate: top-left 16px icon (Kirigami.Units.iconSizes.small)
+    // Full delegate: top-left 16px icon at 1x (Kirigami.Units.iconSizes.small)
     if !root.mini : Image {
         source: root.tile.icon;
         colorize: root.fg;
-        width: 16px;
-        height: 16px;
+        width: root.icon-px;
+        height: root.icon-px;
         image-fit: contain;
-        x: 7px;
-        y: 6px;
+        x: round(7 * root.ui-scale) * 1px;
+        y: round(6 * root.ui-scale) * 1px;
     }
 
     // Full delegate: title + status anchored at bottom (QuickSettingsFullDelegate.qml)
     if !root.mini : VerticalLayout {
-        padding-left: 5px;
-        padding-right: 5px;
-        padding-bottom: 5px;
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        padding-bottom: root.pad-y;
         alignment: end;
-        spacing: 1px;
+        spacing: round(1 * root.ui-scale) * 1px;
         MarqueeText {
             text: root.tile.title;
             text-color: root.fg;
-            font-size: 8.2px;
+            font-size: 8.5px * root.ui-scale;
             font-weight: 700;
             active: root.animations-active;
         }
         MarqueeText {
             text: root.tile.status;
             text-color: root.fg.transparentize(0.28);
-            font-size: 8.2px;
+            font-size: 8.2px * root.ui-scale;
             font-weight: 400;
             active: root.animations-active;
         }
@@ -576,6 +588,7 @@ component NotifCard inherits Rectangle {
     in property <color> fg;
     in property <bool> animate-in: false;
     in property <bool> is-popup: false;
+    in property <float> ui-scale: 1.0;
     callback dismissed();
     callback activated();
 
@@ -684,24 +697,24 @@ component NotifCard inherits Rectangle {
         }
 
         layout := VerticalLayout {
-            padding: 10px;
-            spacing: 4px;
+            padding: round(10 * root.ui-scale) * 1px;
+            spacing: round(4 * root.ui-scale) * 1px;
 
             // App icon + app name + time + close button
             HorizontalLayout {
-                spacing: 6px;
+                spacing: round(6 * root.ui-scale) * 1px;
 
                 Image {
                     source: root.n.icon;
-                    width: 16px;
-                    height: 16px;
+                    width: round(16 * root.ui-scale) * 1px;
+                    height: round(16 * root.ui-scale) * 1px;
                     image-fit: contain;
                     y: (parent.height - self.height) / 2;
                 }
                 Text {
                     text: root.n.app;
                     color: root.fg.transparentize(0.25);
-                    font-size: 10.5px;
+                    font-size: 10.5px * root.ui-scale;
                     vertical-alignment: center;
                     overflow: elide;
                 }
@@ -711,20 +724,20 @@ component NotifCard inherits Rectangle {
                 Text {
                     text: root.n.time;
                     color: root.fg.transparentize(0.4);
-                    font-size: 10px;
+                    font-size: 10px * root.ui-scale;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
                 Rectangle {
-                    width: 22px;
-                    height: 22px;
-                    border-radius: 11px;
+                    width: round(22 * root.ui-scale) * 1px;
+                    height: round(22 * root.ui-scale) * 1px;
+                    border-radius: self.width / 2;
                     background: close-ta.pressed ? root.fg.transparentize(0.85) : transparent;
                     Image {
                         source: ShellState.icon-close;
                         colorize: root.fg;
-                        width: 16px;
-                        height: 16px;
+                        width: round(16 * root.ui-scale) * 1px;
+                        height: round(16 * root.ui-scale) * 1px;
                         image-fit: contain;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
@@ -743,7 +756,7 @@ component NotifCard inherits Rectangle {
             Text {
                 text: root.n.summary;
                 color: root.fg;
-                font-size: 12.5px;
+                font-size: 12.5px * root.ui-scale;
                 font-weight: 600;
                 wrap: word-wrap;
             }
@@ -752,7 +765,7 @@ component NotifCard inherits Rectangle {
             if root.n.body != "" : Text {
                 text: root.n.body;
                 color: root.fg.transparentize(0.12);
-                font-size: 11.5px;
+                font-size: 11.5px * root.ui-scale;
                 wrap: word-wrap;
             }
         }
@@ -816,27 +829,32 @@ export component ShellOverlay inherits Rectangle {
 
     // geometry matching QuickSettingsDrawer.qml + QuickSettings.qml
     private property <length> status-h: ShellState.status-bar-height;
-    private property <length> header-h: root.status-h + 8px;
-    private property <length> pinned-row-h: 72px;
-    private property <length> handle-h: 18px;
-    private property <length> pinned-h: 4px + root.header-h + 4px + root.pinned-row-h + root.handle-h;
-
-    private property <length> grid-pad: 4px;
-    // On tablets the shade content stays a centred column instead of stretching.
-    private property <length> content-w: min(root.width, 640px);
-    private property <length> content-x: (root.width - root.content-w) / 2;
-    private property <length> grid-w: max(1px, root.content-w - root.grid-pad * 2);
-    private property <int> cols: root.content-w >= 560px ? 6 : 4;
-    private property <length> col-w: round(root.grid-w / 1px / root.cols) * 1px;
     private property <length> sh: ShellState.screen-height > 0px ? ShellState.screen-height : root.height;
-    // QuickSettings.qml: rowHeight = columnWidth * 0.7 (~60px at 360px screen width); rounded to integer px
-    // so every 16px tile icon lands on exact integer coordinates.
-    private property <length> row-h: round(max(root.col-w * 0.68, 58px) / 1px) * 1px;
+    // Scale shade typography, icons, tiles, and spacing proportionally with the screen size.
+    private property <float> ui-scale: clamp(min(root.width / 360px, root.sh / 500px), 1.0, 2.0);
+    private property <length> drawer-bar-h: max(root.status-h, round(28 * root.ui-scale) * 1px);
+    private property <length> pad-v: round(4 * root.ui-scale) * 1px;
+    private property <length> header-h: root.drawer-bar-h + round(8 * root.ui-scale) * 1px;
+    private property <length> pinned-row-h: round(72 * root.ui-scale) * 1px;
+    private property <length> mini-tile-size: round(54 * root.ui-scale) * 1px;
+    private property <length> handle-h: round(18 * root.ui-scale) * 1px;
+    private property <length> pinned-h: root.pad-v + root.header-h + root.pad-v + root.pinned-row-h + root.handle-h;
+
+    private property <length> grid-pad: round(4 * root.ui-scale) * 1px;
+    private property <length> tile-gap: round(3 * root.ui-scale) * 1px;
+    private property <length> grid-w: max(1px, root.width - root.grid-pad * 2);
+    private property <int> cols: root.width >= 560px ? 6 : 4;
+    private property <length> col-w: round(root.grid-w / 1px / root.cols) * 1px;
+    // QuickSettings.qml: rowHeight = columnWidth * 0.7 (~60px at 360px screen width); scales with ui-scale.
+    private property <length> row-h: round(clamp(root.col-w * 0.68, 58px * root.ui-scale, 68px * root.ui-scale) / 1px) * 1px;
     private property <int> rows: min(5, min(ceil(ShellState.tiles.length / root.cols), max(1, floor(root.sh * 0.65 / root.row-h))));
     private property <length> grid-h: root.rows * root.row-h;
-    private property <length> brightness-h: ShellState.brightness-available ? 38px : 0px;
-    private property <length> full-h: 4px + root.header-h + 4px + root.grid-h + root.brightness-h + root.handle-h;
-    private property <int> mini-count: clamp(floor(root.grid-w / 70px), 5, 8);
+    private property <length> brightness-bar-h: round(28 * root.ui-scale) * 1px;
+    private property <length> brightness-h: ShellState.brightness-available ? round(38 * root.ui-scale) * 1px : 0px;
+    private property <length> full-h: root.pad-v + root.header-h + root.pad-v + root.grid-h + root.brightness-h + root.handle-h;
+    private property <int> mini-count: clamp(floor(root.grid-w / (70px * root.ui-scale)), 5, 8);
+    private property <length> popup-w: min(root.width - round(20 * root.ui-scale) * 1px, round(520 * root.ui-scale) * 1px);
+    private property <length> popup-x: (root.width - root.popup-w) / 2;
 
     // drag state
     in-out property <length> offset: 0px;
@@ -1054,18 +1072,18 @@ export component ShellOverlay inherits Rectangle {
     // ---- notifications area (NotificationsWidget.qml + ContentContainer.qml)
     // Empty when there are no notifications (no giant grey box or placeholder).
     if (root.offset > 0px || root.dragging) && ShellState.notifications.length > 0 : Rectangle {
-        x: root.content-x;
+        x: 0px;
         y: root.notif-y;
-        width: root.content-w;
+        width: parent.width;
         height: max(0px, root.height - root.notif-y);
         clip: true;
         opacity: root.progress * root.chrome-opacity;
 
         VerticalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 10px;
-            spacing: 8px;
+            padding-left: round(16 * root.ui-scale) * 1px;
+            padding-right: round(16 * root.ui-scale) * 1px;
+            padding-bottom: round(10 * root.ui-scale) * 1px;
+            spacing: round(8 * root.ui-scale) * 1px;
 
             Flickable {
                 vertical-stretch: 1;
@@ -1073,13 +1091,14 @@ export component ShellOverlay inherits Rectangle {
 
                 notif-col := VerticalLayout {
                     width: parent.width;
-                    spacing: 8px;
+                    spacing: round(8 * root.ui-scale) * 1px;
 
                     for n in ShellState.notifications : NotifCard {
                         n: n;
                         card-bg: root.card-bg;
                         card-border: root.card-border;
                         fg: root.fg;
+                        ui-scale: root.ui-scale;
                         dismissed => {
                             ShellState.notification-dismissed(n.id);
                         }
@@ -1091,33 +1110,33 @@ export component ShellOverlay inherits Rectangle {
 
                     // Centered "Clear All Notifications" tool button (ContentContainer.qml)
                     HorizontalLayout {
-                        padding-top: 4px;
-                        padding-bottom: 6px;
+                        padding-top: round(4 * root.ui-scale) * 1px;
+                        padding-bottom: round(6 * root.ui-scale) * 1px;
                         alignment: center;
 
                         Rectangle {
-                            width: clear-row.preferred-width + 20px;
-                            height: 30px;
+                            width: clear-row.preferred-width + round(20 * root.ui-scale) * 1px;
+                            height: round(30 * root.ui-scale) * 1px;
                             border-radius: 5px;
                             background: clear-ta.pressed ? #ffffff28 : transparent;
 
                             clear-row := HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                spacing: 6px;
+                                padding-left: round(10 * root.ui-scale) * 1px;
+                                padding-right: round(10 * root.ui-scale) * 1px;
+                                spacing: round(6 * root.ui-scale) * 1px;
                                 alignment: center;
 
                                 Image {
                                     source: ShellState.icon-clear;
-                                    width: 16px;
-                                    height: 16px;
+                                    width: round(16 * root.ui-scale) * 1px;
+                                    height: round(16 * root.ui-scale) * 1px;
                                     image-fit: contain;
                                     y: (parent.height - self.height) / 2;
                                 }
                                 Text {
                                     text: "Clear All Notifications";
                                     color: #fcfcfc;
-                                    font-size: 11px;
+                                    font-size: 11px * root.ui-scale;
                                     font-weight: 700;
                                     vertical-alignment: center;
                                 }
@@ -1175,13 +1194,15 @@ export component ShellOverlay inherits Rectangle {
             }
         }
 
-        // Drawer header: always 2-row in portrait mode (StatusBar.qml showSecondRow: true)
+        // Drawer header: always 2-row (StatusBar.qml showSecondRow: true)
         StatusBarView {
-            x: root.content-x;
-            y: 4px;
-            width: root.content-w;
+            x: 0px;
+            y: root.pad-v;
+            width: parent.width;
             height: root.header-h;
             two-row: true;
+            bar-h: root.drawer-bar-h;
+            ui-scale: root.ui-scale;
             fg: root.fg;
             muted-fg: root.muted-fg;
             opacity: root.chrome-opacity;
@@ -1189,8 +1210,8 @@ export component ShellOverlay inherits Rectangle {
 
         // minimized (pinned) row
         Rectangle {
-            x: root.content-x + root.grid-pad;
-            y: 4px + root.header-h + 4px - 14px * root.t;
+            x: root.grid-pad;
+            y: root.pad-v + root.header-h + root.pad-v - round(14 * root.ui-scale) * 1px * root.t;
             width: root.grid-w;
             height: root.pinned-row-h;
             opacity: (1 - root.t) * root.chrome-opacity;
@@ -1202,11 +1223,12 @@ export component ShellOverlay inherits Rectangle {
                 height: root.pinned-row-h;
                 visible: i < root.mini-count;
                 TileView {
-                    x: (parent.width - 54px) / 2;
-                    y: (parent.height - 54px) / 2;
-                    width: 54px;
-                    height: 54px;
+                    x: (parent.width - root.mini-tile-size) / 2;
+                    y: (parent.height - root.mini-tile-size) / 2;
+                    width: root.mini-tile-size;
+                    height: root.mini-tile-size;
                     mini: true;
+                    ui-scale: root.ui-scale;
                     animations-active: false;
                     tile: tile;
                     clicked => {
@@ -1223,21 +1245,22 @@ export component ShellOverlay inherits Rectangle {
             }
         }
 
-        // full 4-column quick settings grid
+        // full quick settings grid
         Rectangle {
-            x: root.content-x + root.grid-pad;
-            y: 4px + root.header-h + 4px;
+            x: root.grid-pad;
+            y: root.pad-v + root.header-h + root.pad-v;
             width: root.grid-w;
             height: root.grid-h;
             opacity: root.t * root.chrome-opacity;
             visible: root.t > 0;
 
             for tile[i] in ShellState.tiles : TileView {
-                x: mod(i, root.cols) * root.col-w + 3px;
-                y: floor(i / root.cols) * root.row-h + 3px;
-                width: root.col-w - 6px;
-                height: root.row-h - 6px;
+                x: mod(i, root.cols) * root.col-w + root.tile-gap;
+                y: floor(i / root.cols) * root.row-h + root.tile-gap;
+                width: root.col-w - root.tile-gap * 2;
+                height: root.row-h - root.tile-gap * 2;
                 visible: i < root.rows * root.cols;
+                ui-scale: root.ui-scale;
                 animations-active: root.t > 0.5 && !root.dragging;
                 tile: tile;
                 clicked => {
@@ -1255,13 +1278,16 @@ export component ShellOverlay inherits Rectangle {
 
         // brightness slider (BrightnessItem.qml)
         if ShellState.brightness-available : Rectangle {
-            x: root.content-x + 8px;
-            y: 4px + root.header-h + 4px + root.grid-h + 6px;
-            width: root.content-w - 16px;
-            height: 28px;
+            private property <length> icon-sz: round(22 * root.ui-scale) * 1px;
+            private property <length> side-pad: round(4 * root.ui-scale) * 1px;
+            private property <length> slider-inset: self.icon-sz + self.side-pad * 2 + round(2 * root.ui-scale) * 1px;
+            x: root.grid-pad + root.tile-gap;
+            y: root.pad-v + root.header-h + root.pad-v + root.grid-h + round(6 * root.ui-scale) * 1px;
+            width: root.grid-w - root.tile-gap * 2;
+            height: root.brightness-bar-h;
             opacity: root.t;
             visible: root.t > 0;
-            border-radius: 5px;
+            border-radius: ShellState.qs-tile-radius;
             background: root.panel-bg.transparentize(root.chrome-opacity);
             border-width: root.chrome-opacity < 0.9 ? 1px : 0px;
             border-color: root.panel-sep;
@@ -1269,16 +1295,17 @@ export component ShellOverlay inherits Rectangle {
             Image {
                 source: ShellState.icon-brightness-low;
                 colorize: root.fg;
-                width: 22px;
-                height: 22px;
+                width: parent.icon-sz;
+                height: parent.icon-sz;
                 image-fit: contain;
-                x: 4px;
+                x: parent.side-pad;
                 y: (parent.height - self.height) / 2;
             }
             PlasmaSlider {
-                x: 32px;
-                width: parent.width - 64px;
+                x: parent.slider-inset;
+                width: parent.width - parent.slider-inset * 2;
                 y: (parent.height - self.height) / 2;
+                ui-scale: root.ui-scale;
                 accent: ShellState.accent;
                 track: root.fg;
                 handle: ShellState.dark ? #292c30 : #fcfcfc;
@@ -1294,19 +1321,19 @@ export component ShellOverlay inherits Rectangle {
             Image {
                 source: ShellState.icon-brightness-high;
                 colorize: root.fg;
-                width: 22px;
-                height: 22px;
+                width: parent.icon-sz;
+                height: parent.icon-sz;
                 image-fit: contain;
-                x: parent.width - self.width - 4px;
+                x: parent.width - self.width - parent.side-pad;
                 y: (parent.height - self.height) / 2;
             }
         }
 
         // bottom handle bar (Handle.qml) - tap toggles pinned <-> full
         Rectangle {
-            x: (parent.width - 72px) / 2;
+            x: (parent.width - self.width) / 2;
             y: parent.height - root.handle-h;
-            width: 72px;
+            width: round(72 * root.ui-scale) * 1px;
             height: root.handle-h;
             background: transparent;
             opacity: root.chrome-opacity;
@@ -1314,9 +1341,9 @@ export component ShellOverlay inherits Rectangle {
             Rectangle {
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
-                width: 54px;
-                height: 3px;
-                border-radius: 1.5px;
+                width: round(54 * root.ui-scale) * 1px;
+                height: max(3px, round(3 * root.ui-scale) * 1px);
+                border-radius: self.height / 2;
                 background: root.fg.transparentize(0.5);
             }
 
@@ -1344,9 +1371,9 @@ export component ShellOverlay inherits Rectangle {
 
     // ---- heads-up notification popup (NotificationPopupItem.qml) ----------
     popup-holder := Rectangle {
-        x: root.content-x + 10px;
+        x: root.popup-x;
         y: root.status-h + 6px - (1.0 - root.popup-p) * (popup-card.height + root.status-h + 14px);
-        width: root.content-w - 20px;
+        width: root.popup-w;
         height: popup-card.height;
         opacity: root.popup-p;
         visible: root.popup-p > 0.001 && root.offset <= 0px;
@@ -1359,6 +1386,7 @@ export component ShellOverlay inherits Rectangle {
             card-bg: root.popup-bg;
             card-border: root.card-border;
             fg: root.fg;
+            ui-scale: root.ui-scale;
             dismissed => {
                 ShellState.popup-dismissed();
             }
@@ -1403,9 +1431,9 @@ export component ShellOverlay inherits Rectangle {
             }
 
             vol-osd-col := VerticalLayout {
-                x: root.content-x + 16px;
+                x: root.popup-x + 6px;
                 y: 8px;
-                width: root.content-w - 32px;
+                width: root.popup-w - 12px;
                 spacing: 12px;
                 alignment: start;
 
