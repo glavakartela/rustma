@@ -100,6 +100,27 @@ if [[ -n "$KB_BIN" && -x "$KB_BIN" ]]; then
     IM_ARGS=(--inputmethod "$KB_BIN")
 fi
 
+# Settings from plasmamobilerc [General]: Renderer=auto|gpu|software and
+# LowMemory=true|false (software rendering in the shell and in KWin).
+read_general() {
+    awk -F= -v key="$1" '/^\[/{g=$0} g=="[General]" && $1==key{print tolower($2); exit}' \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/plasmamobilerc" 2>/dev/null || true
+}
+LOW_MEMORY="$(read_general LowMemory)"
+
+# Fewer glibc arenas: several MB less per multithreaded process.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+
+if [[ "$LOW_MEMORY" == "true" ]]; then
+    export KWIN_COMPOSE="${KWIN_COMPOSE:-Q}"
+    export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
+elif [[ -z "${SLINT_BACKEND:-}" ]]; then
+    case "$(read_general Renderer)" in
+        gpu) export SLINT_BACKEND=winit-femtovg ;;
+        software) export SLINT_BACKEND=winit-software ;;
+    esac
+fi
+
 # Configure isolated KWin 6 animations in runtime dir for BOTH nested AND native
 # DRM sessions. Symlinks real plasmamobilerc; NEVER touches user's ~/.config/kwinrc.
 HOST_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -163,7 +184,7 @@ if [[ -n "${WAYLAND_DISPLAY:-}" && -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$W
         --exit-with-session "$CLIENT"
 else
     XWAYLAND_ARGS=()
-    if command -v Xwayland >/dev/null 2>&1; then
+    if [[ "$LOW_MEMORY" != "true" ]] && command -v Xwayland >/dev/null 2>&1; then
         XWAYLAND_ARGS=(--xwayland)
     fi
     exec env XDG_CONFIG_HOME="$KWIN_CFG_DIR" \
