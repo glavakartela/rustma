@@ -15,7 +15,7 @@ use std::time::Duration;
 use super::{
     apply_halcyon_kb_theme, apply_keyboard_panel_theme, apply_navbar_editor_config,
     apply_shell_editor_config, apply_shell_theme, attach_overlay_shell, backdrop_image,
-    debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon_px, load_wallpaper_pair,
+    debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon_px, load_wallpaper_pair, watch_wallpaper_size,
     make_home_size, watch_config_and_themes, KeyboardPanel, NavBar,
 };
 use crate::{halcyon_ui, overlay_ui, recents, shellbackend};
@@ -608,6 +608,10 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         window.set_wallpaper_graphics(sharp);
         window.set_wallpaper_blur_image(blurred);
     }
+    let _wallpaper_watch = watch_wallpaper_size(&window, |w, image| {
+        w.set_wallpaper_image(image.clone());
+        w.set_wallpaper_graphics(image);
+    });
 
     // Embedded virtual keyboard wiring for Halcyon (target 1 = search, 2 = folder rename).
     {

@@ -17,7 +17,7 @@ use super::{
     apply_folio_kb_theme, apply_keyboard_panel_theme, apply_navbar_editor_config,
     apply_shell_editor_config, apply_shell_theme, attach_overlay_shell, backdrop_image,
     debug_open_drawer, desktop_meta_for, launch_desktop_entry, load_icon, load_icon_px,
-    load_wallpaper_pair, make_home_size, shrink_rgba, wallpaper_path, watch_config_and_themes,
+    load_wallpaper_pair, watch_wallpaper_size, make_home_size, shrink_rgba, wallpaper_path, watch_config_and_themes,
     DesktopMeta, KeyboardPanel, NavBar,
 };
 use crate::{folio_ui, overlay_ui, recents, shellbackend, svgicon};
@@ -621,6 +621,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         window.set_wallpaper_image(sharp);
         window.set_wallpaper_blur_image(blurred);
     }
+    let _wallpaper_watch = watch_wallpaper_size(&window, |w, image| w.set_wallpaper_image(image));
 
     // Recent apps: event-driven open windows reported by KWin + active foreground
     // app tracking for true iOS / HyperOS reverse app close & minimize morphs.

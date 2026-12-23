@@ -11,7 +11,6 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -980,12 +979,141 @@ pub(crate) fn debug_open_drawer(weak: slint::Weak<overlay_ui::Main>) {
     });
 }
 
+/// Longest edge of the decoded wallpaper while the screen size is still unknown.
+const WALLPAPER_MAX_EDGE: u32 = 2560;
+
+/// `[Assets] wallpaper_size` in plasmamobilerc: `auto` (crop to the screen),
+/// `original`, or a fixed `WIDTHxHEIGHT`.
+fn wallpaper_setting() -> String {
+    plasma_mobile::appconfig::read_value("Assets", "wallpaper_size")
+        .map(|value| value.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| "auto".to_string())
+}
+
+/// Centre-crops the wallpaper to the target aspect ratio and shrinks it to the
+/// target size (never upscales), so only the visible pixels stay in RAM.
+fn load_wallpaper_sized(path: &Path, screen: Option<(u32, u32)>) -> Option<slint::Image> {
+    let setting = wallpaper_setting();
+    if setting == "original" {
+        return slint::Image::load_from_path(path).ok();
+    }
+    let fixed = setting
+        .split_once('x')
+        .and_then(|(w, h)| Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?)))
+        .filter(|(w, h)| *w > 0 && *h > 0);
+    let target = fixed.or(screen);
+    let fits = image::image_dimensions(path).is_ok_and(|(w, h)| w.max(h) <= WALLPAPER_MAX_EDGE);
+    if target.is_none() && fits {
+        return slint::Image::load_from_path(path).ok();
+    }
+    let cache = target.and_then(|size| wallpaper_cache_file(path, size));
+    if let Some(cached) = cache.as_deref().filter(|file| file.is_file()) {
+        if let Ok(image) = slint::Image::load_from_path(cached) {
+            return Some(image);
+        }
+    }
+    let Ok(source) = image::open(path) else {
+        // Formats the `image` crate cannot read (SVG) stay on Slint's loader.
+        return slint::Image::load_from_path(path).ok();
+    };
+    let (tw, th) = target.unwrap_or((WALLPAPER_MAX_EDGE, WALLPAPER_MAX_EDGE));
+    let (sw, sh) = (source.width(), source.height());
+    let cropped = if target.is_some() {
+        let (w, h) = if sw as u64 * th as u64 > sh as u64 * tw as u64 {
+            (((sh as u64 * tw as u64 / th as u64) as u32).max(1), sh)
+        } else {
+            (sw, ((sw as u64 * th as u64 / tw as u64) as u32).max(1))
+        };
+        source.crop_imm((sw - w) / 2, (sh - h) / 2, w, h)
+    } else {
+        source
+    };
+    let rgba = if cropped.width() > tw || cropped.height() > th {
+        cropped.thumbnail(tw, th).into_rgba8()
+    } else {
+        cropped.into_rgba8()
+    };
+    if let Some(file) = cache {
+        // Write then rename, so an interrupted save never leaves a broken entry.
+        let partial = file.with_extension("tmp");
+        if rgba.save_with_format(&partial, image::ImageFormat::Png).is_ok() {
+            let _ = fs::rename(&partial, &file);
+        }
+    }
+    Some(slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            rgba.as_raw(),
+            rgba.width(),
+            rgba.height(),
+        ),
+    ))
+}
+
+/// Cache entry for a wallpaper cropped to `size`, keyed by source path,
+/// modification time and length, so a changed picture is processed again.
+fn wallpaper_cache_file(source: &Path, size: (u32, u32)) -> Option<PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let meta = fs::metadata(source).ok()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (source, meta.modified().ok()?, meta.len()).hash(&mut hasher);
+    let dir = env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?
+        .join("plasma-mobile")
+        .join("wallpapers");
+    fs::create_dir_all(&dir).ok()?;
+    Some(dir.join(format!("{:016x}-{}x{}.png", hasher.finish(), size.0, size.1)))
+}
+
+/// Re-crops the wallpaper when the window size changes (first mapping, rotation).
+pub(crate) fn watch_wallpaper_size<T: ComponentHandle + 'static>(
+    window: &T,
+    apply: impl Fn(&T, slint::Image) + 'static,
+) -> slint::Timer {
+    let weak = window.as_weak();
+    let last = std::cell::Cell::new((0u32, 0u32));
+    let timer = slint::Timer::default();
+    let mut ticks = 0u32;
+    timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
+        // Icons, fonts and layout have settled by now: give the free pages back.
+        ticks = ticks.saturating_add(1);
+        if ticks == 8 {
+            release_free_heap();
+        }
+        let Some(ui) = weak.upgrade() else { return };
+        let size = ui.window().size();
+        let size = (size.width, size.height);
+        if size.0 < 2 || size.1 < 2 || size == last.get() || wallpaper_setting() != "auto" {
+            return;
+        }
+        last.set(size);
+        if let Some(path) = wallpaper_path() {
+            if let Some(image) = load_wallpaper_sized(&path, Some(size)) {
+                apply(&ui, image);
+                release_free_heap();
+            }
+        }
+    });
+    timer
+}
+
+/// Returns memory freed after image decoding to the kernel; glibc otherwise
+/// tends to keep those pages resident for the lifetime of the shell.
+fn release_free_heap() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only releases unused allocator pages.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 pub(crate) fn load_wallpaper_pair() -> (slint::Image, slint::Image) {
     if let Some(wallpaper) = wallpaper_path() {
-        if let Ok(sharp) = slint::Image::load_from_path(&wallpaper) {
+        if let Some(sharp) = load_wallpaper_sized(&wallpaper, None) {
             let blurred = blurred_wallpaper(&wallpaper)
                 .and_then(|p| slint::Image::load_from_path(&p).ok())
                 .unwrap_or_else(|| sharp.clone());
+            release_free_heap();
             return (sharp, blurred);
         }
     }
@@ -1271,22 +1399,16 @@ fn blurred_wallpaper(source: &Path) -> Option<PathBuf> {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("wallpaper");
-    let output = cache_dir.join(format!("{stem}-blur-v2.png"));
+    let output = cache_dir.join(format!("{stem}-blur-v4.png"));
     if output.is_file() {
         return Some(output);
     }
 
-    let generated = Command::new("magick")
-        .arg(source)
-        .args(["-resize", "1080x", "-blur", "0x24"])
-        .arg(&output)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-
-    if generated && output.is_file() {
-        Some(output)
-    } else {
-        Some(source.to_path_buf())
-    }
+    // A blurred picture has no fine detail, so a small one looks the same when
+    // scaled up and costs well under 1 MB instead of a second full wallpaper.
+    // Sigma follows the width, matching the former `magick -resize 1080x -blur 0x24`.
+    let small = image::open(source).ok()?.thumbnail(540, 960);
+    let small = small.blur(small.width() as f32 * 24.0 / 1080.0);
+    small.save(&output).ok()?;
+    Some(output)
 }

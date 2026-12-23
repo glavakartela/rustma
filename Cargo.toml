@@ -81,6 +81,7 @@ slint.workspace = true
 libc.workspace = true
 png.workspace = true
 resvg.workspace = true
+image.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 rustma-kit = { workspace = true, features = ["ui"] }
