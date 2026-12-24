@@ -82,6 +82,8 @@ pub const GDK_KEY_F5: guint = 0xffc2;
 pub const GDK_KEY_Left: guint = 0xff51;
 pub const GDK_KEY_Right: guint = 0xff53;
 pub const GDK_KEY_Escape: guint = 0xff1b;
+pub const GDK_KEY_Return: guint = 0xff0d;
+pub const GDK_KEY_KP_Enter: guint = 0xff8d;
 pub const GDK_KEY_plus: guint = 0x002b;
 pub const GDK_KEY_equal: guint = 0x003d;
 pub const GDK_KEY_minus: guint = 0x002d;
@@ -90,8 +92,12 @@ pub const GDK_KEY_b: guint = 0x0062;
 pub const GDK_KEY_B: guint = 0x0042;
 pub const GDK_KEY_d: guint = 0x0064;
 pub const GDK_KEY_D: guint = 0x0044;
+pub const GDK_KEY_f: guint = 0x0066;
+pub const GDK_KEY_F: guint = 0x0046;
 pub const GDK_KEY_h: guint = 0x0068;
 pub const GDK_KEY_H: guint = 0x0048;
+pub const GDK_KEY_j: guint = 0x006a;
+pub const GDK_KEY_J: guint = 0x004a;
 pub const GDK_KEY_l: guint = 0x006c;
 pub const GDK_KEY_L: guint = 0x004c;
 pub const GDK_KEY_p: guint = 0x0070;
@@ -122,6 +128,18 @@ pub const WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_END: gint = 1;
 pub const WEBKIT_CACHE_MODEL_WEB_BROWSER: gint = 1;
 pub const WEBKIT_WEBSITE_DATA_ALL: guint = (1 << 14) - 1;
 pub const WEBKIT_NETWORK_ERROR_CANCELLED: gint = 302;
+pub const WEBKIT_DOWNLOAD_ERROR_CANCELLED_BY_USER: gint = 400;
+pub const WEBKIT_DOWNLOAD_ERROR_DESTINATION: gint = 401;
+pub const WEBKIT_DOWNLOAD_ERROR_NETWORK: gint = 499;
+
+pub const WEBKIT_FIND_OPTIONS_NONE: guint32 = 0;
+pub const WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE: guint32 = 1 << 0;
+pub const WEBKIT_FIND_OPTIONS_AT_WORD_STARTS: guint32 = 1 << 1;
+pub const WEBKIT_FIND_OPTIONS_TREAT_MEDIAL_CAPITAL_AS_WORD_START: guint32 = 1 << 2;
+pub const WEBKIT_FIND_OPTIONS_BACKWARDS: guint32 = 1 << 3;
+pub const WEBKIT_FIND_OPTIONS_WRAP_AROUND: guint32 = 1 << 4;
+
+pub const G_USER_DIRECTORY_DOWNLOAD: gint = 2;
 
 // Opaque C types
 #[repr(C)]
@@ -273,11 +291,23 @@ pub struct WebKitNavigationPolicyDecision {
     _private: [u8; 0],
 }
 #[repr(C)]
+pub struct WebKitResponsePolicyDecision {
+    _private: [u8; 0],
+}
+#[repr(C)]
 pub struct WebKitNavigationAction {
     _private: [u8; 0],
 }
 #[repr(C)]
 pub struct WebKitURIRequest {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct WebKitDownload {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct WebKitFindController {
     _private: [u8; 0],
 }
 
@@ -346,11 +376,13 @@ extern "C" {
         destroy_data: GClosureNotify,
         connect_flags: gint,
     ) -> gulong;
+    pub fn g_object_ref(object: gpointer) -> gpointer;
     pub fn g_object_unref(object: gpointer);
     pub fn g_object_set(object: gpointer, first_property_name: *const c_char, ...);
     pub fn g_list_free(list: *mut GList);
     pub fn g_error_free(error: *mut GError);
     pub fn g_idle_add(function: GSourceFunc, data: gpointer) -> guint;
+    pub fn g_get_user_special_dir(directory: gint) -> *const c_char;
 
     // GDK / GdkPixbuf / Cairo
     pub fn gdk_screen_get_default() -> *mut GdkScreen;
@@ -421,6 +453,7 @@ extern "C" {
     pub fn gtk_widget_show(widget: *mut GtkWidget);
     pub fn gtk_widget_show_all(widget: *mut GtkWidget);
     pub fn gtk_widget_hide(widget: *mut GtkWidget);
+    pub fn gtk_widget_get_visible(widget: *mut GtkWidget) -> gboolean;
     pub fn gtk_widget_destroy(widget: *mut GtkWidget);
     pub fn gtk_widget_set_sensitive(widget: *mut GtkWidget, sensitive: gboolean);
     pub fn gtk_widget_grab_focus(widget: *mut GtkWidget);
@@ -612,6 +645,9 @@ extern "C" {
     pub fn webkit_web_view_get_user_content_manager(
         web_view: *mut WebKitWebView,
     ) -> *mut WebKitUserContentManager;
+    pub fn webkit_web_view_get_find_controller(
+        web_view: *mut WebKitWebView,
+    ) -> *mut WebKitFindController;
     pub fn webkit_web_view_get_snapshot(
         web_view: *mut WebKitWebView,
         region: gint,
@@ -687,12 +723,48 @@ extern "C" {
     pub fn webkit_navigation_policy_decision_get_navigation_action(
         decision: *mut WebKitNavigationPolicyDecision,
     ) -> *mut WebKitNavigationAction;
+    pub fn webkit_response_policy_decision_is_mime_type_supported(
+        decision: *mut WebKitResponsePolicyDecision,
+    ) -> gboolean;
     pub fn webkit_navigation_action_get_request(
         navigation: *mut WebKitNavigationAction,
     ) -> *mut WebKitURIRequest;
     pub fn webkit_uri_request_get_uri(request: *mut WebKitURIRequest) -> *const c_char;
     pub fn webkit_policy_decision_use(decision: *mut WebKitPolicyDecision);
     pub fn webkit_policy_decision_ignore(decision: *mut WebKitPolicyDecision);
+    pub fn webkit_policy_decision_download(decision: *mut WebKitPolicyDecision);
+
+    // WebKitDownload
+    pub fn webkit_download_get_request(download: *mut WebKitDownload) -> *mut WebKitURIRequest;
+    pub fn webkit_download_get_destination(download: *mut WebKitDownload) -> *const c_char;
+    pub fn webkit_download_set_destination(
+        download: *mut WebKitDownload,
+        destination: *const c_char,
+    );
+    pub fn webkit_download_cancel(download: *mut WebKitDownload);
+    pub fn webkit_download_get_estimated_progress(download: *mut WebKitDownload) -> gdouble;
+    pub fn webkit_download_get_received_data_length(download: *mut WebKitDownload) -> guint64;
+    pub fn webkit_download_set_allow_overwrite(
+        download: *mut WebKitDownload,
+        allowed: gboolean,
+    );
+
+    // WebKitFindController
+    pub fn webkit_find_controller_search(
+        find_controller: *mut WebKitFindController,
+        search_text: *const c_char,
+        find_options: guint32,
+        max_match_count: guint,
+    );
+    pub fn webkit_find_controller_search_next(find_controller: *mut WebKitFindController);
+    pub fn webkit_find_controller_search_previous(find_controller: *mut WebKitFindController);
+    pub fn webkit_find_controller_search_finish(find_controller: *mut WebKitFindController);
+    pub fn webkit_find_controller_count_matches(
+        find_controller: *mut WebKitFindController,
+        search_text: *const c_char,
+        find_options: guint32,
+        max_match_count: guint,
+    );
 }
 
 /// Converts a Rust string to a NUL-terminated `CString`, replacing interior NULs with spaces.

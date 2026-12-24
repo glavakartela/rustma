@@ -12,11 +12,17 @@ use crate::storage::{
 use libc::{c_char, c_int};
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::ptr;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 const MOBILE_BREAKPOINT_PX: gint = 700;
+const FIND_OPTIONS: guint32 =
+    WEBKIT_FIND_OPTIONS_CASE_INSENSITIVE | WEBKIT_FIND_OPTIONS_WRAP_AROUND;
+const MAX_FIND_MATCHES: guint = 1000;
+const DOWNLOAD_UI_THROTTLE: Duration = Duration::from_millis(120);
 
 const BREEZE_DARK_CSS: &str = r#"
 window, dialog, popover, stack, viewport, scrolledwindow, .background {
@@ -402,6 +408,69 @@ separator {
     background-color: #2c333e;
     min-height: 1px;
 }
+
+#find-bar {
+    background-color: #1d2128;
+    background-image: none;
+    border-top: 1px solid #2c333e;
+    border-bottom: 1px solid #2c333e;
+    padding: 5px 6px;
+}
+
+button.find-btn {
+    background-color: transparent;
+    color: #eef1f5;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0 4px;
+}
+
+button.find-btn:hover, button.find-btn:focus {
+    background-color: #2b313c;
+    color: #eef1f5;
+}
+
+button.find-btn:active {
+    background-color: #3daee9;
+    color: #ffffff;
+}
+
+.find-status {
+    color: #93a0b0;
+    font-size: 11.5px;
+    padding: 0 4px;
+}
+
+.find-no-match {
+    color: #f1948a;
+}
+
+.download-card {
+    background-color: #1d2128;
+    border: 1px solid #2c333e;
+    border-radius: 12px;
+    padding: 10px 10px;
+}
+
+progressbar.download-progress {
+    min-height: 5px;
+}
+
+progressbar.download-progress trough {
+    background-color: #14171c;
+    border: none;
+    border-radius: 3px;
+    min-height: 5px;
+}
+
+progressbar.download-progress progress {
+    background-color: #3daee9;
+    border: none;
+    border-radius: 3px;
+    min-height: 5px;
+}
 "#;
 
 const TAB_THUMB_W: gint = 172;
@@ -422,6 +491,25 @@ struct Tab {
     zoom_level: f64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DownloadStatus {
+    Active,
+    Finished,
+    Failed(String),
+    Cancelled,
+}
+
+struct DownloadItem {
+    id: u64,
+    download: *mut WebKitDownload,
+    filename: String,
+    dest_path: PathBuf,
+    url: String,
+    progress: f64,
+    received_bytes: u64,
+    status: DownloadStatus,
+}
+
 struct BrowserState {
     storage: BrowserStorage,
     normal_context: *mut WebKitWebContext,
@@ -432,6 +520,9 @@ struct BrowserState {
     main_stack: *mut GtkWidget,
     root_vbox: *mut GtkWidget,
     web_stack: *mut GtkWidget,
+    find_bar: *mut GtkWidget,
+    find_entry: *mut GtkWidget,
+    find_status_lbl: *mut GtkWidget,
     progress_bar: *mut GtkWidget,
     nav_bar: *mut GtkWidget,
 
@@ -451,12 +542,19 @@ struct BrowserState {
     drawer_list_box: *mut GtkWidget,
     drawer_is_history: bool,
 
+    downloads_title_lbl: *mut GtkWidget,
+    downloads_clear_btn: *mut GtkWidget,
+    downloads_list_box: *mut GtkWidget,
+
     menu_popover: *mut GtkWidget,
     menu_box: *mut GtkWidget,
 
     tabs: Vec<Tab>,
+    downloads: Vec<DownloadItem>,
     active_tab_id: u64,
     next_tab_id: u64,
+    next_download_id: u64,
+    last_downloads_ui_refresh: Option<Instant>,
     is_bottom_bar: bool,
     window_width: gint,
     updating_ui: bool,
@@ -467,6 +565,15 @@ type SharedState = Rc<RefCell<BrowserState>>;
 struct TabCallbackCtx {
     state: SharedState,
     tab_id: u64,
+}
+
+struct DownloadCallbackCtx {
+    state: SharedState,
+    download_id: u64,
+}
+
+struct DownloadPathCtx {
+    path: PathBuf,
 }
 
 struct DrawerItemCtx {
@@ -579,6 +686,42 @@ pub fn run_browser(initial_url: Option<String>) {
         gtk_widget_set_name(progress_bar, to_cstring("load-progress").as_ptr());
         gtk_widget_set_hexpand(progress_bar, G_TRUE);
 
+        // Compact Find-in-Page bar (hidden by default; smartphone-friendly down to 320px)
+        let find_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        gtk_widget_set_name(find_bar, to_cstring("find-bar").as_ptr());
+
+        let find_entry = gtk_entry_new();
+        add_css_class(find_entry, "search-entry");
+        gtk_entry_set_placeholder_text(
+            find_entry as *mut GtkEntry,
+            to_cstring("Find in page").as_ptr(),
+        );
+        gtk_entry_set_width_chars(find_entry as *mut GtkEntry, 6);
+        gtk_widget_set_hexpand(find_entry, G_TRUE);
+
+        let find_status_lbl = gtk_label_new(to_cstring("").as_ptr());
+        add_css_class(find_status_lbl, "find-status");
+
+        let (find_prev_btn, _) =
+            make_icon_button("go-up-symbolic", "Previous match (Shift+Enter)", 16);
+        remove_css_class(find_prev_btn, "nav-btn");
+        add_css_class(find_prev_btn, "find-btn");
+
+        let (find_next_btn, _) = make_icon_button("go-down-symbolic", "Next match (Enter)", 16);
+        remove_css_class(find_next_btn, "nav-btn");
+        add_css_class(find_next_btn, "find-btn");
+
+        let (find_close_btn, _) =
+            make_icon_button("window-close-symbolic", "Close Find (Escape)", 16);
+        remove_css_class(find_close_btn, "nav-btn");
+        add_css_class(find_close_btn, "find-btn");
+
+        gtk_box_pack_start(find_bar as *mut GtkBox, find_entry, G_TRUE, G_TRUE, 0);
+        gtk_box_pack_start(find_bar as *mut GtkBox, find_status_lbl, G_FALSE, G_FALSE, 2);
+        gtk_box_pack_start(find_bar as *mut GtkBox, find_prev_btn, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(find_bar as *mut GtkBox, find_next_btn, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(find_bar as *mut GtkBox, find_close_btn, G_FALSE, G_FALSE, 0);
+
         let nav_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
         gtk_widget_set_name(nav_bar, to_cstring("nav-bar").as_ptr());
 
@@ -613,6 +756,7 @@ pub fn run_browser(initial_url: Option<String>) {
 
         // Mobile-first bottom navigation bar (reorders to top automatically on >= 700px)
         gtk_box_pack_start(root_vbox as *mut GtkBox, web_stack, G_TRUE, G_TRUE, 0);
+        gtk_box_pack_start(root_vbox as *mut GtkBox, find_bar, G_FALSE, G_FALSE, 0);
         gtk_box_pack_start(root_vbox as *mut GtkBox, progress_bar, G_FALSE, G_FALSE, 0);
         gtk_box_pack_start(root_vbox as *mut GtkBox, nav_bar, G_FALSE, G_FALSE, 0);
 
@@ -730,6 +874,84 @@ pub fn run_browser(initial_url: Option<String>) {
             to_cstring("drawer").as_ptr(),
         );
 
+        // ---- Page 4: Full-window mobile-friendly Downloads Manager ----
+        let downloads_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        let downloads_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        add_css_class(downloads_header, "page-header");
+        let (downloads_back_btn, _) = make_icon_button("go-previous-symbolic", "Back to page", 18);
+        let downloads_title_lbl = gtk_label_new(to_cstring("Downloads").as_ptr());
+        gtk_label_set_xalign(downloads_title_lbl as *mut GtkLabel, 0.0);
+        add_css_class(downloads_title_lbl, "section-title");
+        gtk_widget_set_hexpand(downloads_title_lbl, G_TRUE);
+        let downloads_clear_btn =
+            make_labeled_icon_button("edit-delete-symbolic", "Clear", "danger-btn");
+
+        gtk_box_pack_start(
+            downloads_header as *mut GtkBox,
+            downloads_back_btn,
+            G_FALSE,
+            G_FALSE,
+            0,
+        );
+        gtk_box_pack_start(
+            downloads_header as *mut GtkBox,
+            downloads_title_lbl,
+            G_TRUE,
+            G_TRUE,
+            4,
+        );
+        gtk_box_pack_end(
+            downloads_header as *mut GtkBox,
+            downloads_clear_btn,
+            G_FALSE,
+            G_FALSE,
+            0,
+        );
+
+        let downloads_body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+        gtk_widget_set_margin_start(downloads_body, 12);
+        gtk_widget_set_margin_end(downloads_body, 12);
+        gtk_widget_set_margin_top(downloads_body, 12);
+        gtk_widget_set_margin_bottom(downloads_body, 12);
+
+        let downloads_scroll = gtk_scrolled_window_new(ptr::null_mut(), ptr::null_mut());
+        gtk_scrolled_window_set_policy(
+            downloads_scroll as *mut GtkScrolledWindow,
+            GTK_POLICY_NEVER,
+            GTK_POLICY_AUTOMATIC,
+        );
+        gtk_widget_set_vexpand(downloads_scroll, G_TRUE);
+        let downloads_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_container_add(downloads_scroll as *mut GtkContainer, downloads_list_box);
+
+        gtk_box_pack_start(
+            downloads_body as *mut GtkBox,
+            downloads_scroll,
+            G_TRUE,
+            G_TRUE,
+            0,
+        );
+        gtk_box_pack_start(
+            downloads_page as *mut GtkBox,
+            downloads_header,
+            G_FALSE,
+            G_FALSE,
+            0,
+        );
+        gtk_box_pack_start(
+            downloads_page as *mut GtkBox,
+            downloads_body,
+            G_TRUE,
+            G_TRUE,
+            0,
+        );
+
+        gtk_stack_add_named(
+            main_stack as *mut GtkStack,
+            downloads_page,
+            to_cstring("downloads").as_ptr(),
+        );
+
         // Compact responsive Menu popover
         let menu_popover = gtk_popover_new(menu_btn);
         gtk_popover_set_position(menu_popover as *mut GtkPopover, GTK_POS_TOP);
@@ -746,6 +968,9 @@ pub fn run_browser(initial_url: Option<String>) {
             main_stack,
             root_vbox,
             web_stack,
+            find_bar,
+            find_entry,
+            find_status_lbl,
             progress_bar,
             nav_bar,
             back_btn,
@@ -761,15 +986,41 @@ pub fn run_browser(initial_url: Option<String>) {
             drawer_search_entry,
             drawer_list_box,
             drawer_is_history: false,
+            downloads_title_lbl,
+            downloads_clear_btn,
+            downloads_list_box,
             menu_popover,
             menu_box,
             tabs: Vec::new(),
+            downloads: Vec::new(),
             active_tab_id: 0,
             next_tab_id: 1,
+            next_download_id: 1,
+            last_downloads_ui_refresh: None,
             is_bottom_bar: true,
             window_width: 390,
             updating_ui: false,
         }));
+
+        // Download signals on both normal and private WebKit contexts
+        connect_signal_owned(
+            normal_context as gpointer,
+            "download-started",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut WebKitWebContext, *mut WebKitDownload, gpointer),
+                unsafe extern "C" fn(),
+            >(on_download_started)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            private_context as gpointer,
+            "download-started",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut WebKitWebContext, *mut WebKitDownload, gpointer),
+                unsafe extern "C" fn(),
+            >(on_download_started)),
+            Rc::clone(&state),
+        );
 
         // Window signals
         connect_signal_owned(
@@ -914,6 +1165,73 @@ pub fn run_browser(initial_url: Option<String>) {
             Rc::clone(&state),
         );
 
+        // Downloads page signals
+        connect_signal_owned(
+            downloads_back_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_return_to_browser)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            downloads_clear_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_downloads_clear_clicked)),
+            Rc::clone(&state),
+        );
+
+        // Find-in-Page bar signals
+        connect_signal_owned(
+            find_entry as gpointer,
+            "changed",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkEditable, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_entry_changed)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            find_entry as gpointer,
+            "activate",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkEntry, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_entry_activate)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            find_prev_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_prev_clicked)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            find_next_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_next_clicked)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            find_close_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_close_clicked)),
+            Rc::clone(&state),
+        );
+
         // Open initial tab
         let start_url = initial_url
             .filter(|s| !s.trim().is_empty())
@@ -922,6 +1240,7 @@ pub fn run_browser(initial_url: Option<String>) {
 
         gtk_widget_show_all(window);
         gtk_widget_hide(progress_bar);
+        gtk_widget_hide(find_bar);
         // Mobile layout by default: hide forward & reload from bottom bar so URL bar has room
         gtk_widget_hide(forward_btn);
         gtk_widget_hide(reload_btn);
@@ -933,6 +1252,12 @@ pub fn run_browser(initial_url: Option<String>) {
         gtk_main();
 
         let mut st = state.borrow_mut();
+        for dl in &mut st.downloads {
+            if !dl.download.is_null() {
+                g_object_unref(dl.download as gpointer);
+                dl.download = ptr::null_mut();
+            }
+        }
         for tab in &mut st.tabs {
             if !tab.snapshot.is_null() {
                 g_object_unref(tab.snapshot as gpointer);
@@ -1223,6 +1548,46 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
         },
     );
 
+    let find_ctrl = webkit_web_view_get_find_controller(web_view as *mut WebKitWebView);
+    if !find_ctrl.is_null() {
+        connect_signal_owned(
+            find_ctrl as gpointer,
+            "counted-matches",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut WebKitFindController, guint, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_counted_matches)),
+            TabCallbackCtx {
+                state: Rc::clone(state_rc),
+                tab_id,
+            },
+        );
+        connect_signal_owned(
+            find_ctrl as gpointer,
+            "found-text",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut WebKitFindController, guint, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_found_text)),
+            TabCallbackCtx {
+                state: Rc::clone(state_rc),
+                tab_id,
+            },
+        );
+        connect_signal_owned(
+            find_ctrl as gpointer,
+            "failed-to-find-text",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut WebKitFindController, gpointer),
+                unsafe extern "C" fn(),
+            >(on_find_failed)),
+            TabCallbackCtx {
+                state: Rc::clone(state_rc),
+                tab_id,
+            },
+        );
+    }
+
     navigate_tab(state_rc, tab_id, &resolved_url);
     sync_toolbar(state_rc, true);
     tab_id
@@ -1297,6 +1662,10 @@ unsafe fn switch_to_tab(state_rc: &SharedState, tab_id: u64) {
     }
     show_main_page(state_rc, "browser");
     sync_toolbar(state_rc, true);
+    let find_visible = gtk_widget_get_visible(state_rc.borrow().find_bar) != 0;
+    if find_visible {
+        trigger_find_in_active_tab(state_rc);
+    }
 }
 
 unsafe fn close_tab(state_rc: &SharedState, tab_id: u64) {
@@ -1654,6 +2023,7 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
         desktop_mode,
         search_engine,
         zoom_pct,
+        active_downloads,
     ) = {
         let st = state_rc.borrow();
         let active = st.tabs.iter().find(|t| t.id == st.active_tab_id);
@@ -1677,6 +2047,11 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
             ),
         };
         let bookmarked = can_bm && st.storage.is_bookmarked(&url);
+        let active_dls = st
+            .downloads
+            .iter()
+            .filter(|d| d.status == DownloadStatus::Active)
+            .count();
         (
             st.menu_box,
             st.window_width,
@@ -1688,6 +2063,7 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
             st.storage.settings.desktop_mode,
             st.storage.settings.search_engine,
             (zoom * 100.0).round() as i32,
+            active_dls,
         )
     };
 
@@ -1832,6 +2208,31 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
         Rc::clone(state_rc),
     );
     gtk_box_pack_start(menu_box as *mut GtkBox, hist_btn, G_FALSE, G_FALSE, 0);
+
+    let dl_label = format_downloads_menu_label(active_downloads);
+    let dl_btn = make_menu_row_button("folder-download-symbolic", &dl_label);
+    connect_signal_owned(
+        dl_btn as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_open_downloads_clicked)),
+        Rc::clone(state_rc),
+    );
+    gtk_box_pack_start(menu_box as *mut GtkBox, dl_btn, G_FALSE, G_FALSE, 0);
+
+    let find_btn = make_menu_row_button("edit-find-symbolic", "Find in Page");
+    connect_signal_owned(
+        find_btn as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_menu_find_clicked)),
+        Rc::clone(state_rc),
+    );
+    gtk_box_pack_start(menu_box as *mut GtkBox, find_btn, G_FALSE, G_FALSE, 0);
 
     gtk_box_pack_start(
         menu_box as *mut GtkBox,
@@ -2193,15 +2594,17 @@ unsafe extern "C" fn on_window_size_allocate(
     let vbox = st.root_vbox as *mut GtkBox;
     if want_bottom {
         gtk_box_reorder_child(vbox, st.web_stack, 0);
-        gtk_box_reorder_child(vbox, st.progress_bar, 1);
-        gtk_box_reorder_child(vbox, st.nav_bar, 2);
+        gtk_box_reorder_child(vbox, st.find_bar, 1);
+        gtk_box_reorder_child(vbox, st.progress_bar, 2);
+        gtk_box_reorder_child(vbox, st.nav_bar, 3);
         gtk_widget_hide(st.forward_btn);
         gtk_widget_hide(st.reload_btn);
         gtk_popover_set_position(st.menu_popover as *mut GtkPopover, GTK_POS_TOP);
     } else {
         gtk_box_reorder_child(vbox, st.nav_bar, 0);
         gtk_box_reorder_child(vbox, st.progress_bar, 1);
-        gtk_box_reorder_child(vbox, st.web_stack, 2);
+        gtk_box_reorder_child(vbox, st.find_bar, 2);
+        gtk_box_reorder_child(vbox, st.web_stack, 3);
         gtk_widget_show(st.forward_btn);
         gtk_widget_show(st.reload_btn);
         gtk_popover_set_position(st.menu_popover as *mut GtkPopover, GTK_POS_BOTTOM);
@@ -2224,19 +2627,43 @@ unsafe extern "C" fn on_window_key_press(
     let alt = (mods & GDK_MOD1_MASK) != 0;
 
     if key == GDK_KEY_Escape {
-        let cur_page = {
+        let (cur_page, find_visible) = {
             let st = state_rc.borrow();
-            from_c_str(gtk_stack_get_visible_child_name(st.main_stack as *mut GtkStack))
-                .unwrap_or_default()
+            let page =
+                from_c_str(gtk_stack_get_visible_child_name(st.main_stack as *mut GtkStack))
+                    .unwrap_or_default();
+            let fv = gtk_widget_get_visible(st.find_bar) != 0;
+            (page, fv)
         };
         if cur_page != "browser" {
             show_main_page(state_rc, "browser");
+            return G_TRUE;
+        }
+        if find_visible {
+            close_find_bar(state_rc);
             return G_TRUE;
         }
         let st = state_rc.borrow();
         if let Some(tab) = st.tabs.iter().find(|t| t.id == st.active_tab_id) {
             webkit_web_view_stop_loading(tab.web_view as *mut WebKitWebView);
         }
+        return G_TRUE;
+    }
+
+    if shift && (key == GDK_KEY_Return || key == GDK_KEY_KP_Enter) {
+        let find_focused = gtk_widget_has_focus(state_rc.borrow().find_entry) != 0;
+        if find_focused {
+            find_prev_in_active_tab(state_rc);
+            return G_TRUE;
+        }
+    }
+
+    if ctrl && (key == GDK_KEY_f || key == GDK_KEY_F) {
+        open_find_bar(state_rc);
+        return G_TRUE;
+    }
+    if ctrl && (key == GDK_KEY_j || key == GDK_KEY_J) {
+        open_downloads_page(state_rc);
         return G_TRUE;
     }
 
@@ -2820,6 +3247,15 @@ unsafe extern "C" fn on_webview_decide_policy(
     }
     let ctx = &*(data as *const TabCallbackCtx);
 
+    if decision_type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE {
+        let resp = decision as *mut WebKitResponsePolicyDecision;
+        if webkit_response_policy_decision_is_mime_type_supported(resp) == 0 {
+            webkit_policy_decision_download(decision);
+            return G_TRUE;
+        }
+        return G_FALSE;
+    }
+
     if decision_type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION {
         let nav = webkit_navigation_policy_decision_get_navigation_action(
             decision as *mut WebKitNavigationPolicyDecision,
@@ -2954,4 +3390,944 @@ unsafe extern "C" fn on_webview_load_failed(
     let c_base = to_cstring(ERROR_BASE_URI);
     webkit_web_view_load_html(web_view, c_html.as_ptr(), c_base.as_ptr());
     G_TRUE
+}
+
+// ============================================================================
+// Find in Page (WebKitFindController)
+// ============================================================================
+
+fn format_find_match_label(count: u32, max_matches: u32) -> String {
+    if count == 0 {
+        "No matches".to_string()
+    } else if count >= max_matches {
+        format!("{max_matches}+ found")
+    } else {
+        format!("{count} found")
+    }
+}
+
+unsafe fn active_find_controller(state_rc: &SharedState) -> Option<*mut WebKitFindController> {
+    let st = state_rc.borrow();
+    let wv = st
+        .tabs
+        .iter()
+        .find(|t| t.id == st.active_tab_id)
+        .map(|t| t.web_view as *mut WebKitWebView)?;
+    let ctrl = webkit_web_view_get_find_controller(wv);
+    if ctrl.is_null() {
+        None
+    } else {
+        Some(ctrl)
+    }
+}
+
+unsafe fn set_find_status(state_rc: &SharedState, text: &str, no_match: bool) {
+    let lbl = state_rc.borrow().find_status_lbl;
+    gtk_label_set_text(lbl as *mut GtkLabel, to_cstring(text).as_ptr());
+    set_css_class(lbl, "find-no-match", no_match);
+}
+
+unsafe fn open_find_bar(state_rc: &SharedState) {
+    show_main_page(state_rc, "browser");
+    let (find_bar, find_entry) = {
+        let st = state_rc.borrow();
+        (st.find_bar, st.find_entry)
+    };
+    gtk_widget_show(find_bar);
+    gtk_widget_grab_focus(find_entry);
+    gtk_editable_select_region(find_entry as *mut GtkEditable, 0, -1);
+    let current = from_c_str(gtk_entry_get_text(find_entry as *mut GtkEntry)).unwrap_or_default();
+    if !current.is_empty() {
+        trigger_find_in_active_tab(state_rc);
+    } else {
+        set_find_status(state_rc, "", false);
+    }
+}
+
+unsafe fn close_find_bar(state_rc: &SharedState) {
+    let (find_bar, active_wv, web_views) = {
+        let st = state_rc.borrow();
+        let active_wv = st
+            .tabs
+            .iter()
+            .find(|t| t.id == st.active_tab_id)
+            .map(|t| t.web_view);
+        let wvs: Vec<*mut WebKitWebView> = st
+            .tabs
+            .iter()
+            .map(|t| t.web_view as *mut WebKitWebView)
+            .collect();
+        (st.find_bar, active_wv, wvs)
+    };
+    for wv in web_views {
+        let ctrl = webkit_web_view_get_find_controller(wv);
+        if !ctrl.is_null() {
+            webkit_find_controller_search_finish(ctrl);
+        }
+    }
+    gtk_widget_hide(find_bar);
+    set_find_status(state_rc, "", false);
+    if let Some(wv) = active_wv {
+        gtk_widget_grab_focus(wv);
+    }
+}
+
+unsafe fn trigger_find_in_active_tab(state_rc: &SharedState) {
+    let query = {
+        let entry = state_rc.borrow().find_entry;
+        from_c_str(gtk_entry_get_text(entry as *mut GtkEntry)).unwrap_or_default()
+    };
+    let Some(ctrl) = active_find_controller(state_rc) else {
+        return;
+    };
+    if query.is_empty() {
+        webkit_find_controller_search_finish(ctrl);
+        set_find_status(state_rc, "", false);
+        return;
+    }
+    set_find_status(state_rc, "0", false);
+    let c_query = to_cstring(&query);
+    webkit_find_controller_search(ctrl, c_query.as_ptr(), FIND_OPTIONS, MAX_FIND_MATCHES);
+    webkit_find_controller_count_matches(ctrl, c_query.as_ptr(), FIND_OPTIONS, MAX_FIND_MATCHES);
+}
+
+unsafe fn find_next_in_active_tab(state_rc: &SharedState) {
+    let query = {
+        let entry = state_rc.borrow().find_entry;
+        from_c_str(gtk_entry_get_text(entry as *mut GtkEntry)).unwrap_or_default()
+    };
+    if query.is_empty() {
+        return;
+    }
+    if let Some(ctrl) = active_find_controller(state_rc) {
+        webkit_find_controller_search_next(ctrl);
+    }
+}
+
+unsafe fn find_prev_in_active_tab(state_rc: &SharedState) {
+    let query = {
+        let entry = state_rc.borrow().find_entry;
+        from_c_str(gtk_entry_get_text(entry as *mut GtkEntry)).unwrap_or_default()
+    };
+    if query.is_empty() {
+        return;
+    }
+    if let Some(ctrl) = active_find_controller(state_rc) {
+        webkit_find_controller_search_previous(ctrl);
+    }
+}
+
+unsafe extern "C" fn on_menu_find_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    let popover = state_rc.borrow().menu_popover;
+    gtk_popover_popdown(popover as *mut GtkPopover);
+    open_find_bar(state_rc);
+}
+
+unsafe extern "C" fn on_find_entry_changed(_editable: *mut GtkEditable, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    trigger_find_in_active_tab(state_rc);
+}
+
+unsafe extern "C" fn on_find_entry_activate(_entry: *mut GtkEntry, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    find_next_in_active_tab(state_rc);
+}
+
+unsafe extern "C" fn on_find_next_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    find_next_in_active_tab(state_rc);
+}
+
+unsafe extern "C" fn on_find_prev_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    find_prev_in_active_tab(state_rc);
+}
+
+unsafe extern "C" fn on_find_close_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    close_find_bar(state_rc);
+}
+
+unsafe extern "C" fn on_find_counted_matches(
+    _ctrl: *mut WebKitFindController,
+    match_count: guint,
+    data: gpointer,
+) {
+    if data.is_null() {
+        return;
+    }
+    let ctx = &*(data as *const TabCallbackCtx);
+    let is_active = ctx
+        .state
+        .try_borrow()
+        .map(|st| st.active_tab_id == ctx.tab_id)
+        .unwrap_or(false);
+    if !is_active {
+        return;
+    }
+    let label = format_find_match_label(match_count, MAX_FIND_MATCHES);
+    set_find_status(&ctx.state, &label, match_count == 0);
+}
+
+unsafe extern "C" fn on_find_found_text(
+    _ctrl: *mut WebKitFindController,
+    match_count: guint,
+    data: gpointer,
+) {
+    if data.is_null() {
+        return;
+    }
+    let ctx = &*(data as *const TabCallbackCtx);
+    let is_active = ctx
+        .state
+        .try_borrow()
+        .map(|st| st.active_tab_id == ctx.tab_id)
+        .unwrap_or(false);
+    if !is_active {
+        return;
+    }
+    if match_count > 0 {
+        let label = format_find_match_label(match_count, MAX_FIND_MATCHES);
+        set_find_status(&ctx.state, &label, false);
+    }
+}
+
+unsafe extern "C" fn on_find_failed(_ctrl: *mut WebKitFindController, data: gpointer) {
+    if data.is_null() {
+        return;
+    }
+    let ctx = &*(data as *const TabCallbackCtx);
+    let is_active = ctx
+        .state
+        .try_borrow()
+        .map(|st| st.active_tab_id == ctx.tab_id)
+        .unwrap_or(false);
+    if !is_active {
+        return;
+    }
+    set_find_status(&ctx.state, "No matches", true);
+}
+
+// ============================================================================
+// Downloads Manager (WebKitDownload)
+// ============================================================================
+
+fn format_downloads_menu_label(active_count: usize) -> String {
+    if active_count > 0 {
+        format!("Downloads ({active_count} active)")
+    } else {
+        "Downloads".to_string()
+    }
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.2} GB", b / GB)
+    } else if b >= MB {
+        format!("{:.1} MB", b / MB)
+    } else if b >= KB {
+        format!("{:.1} KB", b / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn sanitize_download_filename(suggested: &str, fallback_url: &str) -> String {
+    let extract_leaf = |raw: &str| -> String {
+        let without_query = raw.split(['?', '#']).next().unwrap_or(raw);
+        let leaf = without_query.rsplit(['/', '\\']).next().unwrap_or("");
+        leaf.chars()
+            .filter(|c| !c.is_control() && *c != '/' && *c != '\\')
+            .collect::<String>()
+            .trim()
+            .to_string()
+    };
+
+    let candidate = extract_leaf(suggested);
+    if !candidate.is_empty() && candidate != "." && candidate != ".." {
+        return candidate;
+    }
+
+    let from_url = extract_leaf(fallback_url);
+    if !from_url.is_empty() && from_url != "." && from_url != ".." {
+        return from_url;
+    }
+
+    "download".to_string()
+}
+
+fn split_filename_stem_ext(filename: &str) -> (&str, &str) {
+    if let Some(dot) = filename.rfind('.') {
+        if dot > 0 && dot + 1 < filename.len() {
+            return (&filename[..dot], &filename[dot..]);
+        }
+    }
+    (filename, "")
+}
+
+fn pick_unique_download_path(
+    dir: &Path,
+    filename: &str,
+    reserved: &[PathBuf],
+) -> (String, PathBuf) {
+    let initial = dir.join(filename);
+    if !initial.exists() && !reserved.iter().any(|p| p == &initial) {
+        return (filename.to_string(), initial);
+    }
+
+    let (stem, ext) = split_filename_stem_ext(filename);
+    for idx in 1..10_000u32 {
+        let candidate_name = format!("{stem} ({idx}){ext}");
+        let candidate_path = dir.join(&candidate_name);
+        if !candidate_path.exists() && !reserved.iter().any(|p| p == &candidate_path) {
+            return (candidate_name, candidate_path);
+        }
+    }
+
+    (filename.to_string(), initial)
+}
+
+unsafe fn resolve_downloads_dir() -> PathBuf {
+    if let Ok(xdg) = std::env::var("XDG_DOWNLOAD_DIR") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            let _ = fs::create_dir_all(&p);
+            return p;
+        }
+    }
+    if let Some(glib_dir) = from_c_str(g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD)) {
+        let trimmed = glib_dir.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            let _ = fs::create_dir_all(&p);
+            return p;
+        }
+    }
+    let fallback = std::env::var("HOME")
+        .map(|h| PathBuf::from(h).join("Downloads"))
+        .unwrap_or_else(|_| PathBuf::from("/tmp/Downloads"));
+    let _ = fs::create_dir_all(&fallback);
+    fallback
+}
+
+fn spawn_xdg_open(path: &Path) {
+    let _ = Command::new("xdg-open")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+unsafe fn open_downloads_page(state_rc: &SharedState) {
+    rebuild_downloads_page(state_rc);
+    show_main_page(state_rc, "downloads");
+}
+
+unsafe fn refresh_downloads_if_visible(state_rc: &SharedState, throttle: bool) {
+    let should_rebuild = {
+        let Ok(mut st) = state_rc.try_borrow_mut() else {
+            return;
+        };
+        let visible = from_c_str(gtk_stack_get_visible_child_name(
+            st.main_stack as *mut GtkStack,
+        ))
+        .as_deref()
+            == Some("downloads");
+        if !visible {
+            return;
+        }
+        let now = Instant::now();
+        if throttle {
+            if let Some(last) = st.last_downloads_ui_refresh {
+                if now.duration_since(last) < DOWNLOAD_UI_THROTTLE {
+                    return;
+                }
+            }
+        }
+        st.last_downloads_ui_refresh = Some(now);
+        true
+    };
+    if should_rebuild {
+        rebuild_downloads_page(state_rc);
+    }
+}
+
+unsafe fn rebuild_downloads_page(state_rc: &SharedState) {
+    let (title_lbl, clear_btn, list_box, items) = {
+        let st = state_rc.borrow();
+        let snapshot: Vec<(u64, String, PathBuf, String, f64, u64, DownloadStatus)> = st
+            .downloads
+            .iter()
+            .rev()
+            .map(|d| {
+                (
+                    d.id,
+                    d.filename.clone(),
+                    d.dest_path.clone(),
+                    d.url.clone(),
+                    d.progress,
+                    d.received_bytes,
+                    d.status.clone(),
+                )
+            })
+            .collect();
+        (
+            st.downloads_title_lbl,
+            st.downloads_clear_btn,
+            st.downloads_list_box,
+            snapshot,
+        )
+    };
+
+    let active_count = items
+        .iter()
+        .filter(|(_, _, _, _, _, _, s)| *s == DownloadStatus::Active)
+        .count();
+    let has_clearable = items
+        .iter()
+        .any(|(_, _, _, _, _, _, s)| *s != DownloadStatus::Active);
+
+    let title_text = if active_count > 0 {
+        format!("Downloads ({active_count} active)")
+    } else if !items.is_empty() {
+        format!("Downloads ({})", items.len())
+    } else {
+        "Downloads".to_string()
+    };
+    gtk_label_set_text(title_lbl as *mut GtkLabel, to_cstring(&title_text).as_ptr());
+    gtk_widget_set_sensitive(clear_btn, if has_clearable { G_TRUE } else { G_FALSE });
+
+    clear_container(list_box as *mut GtkContainer);
+
+    if items.is_empty() {
+        let empty_lbl = gtk_label_new(to_cstring("No downloads yet.").as_ptr());
+        add_css_class(empty_lbl, "muted-label");
+        gtk_widget_set_margin_top(empty_lbl, 24);
+        gtk_box_pack_start(list_box as *mut GtkBox, empty_lbl, G_FALSE, G_FALSE, 0);
+        gtk_widget_show_all(list_box);
+        return;
+    }
+
+    for (download_id, filename, dest_path, url, progress, received_bytes, status) in items {
+        let card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        add_css_class(card, "download-card");
+
+        // Top row: filename + action buttons
+        let top_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        let name_lbl = gtk_label_new(to_cstring(&filename).as_ptr());
+        gtk_label_set_xalign(name_lbl as *mut GtkLabel, 0.0);
+        gtk_label_set_ellipsize(name_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
+        gtk_widget_set_hexpand(name_lbl, G_TRUE);
+        add_css_class(name_lbl, "row-title");
+        gtk_box_pack_start(top_row as *mut GtkBox, name_lbl, G_TRUE, G_TRUE, 0);
+
+        match &status {
+            DownloadStatus::Active => {
+                let (cancel_btn, _) =
+                    make_icon_button("process-stop-symbolic", "Cancel download", 16);
+                connect_signal_owned(
+                    cancel_btn as gpointer,
+                    "clicked",
+                    Some(std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkButton, gpointer),
+                        unsafe extern "C" fn(),
+                    >(on_download_cancel_clicked)),
+                    DownloadCallbackCtx {
+                        state: Rc::clone(state_rc),
+                        download_id,
+                    },
+                );
+                gtk_box_pack_end(top_row as *mut GtkBox, cancel_btn, G_FALSE, G_FALSE, 0);
+            }
+            DownloadStatus::Finished => {
+                let (remove_btn, _) =
+                    make_icon_button("window-close-symbolic", "Remove from list", 16);
+                connect_signal_owned(
+                    remove_btn as gpointer,
+                    "clicked",
+                    Some(std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkButton, gpointer),
+                        unsafe extern "C" fn(),
+                    >(on_download_remove_clicked)),
+                    DownloadCallbackCtx {
+                        state: Rc::clone(state_rc),
+                        download_id,
+                    },
+                );
+
+                let folder_path = dest_path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| dest_path.clone());
+                let (folder_btn, _) =
+                    make_icon_button("folder-open-symbolic", "Open folder", 16);
+                connect_signal_owned(
+                    folder_btn as gpointer,
+                    "clicked",
+                    Some(std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkButton, gpointer),
+                        unsafe extern "C" fn(),
+                    >(on_download_open_path_clicked)),
+                    DownloadPathCtx { path: folder_path },
+                );
+
+                let (open_btn, _) =
+                    make_icon_button("document-open-symbolic", "Open file", 16);
+                connect_signal_owned(
+                    open_btn as gpointer,
+                    "clicked",
+                    Some(std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkButton, gpointer),
+                        unsafe extern "C" fn(),
+                    >(on_download_open_path_clicked)),
+                    DownloadPathCtx {
+                        path: dest_path.clone(),
+                    },
+                );
+
+                gtk_box_pack_end(top_row as *mut GtkBox, remove_btn, G_FALSE, G_FALSE, 0);
+                gtk_box_pack_end(top_row as *mut GtkBox, folder_btn, G_FALSE, G_FALSE, 0);
+                gtk_box_pack_end(top_row as *mut GtkBox, open_btn, G_FALSE, G_FALSE, 0);
+            }
+            DownloadStatus::Failed(_) | DownloadStatus::Cancelled => {
+                let (remove_btn, _) =
+                    make_icon_button("window-close-symbolic", "Remove from list", 16);
+                connect_signal_owned(
+                    remove_btn as gpointer,
+                    "clicked",
+                    Some(std::mem::transmute::<
+                        unsafe extern "C" fn(*mut GtkButton, gpointer),
+                        unsafe extern "C" fn(),
+                    >(on_download_remove_clicked)),
+                    DownloadCallbackCtx {
+                        state: Rc::clone(state_rc),
+                        download_id,
+                    },
+                );
+                gtk_box_pack_end(top_row as *mut GtkBox, remove_btn, G_FALSE, G_FALSE, 0);
+            }
+        }
+
+        gtk_box_pack_start(card as *mut GtkBox, top_row, G_FALSE, G_FALSE, 0);
+
+        if status == DownloadStatus::Active {
+            let pbar = gtk_progress_bar_new();
+            add_css_class(pbar, "download-progress");
+            gtk_widget_set_hexpand(pbar, G_TRUE);
+            gtk_progress_bar_set_fraction(pbar as *mut GtkProgressBar, progress.clamp(0.0, 1.0));
+            gtk_box_pack_start(card as *mut GtkBox, pbar, G_FALSE, G_FALSE, 0);
+        }
+
+        let size_text = format_bytes(received_bytes);
+        let status_line = match &status {
+            DownloadStatus::Active => {
+                let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
+                if pct > 0 {
+                    format!("{size_text} - {pct}%")
+                } else {
+                    format!("{size_text} - Downloading")
+                }
+            }
+            DownloadStatus::Finished => format!("{size_text} - Completed"),
+            DownloadStatus::Cancelled => "Cancelled".to_string(),
+            DownloadStatus::Failed(err) => {
+                if err.is_empty() {
+                    "Failed".to_string()
+                } else {
+                    format!("Failed: {err}")
+                }
+            }
+        };
+
+        let host = if url.is_empty() {
+            String::new()
+        } else {
+            extract_host_or_url(&url)
+        };
+        let detail_text = if host.is_empty() {
+            status_line
+        } else {
+            format!("{status_line} - {host}")
+        };
+
+        let status_lbl = gtk_label_new(to_cstring(&detail_text).as_ptr());
+        gtk_label_set_xalign(status_lbl as *mut GtkLabel, 0.0);
+        gtk_label_set_ellipsize(status_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
+        add_css_class(status_lbl, "muted-label");
+        gtk_box_pack_start(card as *mut GtkBox, status_lbl, G_FALSE, G_FALSE, 0);
+
+        gtk_box_pack_start(list_box as *mut GtkBox, card, G_FALSE, G_FALSE, 0);
+    }
+
+    gtk_widget_show_all(list_box);
+}
+
+unsafe extern "C" fn on_open_downloads_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    let popover = state_rc.borrow().menu_popover;
+    gtk_popover_popdown(popover as *mut GtkPopover);
+    open_downloads_page(state_rc);
+}
+
+unsafe extern "C" fn on_downloads_clear_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    {
+        let mut st = state_rc.borrow_mut();
+        st.downloads.retain_mut(|d| {
+            if d.status == DownloadStatus::Active {
+                true
+            } else {
+                if !d.download.is_null() {
+                    g_object_unref(d.download as gpointer);
+                    d.download = ptr::null_mut();
+                }
+                false
+            }
+        });
+    }
+    rebuild_downloads_page(state_rc);
+}
+
+unsafe extern "C" fn on_download_cancel_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let ctx = &*(data as *const DownloadCallbackCtx);
+    let dl_ptr = {
+        let st = ctx.state.borrow();
+        st.downloads
+            .iter()
+            .find(|d| d.id == ctx.download_id && d.status == DownloadStatus::Active)
+            .map(|d| d.download)
+            .unwrap_or(ptr::null_mut())
+    };
+    if !dl_ptr.is_null() {
+        webkit_download_cancel(dl_ptr);
+    }
+}
+
+unsafe extern "C" fn on_download_remove_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let ctx = &*(data as *const DownloadCallbackCtx);
+    let state = Rc::clone(&ctx.state);
+    let download_id = ctx.download_id;
+    {
+        let mut st = state.borrow_mut();
+        if let Some(pos) = st.downloads.iter().position(|d| d.id == download_id) {
+            let mut removed = st.downloads.remove(pos);
+            if !removed.download.is_null() {
+                g_object_unref(removed.download as gpointer);
+                removed.download = ptr::null_mut();
+            }
+        }
+    }
+    rebuild_downloads_page(&state);
+}
+
+unsafe extern "C" fn on_download_open_path_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let ctx = &*(data as *const DownloadPathCtx);
+    spawn_xdg_open(&ctx.path);
+}
+
+unsafe extern "C" fn on_download_started(
+    _context: *mut WebKitWebContext,
+    download: *mut WebKitDownload,
+    data: gpointer,
+) {
+    if download.is_null() || data.is_null() {
+        return;
+    }
+    let state_rc = &*(data as *const SharedState);
+
+    let req = webkit_download_get_request(download);
+    let url = if req.is_null() {
+        String::new()
+    } else {
+        from_c_str(webkit_uri_request_get_uri(req)).unwrap_or_default()
+    };
+    let initial_name = sanitize_download_filename("", &url);
+    let initial_dest = from_c_str(webkit_download_get_destination(download))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+
+    g_object_ref(download as gpointer);
+
+    let download_id = {
+        let mut st = state_rc.borrow_mut();
+        let id = st.next_download_id;
+        st.next_download_id += 1;
+        st.downloads.push(DownloadItem {
+            id,
+            download,
+            filename: initial_name,
+            dest_path: initial_dest,
+            url,
+            progress: 0.0,
+            received_bytes: 0,
+            status: DownloadStatus::Active,
+        });
+        id
+    };
+
+    connect_signal_owned(
+        download as gpointer,
+        "decide-destination",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut WebKitDownload, *const c_char, gpointer) -> gboolean,
+            unsafe extern "C" fn(),
+        >(on_download_decide_destination)),
+        DownloadCallbackCtx {
+            state: Rc::clone(state_rc),
+            download_id,
+        },
+    );
+    connect_signal_owned(
+        download as gpointer,
+        "received-data",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut WebKitDownload, guint64, gpointer),
+            unsafe extern "C" fn(),
+        >(on_download_received_data)),
+        DownloadCallbackCtx {
+            state: Rc::clone(state_rc),
+            download_id,
+        },
+    );
+    connect_signal_owned(
+        download as gpointer,
+        "failed",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut WebKitDownload, *mut GError, gpointer),
+            unsafe extern "C" fn(),
+        >(on_download_failed)),
+        DownloadCallbackCtx {
+            state: Rc::clone(state_rc),
+            download_id,
+        },
+    );
+    connect_signal_owned(
+        download as gpointer,
+        "finished",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut WebKitDownload, gpointer),
+            unsafe extern "C" fn(),
+        >(on_download_finished)),
+        DownloadCallbackCtx {
+            state: Rc::clone(state_rc),
+            download_id,
+        },
+    );
+
+    refresh_downloads_if_visible(state_rc, false);
+}
+
+unsafe extern "C" fn on_download_decide_destination(
+    download: *mut WebKitDownload,
+    suggested_filename: *const c_char,
+    data: gpointer,
+) -> gboolean {
+    if download.is_null() || data.is_null() {
+        return G_FALSE;
+    }
+    let ctx = &*(data as *const DownloadCallbackCtx);
+    let suggested = from_c_str(suggested_filename).unwrap_or_default();
+    let dir = resolve_downloads_dir();
+
+    let dest_path = {
+        let Ok(mut st) = ctx.state.try_borrow_mut() else {
+            return G_FALSE;
+        };
+        let fallback_url = st
+            .downloads
+            .iter()
+            .find(|d| d.id == ctx.download_id)
+            .map(|d| d.url.clone())
+            .unwrap_or_default();
+        let reserved: Vec<PathBuf> = st
+            .downloads
+            .iter()
+            .filter(|d| d.id != ctx.download_id && !d.dest_path.as_os_str().is_empty())
+            .map(|d| d.dest_path.clone())
+            .collect();
+        let clean_name = sanitize_download_filename(&suggested, &fallback_url);
+        let (final_name, final_path) = pick_unique_download_path(&dir, &clean_name, &reserved);
+        if let Some(item) = st.downloads.iter_mut().find(|d| d.id == ctx.download_id) {
+            item.filename = final_name;
+            item.dest_path = final_path.clone();
+        }
+        final_path
+    };
+
+    webkit_download_set_allow_overwrite(download, G_FALSE);
+    let c_dest = to_cstring(&dest_path.to_string_lossy());
+    webkit_download_set_destination(download, c_dest.as_ptr());
+
+    refresh_downloads_if_visible(&ctx.state, false);
+    G_TRUE
+}
+
+unsafe extern "C" fn on_download_received_data(
+    download: *mut WebKitDownload,
+    _data_length: guint64,
+    data: gpointer,
+) {
+    if download.is_null() || data.is_null() {
+        return;
+    }
+    let ctx = &*(data as *const DownloadCallbackCtx);
+    let progress = webkit_download_get_estimated_progress(download);
+    let received = webkit_download_get_received_data_length(download);
+    let dest = from_c_str(webkit_download_get_destination(download));
+
+    {
+        let Ok(mut st) = ctx.state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(item) = st.downloads.iter_mut().find(|d| d.id == ctx.download_id) {
+            item.progress = progress;
+            item.received_bytes = received;
+            if item.dest_path.as_os_str().is_empty() {
+                if let Some(d) = dest {
+                    item.dest_path = PathBuf::from(d);
+                }
+            }
+        }
+    }
+
+    refresh_downloads_if_visible(&ctx.state, true);
+}
+
+unsafe extern "C" fn on_download_failed(
+    _download: *mut WebKitDownload,
+    error: *mut GError,
+    data: gpointer,
+) {
+    if data.is_null() {
+        return;
+    }
+    let ctx = &*(data as *const DownloadCallbackCtx);
+    let status = if !error.is_null() && (*error).code == WEBKIT_DOWNLOAD_ERROR_CANCELLED_BY_USER {
+        DownloadStatus::Cancelled
+    } else if !error.is_null() {
+        let msg = from_c_str((*error).message).unwrap_or_else(|| "Download error".to_string());
+        DownloadStatus::Failed(msg)
+    } else {
+        DownloadStatus::Failed("Download error".to_string())
+    };
+
+    {
+        let Ok(mut st) = ctx.state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(item) = st.downloads.iter_mut().find(|d| d.id == ctx.download_id) {
+            item.status = status;
+        }
+    }
+
+    refresh_downloads_if_visible(&ctx.state, false);
+}
+
+unsafe extern "C" fn on_download_finished(download: *mut WebKitDownload, data: gpointer) {
+    if data.is_null() {
+        return;
+    }
+    let ctx = &*(data as *const DownloadCallbackCtx);
+    let received = if download.is_null() {
+        0
+    } else {
+        webkit_download_get_received_data_length(download)
+    };
+
+    {
+        let Ok(mut st) = ctx.state.try_borrow_mut() else {
+            return;
+        };
+        if let Some(item) = st.downloads.iter_mut().find(|d| d.id == ctx.download_id) {
+            if received > 0 {
+                item.received_bytes = received;
+            }
+            if item.status == DownloadStatus::Active {
+                item.progress = 1.0;
+                item.status = DownloadStatus::Finished;
+            }
+            if !item.download.is_null() {
+                g_object_unref(item.download as gpointer);
+                item.download = ptr::null_mut();
+            }
+        }
+    }
+
+    refresh_downloads_if_visible(&ctx.state, false);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn sanitize_filename_strips_paths_and_falls_back() {
+        assert_eq!(
+            sanitize_download_filename("../evil/report.pdf", "https://example.com/x"),
+            "report.pdf"
+        );
+        assert_eq!(
+            sanitize_download_filename("", "https://example.com/files/archive.tar.gz?token=1"),
+            "archive.tar.gz"
+        );
+        assert_eq!(sanitize_download_filename("..", "https://example.com/"), "download");
+    }
+
+    #[test]
+    fn pick_unique_download_path_deduplicates_files_and_reserved() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("rustfish_dl_test_{nanos}"));
+        fs::create_dir_all(&dir).unwrap();
+
+        let (name0, path0) = pick_unique_download_path(&dir, "notes.txt", &[]);
+        assert_eq!(name0, "notes.txt");
+        assert_eq!(path0, dir.join("notes.txt"));
+
+        fs::write(&path0, b"hello").unwrap();
+        let (name1, path1) = pick_unique_download_path(&dir, "notes.txt", &[]);
+        assert_eq!(name1, "notes (1).txt");
+        assert_eq!(path1, dir.join("notes (1).txt"));
+
+        let (name2, path2) =
+            pick_unique_download_path(&dir, "notes.txt", std::slice::from_ref(&path1));
+        assert_eq!(name2, "notes (2).txt");
+        assert_eq!(path2, dir.join("notes (2).txt"));
+
+        // Extensionless file
+        let readme = dir.join("README");
+        fs::write(&readme, b"doc").unwrap();
+        let (rname, rpath) = pick_unique_download_path(&dir, "README", &[]);
+        assert_eq!(rname, "README (1)");
+        assert_eq!(rpath, dir.join("README (1)"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn format_bytes_human_readable() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(1536), "1.5 KB");
+        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(format_bytes(2 * 1024 * 1024 * 1024), "2.00 GB");
+    }
+
+    #[test]
+    fn format_find_and_download_labels() {
+        assert_eq!(format_find_match_label(0, 1000), "No matches");
+        assert_eq!(format_find_match_label(12, 1000), "12 found");
+        assert_eq!(format_find_match_label(1000, 1000), "1000+ found");
+        assert_eq!(format_downloads_menu_label(0), "Downloads");
+        assert_eq!(format_downloads_menu_label(2), "Downloads (2 active)");
+    }
 }
