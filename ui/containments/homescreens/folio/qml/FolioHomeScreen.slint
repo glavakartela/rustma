@@ -1034,14 +1034,14 @@ export component FolioHomeScreen inherits Rectangle {
         easing: ease-out;
     }
 
-    animate drawer-progress { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate search-progress { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate settings-progress { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate page-pos { duration: root.live ? 0ms : 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate folder-page-pos { duration: root.live ? 0ms : 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate tab-pos { duration: root.live ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate expand-progress { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-    animate folder-progress { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate drawer-progress { duration: root.live ? 0ms : 380ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate search-progress { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate settings-progress { duration: root.live ? 0ms : 380ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate page-pos { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate folder-page-pos { duration: root.live ? 0ms : 340ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate tab-pos { duration: root.live ? 0ms : 320ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate expand-progress { duration: root.live ? 0ms : 380ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate folder-progress { duration: root.live ? 0ms : 360ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
 
     changed drawer-target => {
         root.drawer-progress = root.drawer-target;
@@ -1185,7 +1185,7 @@ export component FolioHomeScreen inherits Rectangle {
                 background: Theme.accent.transparentize(0.82);
                 border-width: 2px;
                 border-color: Theme.accent;
-                animate width, height { duration: 120ms; easing: ease-out; }
+                animate width, height { duration: 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
             }
 
             // Icons & resizable folders on the pages.
@@ -1205,8 +1205,8 @@ export component FolioHomeScreen inherits Rectangle {
                 private property <length> anim-col-x: item.column * root.cell-w;
                 private property <length> anim-row-y: item.row * root.cell-h;
                 animate anim-col-x, anim-row-y {
-                    duration: root.live ? 0ms : 260ms;
-                    easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                    duration: root.live ? 0ms : 320ms;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
                 }
 
                 // Support Slide (0), Fade (2), and Stack (3) page transition effects.
@@ -1219,7 +1219,8 @@ export component FolioHomeScreen inherits Rectangle {
                 width: self.eff-sc * root.cell-w;
                 height: self.eff-sr * root.cell-h;
                 background: transparent;
-                animate width, height { duration: (root.live || self.is-resizing-me) ? 0ms : 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate width, height { duration: (root.live || self.is-resizing-me) ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                animate opacity { duration: 180ms; easing: ease-out; }
                 transform-scale: root.page-transition-effect == 3 && self.rel > 0
                     ? 0.5 + self.prog * 0.5
                     : 1.0;

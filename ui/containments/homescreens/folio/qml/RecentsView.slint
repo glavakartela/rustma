@@ -37,8 +37,8 @@ export component RecentsView inherits Rectangle {
     private property <length> card-y: max(36px, (root.height - root.card-h) / 2 - 24px);
 
     animate pos {
-        duration: root.live ? 0ms : 260ms;
-        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+        duration: root.live ? 0ms : 340ms;
+        easing: cubic-bezier(0.16, 1, 0.3, 1);
     }
 
     changed count => {
@@ -103,23 +103,26 @@ export component RecentsView inherits Rectangle {
         }
     }
 
-    if root.windows.length == 0 : VerticalLayout {
+    if root.windows.length == 0 : Rectangle {
         x: 0px;
-        y: (root.height - self.preferred-height) / 2 - 20px + (1.0 - root.progress) * 28px;
+        y: (root.height - 104px) / 2 - 20px + (1.0 - root.progress) * 28px;
         width: parent.width;
-        spacing: 14px;
-        alignment: center;
+        height: 104px;
         opacity: root.progress;
 
         Image {
+            x: (parent.width - self.width) / 2;
+            y: 0px;
             source: root.icon-none;
             colorize: #ffffffd9;
             width: 64px;
             height: 64px;
             image-fit: contain;
-            horizontal-alignment: center;
         }
         Text {
+            x: 16px;
+            y: 78px;
+            width: parent.width - 32px;
             text: "No applications are running.";
             color: #ffffffd9;
             font-size: 16px;
@@ -161,10 +164,10 @@ export component RecentsView inherits Rectangle {
         background: transparent;
         opacity: root.progress * self.dismiss-opacity * (1.0 - min(1.0, abs(self.eff-lift) / (root.height * 0.6)));
         visible: abs(i - root.pos) < 2.2;
-        animate eff-lift { duration: self.dragging ? 0ms : 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate dismiss-scale { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate dismiss-opacity { duration: 240ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-        animate press-scale { duration: 140ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        animate eff-lift { duration: self.dragging ? 0ms : 300ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate dismiss-scale { duration: 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate dismiss-opacity { duration: 260ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        animate press-scale { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
         // header: app icon, title, close button
         Image {

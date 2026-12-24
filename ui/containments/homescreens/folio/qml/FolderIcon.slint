@@ -104,7 +104,7 @@ export component FolderIcon inherits Rectangle {
         height: parent.height;
         background: transparent;
         transform-scale: (root.pressed && !root.drag-active) ? 0.94 : 1.0;
-        animate transform-scale { duration: 100ms; easing: ease-out; }
+        animate transform-scale { duration: 150ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
 
         box := Rectangle {
             x: root.left-x;
@@ -118,8 +118,8 @@ export component FolderIcon inherits Rectangle {
             drop-shadow-color: #00000038;
 
             animate width, height {
-                duration: root.drag-active ? 0ms : 220ms;
-                easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                duration: root.drag-active ? 0ms : 280ms;
+                easing: cubic-bezier(0.16, 1, 0.3, 1);
             }
 
             // Clipped optical frosted-glass backdrop (blurred wallpaper slice + luminous specular glaze)
@@ -242,11 +242,11 @@ export component FolderIcon inherits Rectangle {
                     background: dta.pressed ? #ffffff33 : transparent;
 
                     animate x, y, width, height {
-                        duration: 240ms;
-                        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                        duration: 300ms;
+                        easing: cubic-bezier(0.16, 1, 0.3, 1);
                     }
                     animate opacity {
-                        duration: 180ms;
+                        duration: 200ms;
                         easing: ease-out;
                     }
 
@@ -289,11 +289,11 @@ export component FolderIcon inherits Rectangle {
                     border-color: #ffffff28;
 
                     animate x, y, width, height {
-                        duration: 240ms;
-                        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                        duration: 300ms;
+                        easing: cubic-bezier(0.16, 1, 0.3, 1);
                     }
                     animate opacity {
-                        duration: 180ms;
+                        duration: 200ms;
                         easing: ease-out;
                     }
 

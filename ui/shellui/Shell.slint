@@ -181,7 +181,7 @@ component BreezeSwitch inherits Rectangle {
         border-color: (sw-ta.has-hover || sw-ta.pressed)
             ? ShellState.accent
             : (ShellState.dark ? #565b61 : #8d969e);
-        animate x { duration: 120ms; easing: ease-out; }
+        animate x { duration: 180ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         animate border-color { duration: 100ms; }
     }
 
@@ -445,9 +445,9 @@ component MarqueeText inherits Rectangle {
     changed overflowing => { root.t = 0; }
 
     Timer {
-        interval: 33ms;
+        interval: 16ms;
         running: root.active && root.overflowing;
-        triggered => { root.t += 33; }
+        triggered => { root.t += 16; }
     }
 
     probe := Text {
@@ -926,7 +926,7 @@ export component ShellOverlay inherits Rectangle {
     }
 
     animate offset {
-        duration: root.dragging ? 0ms : 260ms;
+        duration: root.dragging ? 0ms : 340ms;
         easing: cubic-bezier(0.16, 1, 0.3, 1);
     }
 
