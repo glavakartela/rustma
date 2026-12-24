@@ -23,8 +23,9 @@ mod dispatch;
 mod preload;
 mod usap;
 
+use std::collections::HashMap;
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::io::{AsRawFd, RawFd};
@@ -68,6 +69,47 @@ fn default_socket_path() -> PathBuf {
     }
     let uid = unsafe { libc::getuid() };
     PathBuf::from(format!("/tmp/rustma-zygote-{uid}.sock"))
+}
+
+fn crashes_jsonl_path() -> PathBuf {
+    if let Ok(dir) = env::var("XDG_RUNTIME_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir).join("rustma-crashes.jsonl");
+        }
+    }
+    let uid = unsafe { libc::getuid() };
+    PathBuf::from(format!("/tmp/rustma-crashes-{uid}.jsonl"))
+}
+
+fn fatal_signal_name(sig: libc::c_int) -> Option<&'static str> {
+    match sig {
+        libc::SIGSEGV => Some("SIGSEGV"),
+        libc::SIGABRT => Some("SIGABRT"),
+        libc::SIGBUS => Some("SIGBUS"),
+        libc::SIGILL => Some("SIGILL"),
+        libc::SIGFPE => Some("SIGFPE"),
+        libc::SIGSYS => Some("SIGSYS"),
+        _ => None,
+    }
+}
+
+fn append_crash_record(app: &str, reason: &str, pid: libc::pid_t) {
+    let path = crashes_jsonl_path();
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if fs::metadata(&path).map(|m| m.len() > 64 * 1024).unwrap_or(false) {
+        let _ = fs::write(&path, b"");
+    }
+    let line = serde_json::json!({
+        "app": app,
+        "reason": reason,
+        "pid": pid,
+    })
+    .to_string();
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 fn install_signal_handlers() -> Result<(RawFd, RawFd), String> {
@@ -116,6 +158,7 @@ struct DaemonState {
     usap_enabled: bool,
     usap_slot: Option<UsapSlot>,
     usap_refill_at: Option<Instant>,
+    active_children: HashMap<libc::pid_t, (String, Instant)>,
     launches: u64,
     usap_launches: u64,
     total_spawn_us: u64,
@@ -145,6 +188,25 @@ impl DaemonState {
                     self.usap_slot = None;
                     if self.usap_enabled {
                         self.usap_refill_at = Some(Instant::now() + Duration::from_millis(200));
+                    }
+                    continue;
+                }
+            }
+            if let Some((app, started)) = self.active_children.remove(&pid) {
+                if dispatch::canonical_app_name(&app) == "__zygote_probe" {
+                    continue;
+                }
+                if libc::WIFSIGNALED(status) {
+                    let sig = libc::WTERMSIG(status);
+                    if let Some(sig_name) = fatal_signal_name(sig) {
+                        let reason = format!("Terminated by fatal signal {sig_name} ({sig})");
+                        append_crash_record(&app, &reason, pid);
+                    }
+                } else if libc::WIFEXITED(status) {
+                    let code = libc::WEXITSTATUS(status);
+                    if code != 0 && started.elapsed() < Duration::from_secs(3) {
+                        let reason = format!("Exited unexpectedly with status {code}");
+                        append_crash_record(&app, &reason, pid);
                     }
                 }
             }
@@ -200,11 +262,13 @@ impl DaemonState {
             return Err(format!("unsupported app '{}'", payload.app));
         }
 
+        let app_name = payload.app.clone();
         let start = Instant::now();
         if let Some(slot) = self.usap_slot.take() {
             match slot.dispatch(&payload) {
                 Ok(pid) => {
                     let us = start.elapsed().as_micros() as u64;
+                    self.active_children.insert(pid, (app_name, Instant::now()));
                     self.launches += 1;
                     self.usap_launches += 1;
                     self.total_spawn_us += us;
@@ -224,6 +288,7 @@ impl DaemonState {
 
         let pid = self.spawn_direct(payload, client_fd)?;
         let us = start.elapsed().as_micros() as u64;
+        self.active_children.insert(pid, (app_name, Instant::now()));
         self.launches += 1;
         self.total_spawn_us += us;
         self.last_spawn_us = us;
@@ -403,6 +468,7 @@ fn run_daemon(
         usap_enabled,
         usap_slot: None,
         usap_refill_at: None,
+        active_children: HashMap::new(),
         launches: 0,
         usap_launches: 0,
         total_spawn_us: 0,

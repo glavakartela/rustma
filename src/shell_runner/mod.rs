@@ -130,6 +130,9 @@ macro_rules! shell_glue {
                 Rc::new(RefCell::new(Vec::new()));
             let in_dev_sig: Rc<RefCell<Vec<shellbackend::AudioDevice>>> =
                 Rc::new(RefCell::new(Vec::new()));
+            let media_bus: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+            let last_media_art: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
+            let crash_poll_ticks: Rc<std::cell::Cell<u8>> = Rc::new(std::cell::Cell::new(0));
             let popup_timer = Rc::new(slint::Timer::default());
 
             let state = window.global::<ShellState>();
@@ -273,6 +276,30 @@ macro_rules! shell_glue {
             }
             {
                 let backend = backend.clone();
+                let media_bus = media_bus.clone();
+                state.on_media_play_pause(move || {
+                    let bus = media_bus.borrow().clone();
+                    backend.media_command(&bus, "PlayPause");
+                });
+            }
+            {
+                let backend = backend.clone();
+                let media_bus = media_bus.clone();
+                state.on_media_prev(move || {
+                    let bus = media_bus.borrow().clone();
+                    backend.media_command(&bus, "Previous");
+                });
+            }
+            {
+                let backend = backend.clone();
+                let media_bus = media_bus.clone();
+                state.on_media_next(move || {
+                    let bus = media_bus.borrow().clone();
+                    backend.media_command(&bus, "Next");
+                });
+            }
+            {
+                let backend = backend.clone();
                 let weak = window.as_weak();
                 state.on_power_action(move |action| {
                     if let Some(ui) = weak.upgrade() {
@@ -336,6 +363,9 @@ macro_rules! shell_glue {
                 let tile_signature = tile_signature.clone();
                 let out_dev_sig = out_dev_sig.clone();
                 let in_dev_sig = in_dev_sig.clone();
+                let media_bus = media_bus.clone();
+                let last_media_art = last_media_art.clone();
+                let crash_poll_ticks = crash_poll_ticks.clone();
                 let last_pal = last_pal.clone();
                 let home_size = home_size.clone();
                 timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
@@ -504,6 +534,33 @@ macro_rules! shell_glue {
                             }
                             None => state.set_battery_text("".into()),
                         }
+
+                        // Sync MPRIS2 media player state into Quick Settings
+                        *media_bus.borrow_mut() = snap.media.bus_name.clone();
+                        state.set_media_active(snap.media.active);
+                        state.set_media_playing(snap.media.playing);
+                        state.set_media_title(snap.media.title.clone().into());
+                        state.set_media_artist(snap.media.artist.clone().into());
+                        state.set_media_player(snap.media.player_name.clone().into());
+                        if !snap.media.active || snap.media.art_url.is_empty() {
+                            if !last_media_art.borrow().is_empty() {
+                                last_media_art.borrow_mut().clear();
+                                state.set_media_art(slint::Image::default());
+                            }
+                        } else if *last_media_art.borrow() != snap.media.art_url {
+                            *last_media_art.borrow_mut() = snap.media.art_url.clone();
+                            state.set_media_art(load_media_art(&snap.media.art_url));
+                        }
+                    }
+
+                    // Drain COW-forked crash reports from rustma-zygote periodically (~600ms)
+                    let tick = crash_poll_ticks.get().wrapping_add(1);
+                    crash_poll_ticks.set(tick);
+                    if tick % 4 == 0 {
+                        for (app, reason) in plasma_mobile::zygote::drain_crash_reports() {
+                            let summary = format!("{app} stopped unexpectedly");
+                            shellbackend::report_app_error(&app, &summary, &reason);
+                        }
                     }
 
                     while let Ok(event) = backend.events.try_recv() {
@@ -548,7 +605,7 @@ macro_rules! shell_glue {
                 });
             }
 
-            Box::new((timer, backend, popup_timer, icons, tiles, notifs, out_devs, in_devs, entries, tile_signature, out_dev_sig, in_dev_sig))
+            Box::new((timer, backend, popup_timer, icons, tiles, notifs, out_devs, in_devs, entries, tile_signature, out_dev_sig, in_dev_sig, media_bus, last_media_art, crash_poll_ticks))
         }
     };
 }
@@ -1196,6 +1253,60 @@ pub(crate) fn load_shell_icons(ic: &mut shellbackend::IconCache, state: &overlay
     state.set_icon_user(ic.load_px(&["user-identity", "avatar-default"], true, 44));
     state.set_icon_settings(ic.load_px(&["configure", "settings-configure", "preferences-system"], true, 16));
     state.set_icon_mic_osd(ic.load_px(&["microphone-sensitivity-high", "audio-input-microphone"], true, 22));
+    state.set_icon_media_prev(ic.load_px(&["media-skip-backward", "media-seek-backward"], true, 18));
+    state.set_icon_media_play(ic.load_px(&["media-playback-start"], true, 18));
+    state.set_icon_media_pause(ic.load_px(&["media-playback-pause"], true, 18));
+    state.set_icon_media_next(ic.load_px(&["media-skip-forward", "media-seek-forward"], true, 18));
+    state.set_icon_media_fallback(ic.load_px(&["audio-x-generic", "audio-volume-high"], true, 24));
+}
+
+fn decode_file_url(url: &str) -> Option<PathBuf> {
+    let raw = if let Some(rest) = url.strip_prefix("file://localhost") {
+        rest
+    } else if let Some(rest) = url.strip_prefix("file://") {
+        rest
+    } else if url.starts_with('/') {
+        url
+    } else {
+        return None;
+    };
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).ok();
+            if let Some(val) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(val);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    let path = PathBuf::from(decoded);
+    path.is_file().then_some(path)
+}
+
+fn load_media_art(art_url: &str) -> slint::Image {
+    let Some(path) = decode_file_url(art_url) else {
+        return slint::Image::default();
+    };
+    let Ok(img) = image::open(&path) else {
+        return slint::Image::default();
+    };
+    let rgba = img
+        .resize_to_fill(48, 48, image::imageops::FilterType::Triangle)
+        .into_rgba8();
+    slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            rgba.as_raw(),
+            rgba.width(),
+            rgba.height(),
+        ),
+    )
 }
 
 /// Area-averaging downscale so the longest edge is at most `cap` (no-op if already smaller).
@@ -1235,6 +1346,7 @@ pub(crate) fn shrink_rgba(width: u32, height: u32, rgba: Vec<u8>, cap: u32) -> (
 /// Metadata extracted from a `.desktop` file's `[Desktop Entry]` group.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DesktopMeta {
+    pub(crate) name: String,
     pub(crate) categories: Vec<&'static str>,
     pub(crate) generic_name: String,
     pub(crate) comment: String,
@@ -1277,6 +1389,7 @@ pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
         let key = key.trim();
         let value = value.trim();
         match key {
+            "Name" if meta.name.is_empty() => meta.name = value.to_owned(),
             "Categories" if raw_categories.is_empty() => {
                 raw_categories = value
                     .split(';')
@@ -1407,7 +1520,55 @@ pub(crate) fn prewarm_desktop_entry(storage_id: &str) {
     });
 }
 
+fn fatal_signal_name(sig: i32) -> Option<&'static str> {
+    match sig {
+        libc::SIGSEGV => Some("SIGSEGV"),
+        libc::SIGABRT => Some("SIGABRT"),
+        libc::SIGILL => Some("SIGILL"),
+        libc::SIGBUS => Some("SIGBUS"),
+        libc::SIGFPE => Some("SIGFPE"),
+        libc::SIGSYS => Some("SIGSYS"),
+        _ => None,
+    }
+}
+
+fn read_stderr_snippet(path: &Path, max_bytes: usize) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let Ok(mut file) = fs::File::open(path) else {
+        return String::new();
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if len == 0 {
+        return String::new();
+    }
+    if len > max_bytes as u64 {
+        let _ = file.seek(SeekFrom::Start(len - max_bytes as u64));
+    }
+    let mut buf = Vec::with_capacity(max_bytes.min(len as usize));
+    let _ = file.take(max_bytes as u64).read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+fn next_stderr_temp_path() -> PathBuf {
+    use std::sync::atomic::AtomicU64;
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    PathBuf::from(format!("/tmp/rustma-app-err-{pid}-{seq}-{nanos}.log"))
+}
+
 pub(crate) fn launch_desktop_entry(storage_id: &str) {
+    use std::os::unix::process::ExitStatusExt;
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -1416,6 +1577,14 @@ pub(crate) fn launch_desktop_entry(storage_id: &str) {
     let storage_id = storage_id.to_owned();
     std::thread::spawn(move || {
         let meta = desktop_meta_for(&storage_id);
+        let app_title = if !meta.name.is_empty() {
+            meta.name.clone()
+        } else {
+            storage_id
+                .strip_suffix(".desktop")
+                .unwrap_or(&storage_id)
+                .to_owned()
+        };
         if let Some(win_id) = crate::recents::find_window_for_app(
             &storage_id,
             &meta.exec_bin,
@@ -1446,15 +1615,59 @@ pub(crate) fn launch_desktop_entry(storage_id: &str) {
                 }
                 // Fast path 2: direct spawn in active session environment without
                 // `gio launch` subprocess overhead (used for external apps or when Zygote is off).
-                if Path::new(&spec.program).is_file() {
-                    if std::process::Command::new(&spec.program)
-                        .args(&spec.args)
-                        .stdin(std::process::Stdio::null())
-                        .stdout(std::process::Stdio::null())
-                        .stderr(std::process::Stdio::null())
-                        .spawn()
-                        .is_ok()
-                    {
+                let err_path = next_stderr_temp_path();
+                let stderr_stdio = fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(&err_path)
+                    .map(std::process::Stdio::from)
+                    .unwrap_or_else(|_| std::process::Stdio::null());
+                let launched_at = Instant::now();
+                match std::process::Command::new(&spec.program)
+                    .args(&spec.args)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(stderr_stdio)
+                    .spawn()
+                {
+                    Ok(mut child) => {
+                        let status_res = child.wait();
+                        let stderr_snippet = read_stderr_snippet(&err_path, 240);
+                        let _ = fs::remove_file(&err_path);
+                        if let Ok(status) = status_res {
+                            if let Some(sig) = status.signal() {
+                                if let Some(sig_name) = fatal_signal_name(sig) {
+                                    let summary = format!("{app_title} crashed ({sig_name})");
+                                    let detail = if stderr_snippet.is_empty() {
+                                        format!("Process terminated by signal {sig_name} ({sig}).")
+                                    } else {
+                                        stderr_snippet
+                                    };
+                                    shellbackend::report_app_error(&app_title, &summary, &detail);
+                                }
+                            } else if let Some(code) = status.code() {
+                                if code != 0 && launched_at.elapsed() < Duration::from_secs(4) {
+                                    let summary = format!("{app_title} exited unexpectedly (code {code})");
+                                    let detail = if stderr_snippet.is_empty() {
+                                        format!("Exited with status {code} shortly after launch.")
+                                    } else {
+                                        stderr_snippet
+                                    };
+                                    shellbackend::report_app_error(&app_title, &summary, &detail);
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    Err(err) => {
+                        let _ = fs::remove_file(&err_path);
+                        eprintln!("Could not spawn {} for {storage_id}: {err}", spec.program);
+                        shellbackend::report_app_error(
+                            &app_title,
+                            &format!("Failed to launch {app_title}"),
+                            &format!("Could not start {}: {err}", spec.program),
+                        );
                         return;
                     }
                 }
@@ -1464,9 +1677,19 @@ pub(crate) fn launch_desktop_entry(storage_id: &str) {
         if let Some(desktop_file) = find_desktop_file(&storage_id) {
             if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
                 eprintln!("Could not launch {storage_id}: {error}");
+                shellbackend::report_app_error(
+                    &app_title,
+                    &format!("Failed to launch {app_title}"),
+                    &error,
+                );
             }
         } else {
             eprintln!("Could not find desktop entry: {storage_id}");
+            shellbackend::report_app_error(
+                &app_title,
+                &format!("Application not found: {app_title}"),
+                &format!("Desktop entry '{storage_id}' could not be found."),
+            );
         }
     });
 }

@@ -141,6 +141,56 @@ pub fn socket_path() -> PathBuf {
     PathBuf::from(format!("/tmp/rustma-zygote-{uid}.sock"))
 }
 
+/// Path to the JSON-lines crash report file written synchronously by `rustma-zygote`.
+pub fn crashes_path() -> PathBuf {
+    if let Ok(dir) = env::var("XDG_RUNTIME_DIR") {
+        if !dir.is_empty() {
+            return PathBuf::from(dir).join("rustma-crashes.jsonl");
+        }
+    }
+    let uid = unsafe { libc::getuid() };
+    PathBuf::from(format!("/tmp/rustma-crashes-{uid}.jsonl"))
+}
+
+fn drain_crash_reports_from(path: &Path) -> Vec<(String, String)> {
+    let tmp_path = path.with_extension("jsonl.draining");
+    if fs::rename(path, &tmp_path).is_err() {
+        return Vec::new();
+    }
+    let contents = fs::read_to_string(&tmp_path).unwrap_or_default();
+    let _ = fs::remove_file(&tmp_path);
+
+    let mut out = Vec::new();
+    for line in contents.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            let app = val
+                .get("app")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            let reason = val
+                .get("reason")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if !app.is_empty() && !reason.is_empty() {
+                out.push((app.to_owned(), reason.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// Atomically reads and drains `$XDG_RUNTIME_DIR/rustma-crashes.jsonl`,
+/// returning `(app, reason)` pairs for crashed COW-forked apps.
+pub fn drain_crash_reports() -> Vec<(String, String)> {
+    drain_crash_reports_from(&crashes_path())
+}
+
 /// Finds the installed `rustma-zygote` executable.
 pub fn find_zygote_binary() -> Option<PathBuf> {
     let mut dirs = Vec::new();
@@ -384,5 +434,34 @@ mod tests {
         assert!(is_zygote_app("rustma-qmlkonsole"));
         assert!(!is_zygote_app("rustma-angelfish"));
         assert!(!is_zygote_app("firefox"));
+    }
+
+    #[test]
+    fn drain_crash_reports_reads_and_clears_jsonl() {
+        let dir = env::temp_dir().join(format!("rustma-zygote-drain-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("rustma-crashes.jsonl");
+        let _ = fs::remove_file(&path);
+
+        assert!(drain_crash_reports_from(&path).is_empty());
+
+        fs::write(
+            &path,
+            "{\"app\":\"rustma-kcalc\",\"reason\":\"SIGSEGV\",\"pid\":1234}\n\
+             not-json\n\
+             {\"app\":\"rustma-files\",\"reason\":\"Exited with code 1\",\"pid\":5678}\n",
+        )
+        .expect("write crash jsonl");
+
+        let reports = drain_crash_reports_from(&path);
+        assert_eq!(
+            reports,
+            vec![
+                ("rustma-kcalc".to_owned(), "SIGSEGV".to_owned()),
+                ("rustma-files".to_owned(), "Exited with code 1".to_owned()),
+            ]
+        );
+        assert!(drain_crash_reports_from(&path).is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

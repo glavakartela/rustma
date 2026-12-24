@@ -107,6 +107,22 @@ export global ShellState {
     in property <image> icon-settings;
     in property <string> user-name: "User";
 
+    // media player (MPRIS2)
+    in-out property <bool> media-active: false;
+    in-out property <bool> media-playing: false;
+    in-out property <string> media-title: "";
+    in-out property <string> media-artist: "";
+    in-out property <string> media-player: "";
+    in-out property <image> media-art;
+    in-out property <image> icon-media-prev;
+    in-out property <image> icon-media-play;
+    in-out property <image> icon-media-pause;
+    in-out property <image> icon-media-next;
+    in-out property <image> icon-media-fallback;
+    callback media-play-pause();
+    callback media-prev();
+    callback media-next();
+
     // Height of the screen the overlay window sits on (the overlay window itself is
     // only as tall as it needs to be: status strip, heads-up popup or the full screen).
     in property <length> screen-height: 0px;
@@ -851,7 +867,9 @@ export component ShellOverlay inherits Rectangle {
     private property <length> grid-h: root.rows * root.row-h;
     private property <length> brightness-bar-h: round(28 * root.ui-scale) * 1px;
     private property <length> brightness-h: ShellState.brightness-available ? round(38 * root.ui-scale) * 1px : 0px;
-    private property <length> full-h: root.pad-v + root.header-h + root.pad-v + root.grid-h + root.brightness-h + root.handle-h;
+    private property <length> media-card-h: round(60 * root.ui-scale) * 1px;
+    private property <length> media-h: ShellState.media-active ? (root.media-card-h + round(8 * root.ui-scale) * 1px) : 0px;
+    private property <length> full-h: root.pad-v + root.header-h + root.pad-v + root.grid-h + root.brightness-h + root.media-h + root.handle-h;
     private property <int> mini-count: clamp(floor(root.grid-w / (70px * root.ui-scale)), 5, 8);
     private property <length> popup-w: min(root.width - round(20 * root.ui-scale) * 1px, round(520 * root.ui-scale) * 1px);
     private property <length> popup-x: (root.width - root.popup-w) / 2;
@@ -1348,6 +1366,155 @@ export component ShellOverlay inherits Rectangle {
                 image-fit: contain;
                 x: parent.width - self.width - parent.side-pad;
                 y: (parent.height - self.height) / 2;
+            }
+        }
+
+        // MPRIS2 media player card
+        if ShellState.media-active : media-card := Rectangle {
+            private property <length> art-sz: round(44 * root.ui-scale) * 1px;
+            private property <length> btn-sz: round(34 * root.ui-scale) * 1px;
+            private property <length> play-sz: round(36 * root.ui-scale) * 1px;
+            private property <length> icon-sz: round(18 * root.ui-scale) * 1px;
+
+            x: root.grid-pad + root.tile-gap;
+            y: root.pad-v + root.header-h + root.pad-v + root.grid-h + root.brightness-h + round(4 * root.ui-scale) * 1px;
+            width: root.grid-w - root.tile-gap * 2;
+            height: root.media-card-h;
+            opacity: root.t * root.chrome-opacity;
+            visible: root.t > 0;
+            border-radius: ShellState.qs-tile-radius;
+            background: ShellState.card-bg;
+            border-width: 1px;
+            border-color: ShellState.border-color;
+            clip: true;
+
+            HorizontalLayout {
+                padding-left: round(8 * root.ui-scale) * 1px;
+                padding-right: round(8 * root.ui-scale) * 1px;
+                spacing: round(10 * root.ui-scale) * 1px;
+
+                // 44x44 rounded album art or symbolic fallback
+                Rectangle {
+                    width: media-card.art-sz;
+                    height: media-card.art-sz;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: ShellState.field-bg;
+                    border-width: 1px;
+                    border-color: ShellState.border-color;
+                    clip: true;
+
+                    if ShellState.media-art.width > 0 : Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: ShellState.media-art;
+                        image-fit: cover;
+                    }
+                    if ShellState.media-art.width == 0 : Image {
+                        width: round(24 * root.ui-scale) * 1px;
+                        height: round(24 * root.ui-scale) * 1px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        source: ShellState.icon-media-fallback;
+                        colorize: ShellState.secondary-text;
+                        image-fit: contain;
+                    }
+                }
+
+                // Track title + artist / player (ellipsized)
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: round(2 * root.ui-scale) * 1px;
+
+                    Text {
+                        text: ShellState.media-title != ""
+                            ? ShellState.media-title
+                            : (ShellState.media-player != "" ? ShellState.media-player : "Now Playing");
+                        color: ShellState.text-color;
+                        font-size: 12px * root.ui-scale;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: ShellState.media-artist != "" && ShellState.media-player != ""
+                            ? (ShellState.media-artist + " - " + ShellState.media-player)
+                            : (ShellState.media-artist != "" ? ShellState.media-artist : ShellState.media-player);
+                        color: ShellState.secondary-text;
+                        font-size: 10.5px * root.ui-scale;
+                        font-weight: 400;
+                        overflow: elide;
+                    }
+                }
+
+                // Previous / Play-Pause / Next touch controls
+                HorizontalLayout {
+                    spacing: round(4 * root.ui-scale) * 1px;
+                    alignment: end;
+
+                    Rectangle {
+                        width: media-card.btn-sz;
+                        height: media-card.btn-sz;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: self.width / 2;
+                        background: media-prev-ta.pressed ? ShellState.text-color.transparentize(0.84) : transparent;
+
+                        Image {
+                            source: ShellState.icon-media-prev;
+                            colorize: ShellState.text-color;
+                            width: media-card.icon-sz;
+                            height: media-card.icon-sz;
+                            image-fit: contain;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        media-prev-ta := TouchArea {
+                            clicked => { ShellState.media-prev(); }
+                        }
+                    }
+
+                    Rectangle {
+                        width: media-card.play-sz;
+                        height: media-card.play-sz;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: self.width / 2;
+                        background: media-play-ta.pressed ? ShellState.accent-pressed : ShellState.accent;
+
+                        Image {
+                            source: ShellState.media-playing ? ShellState.icon-media-pause : ShellState.icon-media-play;
+                            colorize: ShellState.on-accent;
+                            width: media-card.icon-sz;
+                            height: media-card.icon-sz;
+                            image-fit: contain;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        media-play-ta := TouchArea {
+                            clicked => { ShellState.media-play-pause(); }
+                        }
+                    }
+
+                    Rectangle {
+                        width: media-card.btn-sz;
+                        height: media-card.btn-sz;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: self.width / 2;
+                        background: media-next-ta.pressed ? ShellState.text-color.transparentize(0.84) : transparent;
+
+                        Image {
+                            source: ShellState.icon-media-next;
+                            colorize: ShellState.text-color;
+                            width: media-card.icon-sz;
+                            height: media-card.icon-sz;
+                            image-fit: contain;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        media-next-ta := TouchArea {
+                            clicked => { ShellState.media-next(); }
+                        }
+                    }
+                }
             }
         }
 

@@ -10,10 +10,12 @@
 
 use std::collections::HashMap;
 use std::env;
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::OnceLock;
 
 static KEYBOARD_PANEL_VISIBLE: AtomicBool = AtomicBool::new(false);
 
@@ -55,6 +57,17 @@ pub struct AudioDevice {
     pub default: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MediaInfo {
+    pub active: bool,
+    pub playing: bool,
+    pub bus_name: String,
+    pub player_name: String,
+    pub title: String,
+    pub artist: String,
+    pub art_url: String,
+}
+
 #[derive(Clone, Default)]
 pub struct Snapshot {
     pub tiles: Vec<TileState>,
@@ -72,6 +85,7 @@ pub struct Snapshot {
     pub brightness: Option<f32>,
     pub dark: bool,
     pub autohide: bool,
+    pub media: MediaInfo,
 }
 
 pub enum NotifEvent {
@@ -85,6 +99,131 @@ pub enum NotifEvent {
         transient: bool,
     },
     Close(u32),
+}
+
+struct ErrorNotifBus {
+    tx: Option<Sender<NotifEvent>>,
+    pending: Vec<NotifEvent>,
+}
+
+static ERROR_NOTIF_BUS: OnceLock<Mutex<ErrorNotifBus>> = OnceLock::new();
+static INTERNAL_NOTIF_ID: AtomicU32 = AtomicU32::new(0x7000_0000);
+
+fn error_notif_bus() -> &'static Mutex<ErrorNotifBus> {
+    ERROR_NOTIF_BUS.get_or_init(|| {
+        Mutex::new(ErrorNotifBus {
+            tx: None,
+            pending: Vec::new(),
+        })
+    })
+}
+
+fn install_error_notif_sender(tx: Sender<NotifEvent>) {
+    if let Ok(mut bus) = error_notif_bus().lock() {
+        for event in bus.pending.drain(..) {
+            let _ = tx.send(event);
+        }
+        bus.tx = Some(tx);
+    }
+}
+
+fn crashes_log_path() -> PathBuf {
+    let base = env::var_os("XDG_STATE_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    base.join("rustma").join("crashes.log")
+}
+
+fn format_local_timestamp() -> String {
+    let secs = unix_time() as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    let ok = unsafe { !libc::localtime_r(&secs, &mut tm).is_null() };
+    if ok {
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec,
+        )
+    } else {
+        format!("{secs}")
+    }
+}
+
+fn append_crash_log_at(path: &Path, app_name: &str, summary: &str, detail: &str) {
+    const MAX_LOG_BYTES: u64 = 128 * 1024;
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let needs_truncate = fs::metadata(path)
+        .map(|m| m.len() > MAX_LOG_BYTES)
+        .unwrap_or(false);
+    let open_res = if needs_truncate {
+        OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(path)
+    } else {
+        OpenOptions::new().create(true).append(true).open(path)
+    };
+    if let Ok(mut file) = open_res {
+        let ts = format_local_timestamp();
+        let clean = |s: &str| s.replace(['\r', '\n'], " ").trim().to_owned();
+        let app_c = clean(app_name);
+        let sum_c = clean(summary);
+        let det_c = clean(detail);
+        let _ = if det_c.is_empty() {
+            writeln!(file, "[{ts}] [{app_c}] {sum_c}")
+        } else {
+            writeln!(file, "[{ts}] [{app_c}] {sum_c}: {det_c}")
+        };
+    }
+}
+
+/// Reports an application launch failure or crash: appends a timestamped line
+/// to `~/.local/state/rustma/crashes.log` and enqueues an immediate native
+/// shell notification with icon `dialog-error`.
+pub fn report_app_error(app_name: &str, summary: &str, detail: &str) {
+    let app = if app_name.trim().is_empty() {
+        "Rustma"
+    } else {
+        app_name.trim()
+    };
+    let summary_text = if summary.trim().is_empty() {
+        "Application error"
+    } else {
+        summary.trim()
+    };
+    let detail_text = detail.trim();
+
+    append_crash_log_at(&crashes_log_path(), app, summary_text, detail_text);
+
+    let id = INTERNAL_NOTIF_ID.fetch_add(1, Ordering::Relaxed);
+    let event = NotifEvent::Show {
+        id,
+        app: app.to_owned(),
+        icon: "dialog-error".to_owned(),
+        desktop_entry: String::new(),
+        summary: summary_text.to_owned(),
+        body: detail_text.to_owned(),
+        transient: false,
+    };
+
+    if let Ok(mut bus) = error_notif_bus().lock() {
+        if let Some(ref tx) = bus.tx {
+            if let Err(mpsc::SendError(ev)) = tx.send(event) {
+                bus.pending.push(ev);
+            }
+        } else {
+            bus.pending.push(event);
+        }
+    }
 }
 
 struct Shared {
@@ -113,6 +252,7 @@ impl Backend {
         let (vol_tx, vol_rx) = mpsc::channel::<f32>();
         let (mic_vol_tx, mic_vol_rx) = mpsc::channel::<f32>();
         let (event_tx, event_rx) = mpsc::channel();
+        install_error_notif_sender(event_tx.clone());
 
         let shared = Arc::new(Shared {
             dnd: AtomicBool::new(flag("doNotDisturb", false)),
@@ -128,16 +268,19 @@ impl Backend {
 
         {
             let shared = shared.clone();
-            thread::spawn(move || loop {
-                let snapshot = probe(&shared);
-                if let Ok(mut last) = shared.last.lock() {
-                    *last = snapshot.clone();
+            thread::spawn(move || {
+                let mut mpris_conn: Option<zbus::blocking::Connection> = None;
+                loop {
+                    let snapshot = probe(&shared, &mut mpris_conn);
+                    if let Ok(mut last) = shared.last.lock() {
+                        *last = snapshot.clone();
+                    }
+                    if snap_tx.send(snapshot).is_err() {
+                        break;
+                    }
+                    let _ = wake_rx.recv_timeout(Duration::from_secs(3));
+                    while wake_rx.try_recv().is_ok() {}
                 }
-                if snap_tx.send(snapshot).is_err() {
-                    break;
-                }
-                let _ = wake_rx.recv_timeout(Duration::from_secs(3));
-                while wake_rx.try_recv().is_ok() {}
             });
         }
 
@@ -327,6 +470,45 @@ impl Backend {
         let action = action.to_owned();
         thread::spawn(move || {
             let _ = Command::new("systemctl").arg(action).status();
+        });
+    }
+
+    /// Invokes an MPRIS2 playback control method (`"PlayPause"`, `"Next"`, or `"Previous"`)
+    /// asynchronously on a background thread so the UI thread never blocks.
+    pub fn media_command(&self, bus_name: &str, method: &str) {
+        let method: &'static str = match method {
+            "PlayPause" => "PlayPause",
+            "Next" => "Next",
+            "Previous" => "Previous",
+            _ => return,
+        };
+        let target = if !bus_name.is_empty() {
+            bus_name.to_owned()
+        } else {
+            self.shared
+                .last
+                .lock()
+                .map(|s| s.media.bus_name.clone())
+                .unwrap_or_default()
+        };
+        if target.is_empty() {
+            return;
+        }
+        let shared = self.shared.clone();
+        thread::spawn(move || {
+            if let Ok(conn) = zbus::blocking::Connection::session() {
+                let _ = conn.call_method(
+                    Some(target.as_str()),
+                    "/org/mpris/MediaPlayer2",
+                    Some("org.mpris.MediaPlayer2.Player"),
+                    method,
+                    &(),
+                );
+            }
+            thread::sleep(Duration::from_millis(120));
+            if let Ok(sender) = shared.wake.lock() {
+                let _ = sender.send(());
+            }
         });
     }
 }
@@ -539,7 +721,7 @@ fn battery() -> Option<(u8, bool)> {
     None
 }
 
-fn probe(shared: &Shared) -> Snapshot {
+fn probe(shared: &Shared, mpris_conn: &mut Option<zbus::blocking::Connection>) -> Snapshot {
     let wifi_on = run("nmcli", &["radio", "wifi"])
         .map(|s| s.trim() == "enabled")
         .unwrap_or(false);
@@ -714,6 +896,8 @@ fn probe(shared: &Shared) -> Snapshot {
             vec!["network-modem", mobile_icon_name(modem.as_ref().map(|m| m.signal).unwrap_or(0)), "network-mobile"]),
     ];
 
+    let media = probe_mpris2(mpris_conn);
+
     Snapshot {
         autohide: autohide_enabled,
         tiles,
@@ -730,7 +914,187 @@ fn probe(shared: &Shared) -> Snapshot {
         input_devices,
         brightness,
         dark,
+        media,
     }
+}
+
+// ---------------------------------------------------------------------------
+// MPRIS2 Media Player probing
+// ---------------------------------------------------------------------------
+
+fn pretty_mpris_player_name(bus_name: &str) -> String {
+    let suffix = bus_name
+        .strip_prefix("org.mpris.MediaPlayer2.")
+        .unwrap_or(bus_name);
+    let base = suffix.split('.').next().unwrap_or(suffix);
+    let mut chars = base.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+fn value_as_string(val: &zbus::zvariant::Value<'_>) -> Option<String> {
+    match val {
+        zbus::zvariant::Value::Str(s) => Some(s.as_str().trim().to_owned()),
+        zbus::zvariant::Value::Value(inner) => value_as_string(inner),
+        _ => None,
+    }
+}
+
+fn value_as_artist(val: &zbus::zvariant::Value<'_>) -> Option<String> {
+    match val {
+        zbus::zvariant::Value::Str(s) => {
+            let t = s.as_str().trim();
+            if t.is_empty() { None } else { Some(t.to_owned()) }
+        }
+        zbus::zvariant::Value::Array(arr) => {
+            let parts: Vec<String> = arr
+                .iter()
+                .filter_map(value_as_string)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join(", "))
+            }
+        }
+        zbus::zvariant::Value::Value(inner) => value_as_artist(inner),
+        _ => None,
+    }
+}
+
+fn extract_mpris_metadata_value(val: &zbus::zvariant::Value<'_>) -> (String, String, String) {
+    match val {
+        zbus::zvariant::Value::Dict(dict) => {
+            let mut title = String::new();
+            let mut artist = String::new();
+            let mut art_url = String::new();
+            for (k, v) in dict.iter() {
+                if let Some(key) = value_as_string(k) {
+                    match key.as_str() {
+                        "xesam:title" => {
+                            if let Some(t) = value_as_string(v) {
+                                title = t;
+                            }
+                        }
+                        "xesam:artist" => {
+                            if let Some(a) = value_as_artist(v) {
+                                artist = a;
+                            }
+                        }
+                        "mpris:artUrl" => {
+                            if let Some(u) = value_as_string(v) {
+                                art_url = u;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            (title, artist, art_url)
+        }
+        zbus::zvariant::Value::Value(inner) => extract_mpris_metadata_value(inner),
+        _ => Default::default(),
+    }
+}
+
+fn query_mpris_player(
+    conn: &zbus::blocking::Connection,
+    bus_name: &str,
+) -> Option<MediaInfo> {
+    let props_msg = conn
+        .call_method(
+            Some(bus_name),
+            "/org/mpris/MediaPlayer2",
+            Some("org.freedesktop.DBus.Properties"),
+            "GetAll",
+            &("org.mpris.MediaPlayer2.Player",),
+        )
+        .ok()?;
+    let props: HashMap<String, zbus::zvariant::OwnedValue> =
+        props_msg.body().deserialize().ok()?;
+
+    let status = props
+        .get("PlaybackStatus")
+        .and_then(|v| value_as_string(v))
+        .unwrap_or_default();
+    let playing = match status.as_str() {
+        "Playing" => true,
+        "Paused" => false,
+        _ => return None,
+    };
+
+    let (title, artist, art_url) = props
+        .get("Metadata")
+        .map(|v| extract_mpris_metadata_value(v))
+        .unwrap_or_default();
+
+    let player_name = conn
+        .call_method(
+            Some(bus_name),
+            "/org/mpris/MediaPlayer2",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.mpris.MediaPlayer2", "Identity"),
+        )
+        .ok()
+        .and_then(|m| m.body().deserialize::<zbus::zvariant::OwnedValue>().ok())
+        .and_then(|v| value_as_string(&v))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| pretty_mpris_player_name(bus_name));
+
+    Some(MediaInfo {
+        active: true,
+        playing,
+        bus_name: bus_name.to_owned(),
+        player_name,
+        title,
+        artist,
+        art_url,
+    })
+}
+
+fn probe_mpris2(conn_slot: &mut Option<zbus::blocking::Connection>) -> MediaInfo {
+    if conn_slot.is_none() {
+        *conn_slot = zbus::blocking::Connection::session().ok();
+    }
+    let Some(conn) = conn_slot.as_ref() else {
+        return MediaInfo::default();
+    };
+    let names_msg = match conn.call_method(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        Some("org.freedesktop.DBus"),
+        "ListNames",
+        &(),
+    ) {
+        Ok(msg) => msg,
+        Err(_) => {
+            *conn_slot = None;
+            return MediaInfo::default();
+        }
+    };
+    let Ok(names) = names_msg.body().deserialize::<Vec<String>>() else {
+        return MediaInfo::default();
+    };
+
+    let mut paused: Option<MediaInfo> = None;
+    for name in names {
+        if !name.starts_with("org.mpris.MediaPlayer2.") {
+            continue;
+        }
+        if let Some(info) = query_mpris_player(conn, &name) {
+            if info.playing {
+                return info;
+            }
+            if paused.is_none() {
+                paused = Some(info);
+            }
+        }
+    }
+    paused.unwrap_or_default()
 }
 
 fn parse_wpctl_volume(s: &str) -> Option<(u8, bool)> {
@@ -1252,6 +1616,8 @@ fn find_icon(name: &str, dark: bool, px: u32) -> Option<PathBuf> {
     let symbolic = format!("{name}-symbolic");
     crate::icontheme::find(name, crate::icontheme::MONO_CONTEXTS, px, &themes)
         .or_else(|| crate::icontheme::find(&symbolic, crate::icontheme::MONO_CONTEXTS, px, &themes))
+        .or_else(|| crate::icontheme::find(&symbolic, &["mimetypes"], px, &themes))
+        .or_else(|| crate::icontheme::find(name, &["mimetypes"], px, &themes))
         .or_else(|| crate::icontheme::find(name, &["places"], px, &themes))
         .or_else(|| crate::icontheme::find(&symbolic, &["places"], px, &themes))
 }
@@ -1443,5 +1809,32 @@ Audio
             AudioDevice { id: 1, name: "alsa_input.pci-0000_00_1f.3.analog-stereo".into(), default: false },
             AudioDevice { id: 3, name: "alsa_input.usb-Headset.mono".into(), default: true },
         ]);
+    }
+
+    #[test]
+    fn pretty_mpris_player_name_strips_prefix_and_instance() {
+        assert_eq!(pretty_mpris_player_name("org.mpris.MediaPlayer2.spotify"), "Spotify");
+        assert_eq!(pretty_mpris_player_name("org.mpris.MediaPlayer2.vlc.instance42"), "Vlc");
+    }
+
+    #[test]
+    fn append_crash_log_writes_single_line_and_truncates_over_limit() {
+        let dir = env::temp_dir().join(format!("rustma-crashlog-test-{}", std::process::id()));
+        let log = dir.join("crashes.log");
+        let _ = fs::remove_file(&log);
+
+        append_crash_log_at(&log, "TestApp", "Launch failed", "line1\nline2");
+        let content = fs::read_to_string(&log).expect("read log");
+        assert!(content.contains("[TestApp] Launch failed: line1 line2"));
+        assert_eq!(content.lines().count(), 1);
+
+        // Over 128 KB triggers truncation before writing the new line.
+        fs::write(&log, vec![b'x'; 130 * 1024]).expect("write big log");
+        append_crash_log_at(&log, "TestApp", "After truncate", "ok");
+        let content2 = fs::read_to_string(&log).expect("read truncated log");
+        assert!(content2.len() < 1024);
+        assert!(content2.contains("After truncate: ok"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
