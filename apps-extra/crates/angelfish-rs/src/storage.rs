@@ -543,8 +543,39 @@ const DEFAULT_TOP_SITES: [(&str, &str); 8] = [
     ("Rust", "https://www.rust-lang.org"),
 ];
 
-/// Renders the `about:home` start page with real website favicons, clean typography,
-/// and responsive mobile/tablet/desktop layout.
+const RUSTFISH_LOGO_PNG: &[u8] = include_bytes!("../assets/rustfish-logo-96.png");
+
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn rustfish_logo_data_uri() -> &'static str {
+    static URI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    URI.get_or_init(|| format!("data:image/png;base64,{}", base64_encode(RUSTFISH_LOGO_PNG)))
+}
+
+/// Renders the `about:home` start page with the RustFish logo, real website favicons,
+/// clean typography, and smartphone-first responsive layout.
 pub fn render_home_page(
     bookmarks: &[Bookmark],
     history: &[HistoryEntry],
@@ -553,9 +584,10 @@ pub fn render_home_page(
 ) -> String {
     let (action, param) = settings.search_engine.form_action_and_param();
     let engine_name = settings.search_engine.display_name();
-    let accent = if is_private { "#a569bd" } else { "#3daee9" };
+    let accent = if is_private { "#a569bd" } else { "#e05a2b" };
+    let logo_uri = rustfish_logo_data_uri();
     let subtitle = if is_private {
-        "Private tab — history and site data are cleared when closed"
+        "Private tab. History and site data are cleared when closed."
     } else {
         ""
     };
@@ -651,9 +683,11 @@ pub fn render_home_page(
     margin-bottom: 18px;
   }}
   .brand-mark {{
-    width: 34px;
-    height: 34px;
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
     flex-shrink: 0;
+    display: block;
   }}
   .brand-name {{
     font-size: 24px;
@@ -844,18 +878,67 @@ pub fn render_home_page(
     text-overflow: ellipsis;
     margin-top: 1px;
   }}
+  @media (max-width: 560px) {{
+    body {{
+      padding: 18px 14px 28px;
+    }}
+    .hero {{
+      margin-bottom: 20px;
+    }}
+    .brand-row {{
+      gap: 10px;
+      margin-bottom: 14px;
+    }}
+    .brand-mark {{
+      width: 38px;
+      height: 38px;
+    }}
+    .brand-name {{
+      font-size: 21px;
+    }}
+    .search-form {{
+      border-radius: 12px;
+      padding: 4px 5px 4px 12px;
+    }}
+    .search-input {{
+      height: 40px;
+      font-size: 16px;
+    }}
+    .search-btn {{
+      height: 38px;
+      padding: 0 14px;
+    }}
+    .section {{
+      margin-top: 22px;
+    }}
+    .pin-grid {{
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px 6px;
+    }}
+    .pin-icon-box {{
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+    }}
+    .site-logo {{
+      width: 26px;
+      height: 26px;
+    }}
+    .pin-label {{
+      font-size: 11.5px;
+    }}
+    .recent-list {{
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }}
+  }}
 </style>
 </head>
 <body>
   <main class="wrap">
     <header class="hero">
       <div class="brand-row">
-        <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <rect width="36" height="36" rx="10" fill="{accent}" fill-opacity="0.16"/>
-          <circle cx="18" cy="18" r="10.5" stroke="{accent}" stroke-width="2"/>
-          <ellipse cx="18" cy="18" rx="4.8" ry="10.5" stroke="{accent}" stroke-width="1.6"/>
-          <line x1="7.8" y1="18" x2="28.2" y2="18" stroke="{accent}" stroke-width="1.6"/>
-        </svg>
+        <img class="brand-mark" src="{logo_uri}" alt="RustFish">
         <h1 class="brand-name">RustFish</h1>
       </div>
       {subtitle_html}

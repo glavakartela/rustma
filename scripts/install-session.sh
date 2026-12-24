@@ -117,6 +117,10 @@ fi
 # Plasma logos in the shell UI.
 install -m 0644 "$ROOT/ui/assets/plasma-mobile-rust-logo-256.png" \
     "$ICON_DIR/plasma-mobile-rust.png"
+if [[ -f "$ROOT/assets/icons/org.rustma.angelfish.png" ]]; then
+    install -m 0644 "$ROOT/assets/icons/org.rustma.angelfish.png" \
+        "$ICON_DIR/org.rustma.angelfish.png"
+fi
 
 # Keep the helper launch scripts next to the installed binaries. They fall
 # back to PATH and /usr/lib/rustma when no source checkout is present.
@@ -186,7 +190,7 @@ DESKTOP
 
 # Write clean desktop entries pointing to $BIN_DIR for all Rustma apps.
 write_app_desktop org.rustma.settings         "Rustma Settings" "System Settings"        "org.rustma.settings"    "plasma-settings"         ""   "Settings;System;"
-write_app_desktop org.rustma.angelfish        "RustFish"        "Web Browser"            "internet-web-browser"   "rustma-angelfish"        "%U" "Network;WebBrowser;" "text/html;x-scheme-handler/http;x-scheme-handler/https;"
+write_app_desktop org.rustma.angelfish        "RustFish"        "Web Browser"            "org.rustma.angelfish"   "rustma-angelfish"        "%U" "Network;WebBrowser;" "text/html;x-scheme-handler/http;x-scheme-handler/https;"
 write_app_desktop org.rustma.qmlkonsole       "Rustsole"        "Terminal"               "org.rustma.qmlkonsole"  "rustma-qmlkonsole"       ""   "System;TerminalEmulator;"
 write_app_desktop org.rustma.dolphin          "Rustphin"        "File Manager"           "org.rustma.dolphin"     "rustma-dolphin"          "%u" "System;FileManager;" "inode/directory;"
 write_app_desktop org.rustma.files            "RustFiles"       "Mobile Files"           "org.rustma.files"       "rustma-files"            ""   "System;FileManager;"

@@ -56,8 +56,15 @@ pub const GTK_POLICY_AUTOMATIC: gint = 1;
 pub const GTK_POLICY_NEVER: gint = 2;
 
 pub const GTK_STACK_TRANSITION_TYPE_NONE: gint = 0;
+pub const GTK_STACK_TRANSITION_TYPE_CROSSFADE: gint = 1;
 pub const GTK_STYLE_PROVIDER_PRIORITY_APPLICATION: guint = 600;
 pub const PANGO_ELLIPSIZE_END: gint = 3;
+
+pub const GTK_ICON_SIZE_MENU: gint = 1;
+pub const GTK_ICON_SIZE_LARGE_TOOLBAR: gint = 3;
+pub const GTK_ICON_SIZE_BUTTON: gint = 4;
+
+pub const GTK_INPUT_PURPOSE_URL: gint = 5;
 
 // GDK modifiers and key symbols
 pub const GDK_SHIFT_MASK: guint = 1 << 0;
@@ -148,6 +155,10 @@ pub struct GtkEditable {
 }
 #[repr(C)]
 pub struct GtkLabel {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct GtkImage {
     _private: [u8; 0],
 }
 #[repr(C)]
@@ -350,6 +361,11 @@ extern "C" {
     pub fn gtk_window_set_modal(window: *mut GtkWindow, modal: gboolean);
     pub fn gtk_window_set_position(window: *mut GtkWindow, position: gint);
     pub fn gtk_window_set_icon_name(window: *mut GtkWindow, name: *const c_char);
+    pub fn gtk_window_set_icon_from_file(
+        window: *mut GtkWindow,
+        filename: *const c_char,
+        err: *mut *mut GError,
+    ) -> gboolean;
 
     // GTK Widget
     pub fn gtk_widget_show(widget: *mut GtkWidget);
@@ -391,6 +407,7 @@ extern "C" {
         padding: guint,
     );
     pub fn gtk_box_reorder_child(box_: *mut GtkBox, child: *mut GtkWidget, position: gint);
+    pub fn gtk_box_set_homogeneous(box_: *mut GtkBox, homogeneous: gboolean);
 
     // GTK Stack
     pub fn gtk_stack_new() -> *mut GtkWidget;
@@ -400,12 +417,20 @@ extern "C" {
         name: *const c_char,
     );
     pub fn gtk_stack_set_visible_child(stack: *mut GtkStack, child: *mut GtkWidget);
+    pub fn gtk_stack_set_visible_child_name(stack: *mut GtkStack, name: *const c_char);
+    pub fn gtk_stack_get_visible_child_name(stack: *mut GtkStack) -> *const c_char;
     pub fn gtk_stack_set_transition_type(stack: *mut GtkStack, transition: gint);
 
-    // GTK Buttons, Entry, Label, Separator, ProgressBar, Popover, ScrolledWindow, ComboBox
+    // GTK Buttons, Images, Entry, Label, Separator, ProgressBar, Popover, ScrolledWindow, ComboBox
+    pub fn gtk_button_new() -> *mut GtkWidget;
     pub fn gtk_button_new_with_label(label: *const c_char) -> *mut GtkWidget;
     pub fn gtk_button_set_label(button: *mut GtkButton, label: *const c_char);
+    pub fn gtk_button_set_image(button: *mut GtkButton, image: *mut GtkWidget);
+    pub fn gtk_button_set_always_show_image(button: *mut GtkButton, always_show: gboolean);
     pub fn gtk_button_set_relief(button: *mut GtkButton, relief: gint);
+    pub fn gtk_image_new_from_icon_name(icon_name: *const c_char, size: gint) -> *mut GtkWidget;
+    pub fn gtk_image_set_from_icon_name(image: *mut GtkImage, icon_name: *const c_char, size: gint);
+    pub fn gtk_image_set_pixel_size(image: *mut GtkImage, pixel_size: gint);
     pub fn gtk_check_button_new_with_label(label: *const c_char) -> *mut GtkWidget;
     pub fn gtk_toggle_button_set_active(
         toggle_button: *mut GtkToggleButton,
@@ -417,6 +442,8 @@ extern "C" {
     pub fn gtk_entry_get_text(entry: *mut GtkEntry) -> *const c_char;
     pub fn gtk_entry_set_text(entry: *mut GtkEntry, text: *const c_char);
     pub fn gtk_entry_set_placeholder_text(entry: *mut GtkEntry, text: *const c_char);
+    pub fn gtk_entry_set_width_chars(entry: *mut GtkEntry, n_chars: gint);
+    pub fn gtk_entry_set_input_purpose(entry: *mut GtkEntry, purpose: gint);
     pub fn gtk_editable_select_region(
         editable: *mut GtkEditable,
         start_pos: gint,

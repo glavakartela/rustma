@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! GTK3 + WebKit2GTK 4.1 multi-tab browser UI for RustFish.
+//! GTK3 + WebKit2GTK 4.1 smartphone-first multi-tab browser UI for RustFish.
 
 use crate::adblock;
 use crate::ffi::*;
@@ -12,6 +12,7 @@ use crate::storage::{
 use libc::{c_char, c_int};
 use std::cell::RefCell;
 use std::fs;
+use std::path::PathBuf;
 use std::ptr;
 use std::rc::Rc;
 
@@ -19,42 +20,42 @@ const MOBILE_BREAKPOINT_PX: gint = 700;
 
 const BREEZE_DARK_CSS: &str = r#"
 window, popover, dialog {
-    background-color: #1b1e23;
-    color: #eff0f1;
+    background-color: #14171c;
+    color: #eef1f5;
     font-family: "Noto Sans", sans-serif;
 }
 
-#nav-bar {
-    background-color: #232629;
-    border-top: 1px solid #31363b;
-    border-bottom: 1px solid #31363b;
-    padding: 6px;
+#nav-bar, .page-header {
+    background-color: #1d2128;
+    border-top: 1px solid #2c333e;
+    border-bottom: 1px solid #2c333e;
+    padding: 5px 6px;
 }
 
 #nav-bar.private-mode {
-    background-color: #281d33;
+    background-color: #261b30;
     border-top-color: #6c3483;
     border-bottom-color: #6c3483;
 }
 
-#url-entry {
-    background-color: #1b1e23;
-    color: #eff0f1;
-    border: 1px solid #3b424c;
-    border-radius: 10px;
+#url-entry, .search-entry {
+    background-color: #14171c;
+    color: #eef1f5;
+    border: 1px solid #353d49;
+    border-radius: 11px;
     padding: 6px 12px;
-    min-height: 26px;
+    min-height: 28px;
     font-size: 14px;
     caret-color: #3daee9;
 }
 
-#url-entry:focus {
+#url-entry:focus, .search-entry:focus {
     border-color: #3daee9;
     box-shadow: 0 0 0 1px #3daee9;
 }
 
 #url-entry.private-mode {
-    background-color: #1c1424;
+    background-color: #1a1222;
     border-color: #8e44ad;
 }
 
@@ -65,20 +66,18 @@ window, popover, dialog {
 
 button.nav-btn {
     background: transparent;
-    color: #eff0f1;
+    color: #eef1f5;
     border: 1px solid transparent;
-    border-radius: 9px;
-    min-width: 36px;
-    min-height: 36px;
-    padding: 0 8px;
-    font-size: 16px;
-    font-weight: 600;
+    border-radius: 10px;
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0 6px;
     box-shadow: none;
     text-shadow: none;
 }
 
 button.nav-btn:hover {
-    background-color: #31363b;
+    background-color: #2b313c;
 }
 
 button.nav-btn:active {
@@ -87,16 +86,41 @@ button.nav-btn:active {
 }
 
 button.nav-btn:disabled {
-    color: #5b626c;
+    opacity: 0.36;
+}
+
+button.quick-action-btn {
+    background-color: #14171c;
+    color: #eef1f5;
+    border: 1px solid #2c333e;
+    border-radius: 10px;
+    min-width: 44px;
+    min-height: 42px;
+    padding: 0 6px;
+    box-shadow: none;
+    text-shadow: none;
+}
+
+button.quick-action-btn:hover {
+    background-color: #2b313c;
+}
+
+button.quick-action-btn.bookmarked {
+    border-color: #3daee9;
+    color: #3daee9;
+}
+
+button.quick-action-btn:disabled {
+    opacity: 0.36;
 }
 
 button.tabs-btn {
-    background-color: #2c3138;
-    color: #eff0f1;
-    border: 2px solid #9ca3af;
-    border-radius: 8px;
+    background-color: #252b34;
+    color: #eef1f5;
+    border: 2px solid #93a0b0;
+    border-radius: 9px;
     min-width: 34px;
-    min-height: 32px;
+    min-height: 34px;
     padding: 0 6px;
     font-size: 13px;
     font-weight: 700;
@@ -119,7 +143,7 @@ progressbar#load-progress {
 }
 
 progressbar#load-progress trough {
-    background-color: #1b1e23;
+    background-color: #14171c;
     border: none;
     border-radius: 0;
     min-height: 3px;
@@ -133,35 +157,36 @@ progressbar#load-progress progress {
 }
 
 popover {
-    background-color: #232629;
-    border: 1px solid #3b424c;
-    border-radius: 12px;
-    padding: 8px;
+    background-color: #1d2128;
+    border: 1px solid #353d49;
+    border-radius: 14px;
+    padding: 10px;
 }
 
 button.menu-item-btn {
     background: transparent;
-    color: #eff0f1;
+    color: #eef1f5;
     border: none;
-    border-radius: 8px;
-    padding: 8px 12px;
-    min-height: 34px;
+    border-radius: 10px;
+    padding: 9px 10px;
+    min-height: 42px;
     font-size: 14px;
     box-shadow: none;
     text-shadow: none;
 }
 
 button.menu-item-btn:hover {
-    background-color: #31363b;
+    background-color: #2b313c;
 }
 
 button.accent-btn {
     background-color: #3daee9;
     color: #ffffff;
     border: none;
-    border-radius: 8px;
-    padding: 7px 12px;
-    min-height: 34px;
+    border-radius: 10px;
+    padding: 8px 12px;
+    min-height: 40px;
+    font-size: 13.5px;
     font-weight: 600;
     box-shadow: none;
     text-shadow: none;
@@ -175,9 +200,10 @@ button.private-btn {
     background-color: #7d3c98;
     color: #ffffff;
     border: none;
-    border-radius: 8px;
-    padding: 7px 12px;
-    min-height: 34px;
+    border-radius: 10px;
+    padding: 8px 12px;
+    min-height: 40px;
+    font-size: 13.5px;
     font-weight: 600;
     box-shadow: none;
     text-shadow: none;
@@ -188,70 +214,78 @@ button.private-btn:hover {
 }
 
 button.danger-btn {
-    background-color: #3b2427;
+    background-color: #382024;
     color: #f1948a;
     border: 1px solid #6e2c2f;
-    border-radius: 8px;
-    padding: 7px 12px;
-    min-height: 34px;
+    border-radius: 10px;
+    padding: 8px 12px;
+    min-height: 40px;
+    font-size: 13.5px;
     font-weight: 600;
     box-shadow: none;
     text-shadow: none;
 }
 
 button.danger-btn:hover {
-    background-color: #542d32;
+    background-color: #4d292f;
 }
 
 .tab-row, .drawer-row {
-    background-color: #1b1e23;
-    border: 1px solid #31363b;
-    border-radius: 10px;
-    padding: 6px;
+    background-color: #1d2128;
+    border: 1px solid #2c333e;
+    border-radius: 12px;
+    padding: 8px;
 }
 
 .tab-row-active {
-    background-color: #213442;
+    background-color: #1d3140;
     border: 1px solid #3daee9;
-    border-radius: 10px;
-    padding: 6px;
+    border-radius: 12px;
+    padding: 8px;
 }
 
 .tab-row-private {
-    background-color: #24192e;
+    background-color: #251a2f;
     border: 1px solid #8e44ad;
-    border-radius: 10px;
-    padding: 6px;
+    border-radius: 12px;
+    padding: 8px;
+}
+
+.row-title {
+    color: #eef1f5;
+    font-size: 14px;
+    font-weight: 600;
 }
 
 .muted-label {
-    color: #9ca3af;
-    font-size: 11px;
+    color: #93a0b0;
+    font-size: 12px;
 }
 
 .section-title {
-    color: #eff0f1;
+    color: #eef1f5;
     font-size: 16px;
     font-weight: 700;
 }
 
 checkbutton {
-    color: #eff0f1;
-    padding: 6px 8px;
+    color: #eef1f5;
+    padding: 8px 8px;
+    min-height: 40px;
     font-size: 14px;
 }
 
 combobox button {
-    background-color: #1b1e23;
-    color: #eff0f1;
-    border: 1px solid #3b424c;
-    border-radius: 8px;
+    background-color: #14171c;
+    color: #eef1f5;
+    border: 1px solid #353d49;
+    border-radius: 9px;
     padding: 4px 10px;
-    min-height: 32px;
+    min-height: 36px;
 }
 
 separator {
-    background-color: #31363b;
+    background-color: #2c333e;
     min-height: 1px;
 }
 "#;
@@ -277,19 +311,28 @@ struct BrowserState {
     data_manager: *mut WebKitWebsiteDataManager,
 
     window: *mut GtkWidget,
+    main_stack: *mut GtkWidget,
     root_vbox: *mut GtkWidget,
-    stack: *mut GtkWidget,
+    web_stack: *mut GtkWidget,
     progress_bar: *mut GtkWidget,
     nav_bar: *mut GtkWidget,
 
     back_btn: *mut GtkWidget,
     forward_btn: *mut GtkWidget,
     reload_btn: *mut GtkWidget,
+    reload_icon: *mut GtkWidget,
     url_entry: *mut GtkWidget,
     tabs_btn: *mut GtkWidget,
 
-    tabs_popover: *mut GtkWidget,
+    tabs_title_lbl: *mut GtkWidget,
     tabs_list_box: *mut GtkWidget,
+
+    drawer_title_lbl: *mut GtkWidget,
+    drawer_clear_btn: *mut GtkWidget,
+    drawer_search_entry: *mut GtkWidget,
+    drawer_list_box: *mut GtkWidget,
+    drawer_is_history: bool,
+
     menu_popover: *mut GtkWidget,
     menu_box: *mut GtkWidget,
 
@@ -297,6 +340,7 @@ struct BrowserState {
     active_tab_id: u64,
     next_tab_id: u64,
     is_bottom_bar: bool,
+    window_width: gint,
     updating_ui: bool,
 }
 
@@ -309,28 +353,29 @@ struct TabCallbackCtx {
 
 struct DrawerItemCtx {
     state: SharedState,
-    dialog: *mut GtkWidget,
     url: String,
-}
-
-struct DrawerDeleteCtx {
-    state: SharedState,
-    dialog: *mut GtkWidget,
-    list_box: *mut GtkWidget,
-    search_entry: *mut GtkWidget,
-    url: String,
-}
-
-struct DrawerSearchCtx {
-    state: SharedState,
-    dialog: *mut GtkWidget,
-    list_box: *mut GtkWidget,
-    is_history: bool,
 }
 
 struct IdleHomeCtx {
     state: SharedState,
     tab_id: u64,
+}
+
+fn find_rustfish_icon_path() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(home) = std::env::var("HOME") {
+        let h = PathBuf::from(home);
+        candidates.push(h.join(".local/share/icons/hicolor/256x256/apps/org.rustma.angelfish.png"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("../../assets/icons/org.rustma.angelfish.png"));
+        }
+    }
+    candidates.push(PathBuf::from(
+        "/usr/share/icons/hicolor/256x256/apps/org.rustma.angelfish.png",
+    ));
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 /// Launches the RustFish GTK3/WebKit2GTK browser window and enters the GTK main loop.
@@ -368,53 +413,71 @@ pub fn run_browser(initial_url: Option<String>) {
         webkit_web_context_set_cache_model(normal_context, WEBKIT_CACHE_MODEL_WEB_BROWSER);
         let private_context = webkit_web_context_new_ephemeral();
 
-        // Main window
+        // Main window sized cleanly for smartphones, shrinks smoothly to 320px width
         let window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-        let title = to_cstring("RustFish");
-        let icon = to_cstring("org.kde.angelfish");
-        gtk_window_set_title(window as *mut GtkWindow, title.as_ptr());
-        gtk_window_set_icon_name(window as *mut GtkWindow, icon.as_ptr());
-        gtk_window_set_default_size(window as *mut GtkWindow, 480, 820);
+        gtk_window_set_title(window as *mut GtkWindow, to_cstring("RustFish").as_ptr());
+        gtk_window_set_icon_name(
+            window as *mut GtkWindow,
+            to_cstring("org.rustma.angelfish").as_ptr(),
+        );
+        if let Some(icon_path) = find_rustfish_icon_path() {
+            let mut err: *mut GError = ptr::null_mut();
+            gtk_window_set_icon_from_file(
+                window as *mut GtkWindow,
+                to_cstring(&icon_path.to_string_lossy()).as_ptr(),
+                &mut err,
+            );
+            if !err.is_null() {
+                g_error_free(err);
+            }
+        }
+        gtk_window_set_default_size(window as *mut GtkWindow, 390, 780);
+        gtk_widget_set_size_request(window, 320, 480);
 
+        // Top-level stack: "browser", "tabs", "drawer" (in-window pages, no clipped desktop dialogs)
+        let main_stack = gtk_stack_new();
+        gtk_stack_set_transition_type(
+            main_stack as *mut GtkStack,
+            GTK_STACK_TRANSITION_TYPE_CROSSFADE,
+        );
+        gtk_container_add(window as *mut GtkContainer, main_stack);
+
+        // ---- Page 1: Browser view ----
         let root_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-        gtk_container_add(window as *mut GtkContainer, root_vbox);
 
-        // WebView stack
-        let stack = gtk_stack_new();
-        gtk_stack_set_transition_type(stack as *mut GtkStack, GTK_STACK_TRANSITION_TYPE_NONE);
-        gtk_widget_set_hexpand(stack, G_TRUE);
-        gtk_widget_set_vexpand(stack, G_TRUE);
+        let web_stack = gtk_stack_new();
+        gtk_stack_set_transition_type(web_stack as *mut GtkStack, GTK_STACK_TRANSITION_TYPE_NONE);
+        gtk_widget_set_hexpand(web_stack, G_TRUE);
+        gtk_widget_set_vexpand(web_stack, G_TRUE);
 
-        // Progress bar
         let progress_bar = gtk_progress_bar_new();
-        let pb_name = to_cstring("load-progress");
-        gtk_widget_set_name(progress_bar, pb_name.as_ptr());
+        gtk_widget_set_name(progress_bar, to_cstring("load-progress").as_ptr());
         gtk_widget_set_hexpand(progress_bar, G_TRUE);
 
-        // Navigation bar
         let nav_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-        let nav_name = to_cstring("nav-bar");
-        gtk_widget_set_name(nav_bar, nav_name.as_ptr());
+        gtk_widget_set_name(nav_bar, to_cstring("nav-bar").as_ptr());
 
-        let back_btn = make_nav_button("←", "Back (Alt+Left)");
-        let forward_btn = make_nav_button("→", "Forward (Alt+Right)");
-        let reload_btn = make_nav_button("↻", "Reload (Ctrl+R)");
+        let (back_btn, _) = make_icon_button("go-previous-symbolic", "Back (Alt+Left)", 18);
+        let (forward_btn, _) = make_icon_button("go-next-symbolic", "Forward (Alt+Right)", 18);
+        let (reload_btn, reload_icon) =
+            make_icon_button("view-refresh-symbolic", "Reload (Ctrl+R)", 18);
 
         let url_entry = gtk_entry_new();
-        let url_name = to_cstring("url-entry");
-        let placeholder = to_cstring("Search or enter address");
-        gtk_widget_set_name(url_entry, url_name.as_ptr());
-        gtk_entry_set_placeholder_text(url_entry as *mut GtkEntry, placeholder.as_ptr());
+        gtk_widget_set_name(url_entry, to_cstring("url-entry").as_ptr());
+        gtk_entry_set_placeholder_text(
+            url_entry as *mut GtkEntry,
+            to_cstring("Search or enter URL").as_ptr(),
+        );
+        gtk_entry_set_width_chars(url_entry as *mut GtkEntry, 6);
+        gtk_entry_set_input_purpose(url_entry as *mut GtkEntry, GTK_INPUT_PURPOSE_URL);
         gtk_widget_set_hexpand(url_entry, G_TRUE);
 
-        let tabs_lbl = to_cstring("1");
-        let tabs_btn = gtk_button_new_with_label(tabs_lbl.as_ptr());
+        let tabs_btn = gtk_button_new_with_label(to_cstring("1").as_ptr());
         gtk_button_set_relief(tabs_btn as *mut GtkButton, GTK_RELIEF_NONE);
         add_css_class(tabs_btn, "tabs-btn");
-        let tabs_tip = to_cstring("Tabs (Ctrl+T for new tab)");
-        gtk_widget_set_tooltip_text(tabs_btn, tabs_tip.as_ptr());
+        gtk_widget_set_tooltip_text(tabs_btn, to_cstring("Tabs (Ctrl+T for new tab)").as_ptr());
 
-        let menu_btn = make_nav_button("⋮", "Menu");
+        let (menu_btn, _) = make_icon_button("open-menu-symbolic", "Menu", 18);
 
         gtk_box_pack_start(nav_bar as *mut GtkBox, back_btn, G_FALSE, G_FALSE, 0);
         gtk_box_pack_start(nav_bar as *mut GtkBox, forward_btn, G_FALSE, G_FALSE, 0);
@@ -423,19 +486,119 @@ pub fn run_browser(initial_url: Option<String>) {
         gtk_box_pack_start(nav_bar as *mut GtkBox, tabs_btn, G_FALSE, G_FALSE, 0);
         gtk_box_pack_start(nav_bar as *mut GtkBox, menu_btn, G_FALSE, G_FALSE, 0);
 
-        // Start in mobile bottom-bar layout (reordered automatically on wide windows)
-        gtk_box_pack_start(root_vbox as *mut GtkBox, stack, G_TRUE, G_TRUE, 0);
+        // Mobile-first bottom navigation bar (reorders to top automatically on >= 700px)
+        gtk_box_pack_start(root_vbox as *mut GtkBox, web_stack, G_TRUE, G_TRUE, 0);
         gtk_box_pack_start(root_vbox as *mut GtkBox, progress_bar, G_FALSE, G_FALSE, 0);
         gtk_box_pack_start(root_vbox as *mut GtkBox, nav_bar, G_FALSE, G_FALSE, 0);
 
-        // Tabs popover
-        let tabs_popover = gtk_popover_new(tabs_btn);
-        gtk_popover_set_position(tabs_popover as *mut GtkPopover, GTK_POS_TOP);
-        let tabs_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-        gtk_widget_set_size_request(tabs_list_box, 300, -1);
-        gtk_container_add(tabs_popover as *mut GtkContainer, tabs_list_box);
+        gtk_stack_add_named(
+            main_stack as *mut GtkStack,
+            root_vbox,
+            to_cstring("browser").as_ptr(),
+        );
 
-        // Menu popover
+        // ---- Page 2: Full-window mobile-friendly Tabs Switcher ----
+        let tabs_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        let tabs_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        add_css_class(tabs_header, "page-header");
+        let (tabs_back_btn, _) = make_icon_button("go-previous-symbolic", "Back to page", 18);
+        let tabs_title_lbl = gtk_label_new(to_cstring("Tabs").as_ptr());
+        gtk_label_set_xalign(tabs_title_lbl as *mut GtkLabel, 0.0);
+        add_css_class(tabs_title_lbl, "section-title");
+        gtk_widget_set_hexpand(tabs_title_lbl, G_TRUE);
+        gtk_box_pack_start(tabs_header as *mut GtkBox, tabs_back_btn, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(tabs_header as *mut GtkBox, tabs_title_lbl, G_TRUE, G_TRUE, 4);
+
+        let tabs_body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+        gtk_widget_set_margin_start(tabs_body, 12);
+        gtk_widget_set_margin_end(tabs_body, 12);
+        gtk_widget_set_margin_top(tabs_body, 12);
+        gtk_widget_set_margin_bottom(tabs_body, 12);
+
+        let tabs_actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_box_set_homogeneous(tabs_actions as *mut GtkBox, G_TRUE);
+        let new_tab_btn = make_labeled_icon_button("tab-new-symbolic", "New Tab", "accent-btn");
+        let new_priv_btn =
+            make_labeled_icon_button("security-high-symbolic", "Private", "private-btn");
+        gtk_box_pack_start(tabs_actions as *mut GtkBox, new_tab_btn, G_TRUE, G_TRUE, 0);
+        gtk_box_pack_start(tabs_actions as *mut GtkBox, new_priv_btn, G_TRUE, G_TRUE, 0);
+
+        let tabs_scroll = gtk_scrolled_window_new(ptr::null_mut(), ptr::null_mut());
+        gtk_scrolled_window_set_policy(
+            tabs_scroll as *mut GtkScrolledWindow,
+            GTK_POLICY_NEVER,
+            GTK_POLICY_AUTOMATIC,
+        );
+        gtk_widget_set_vexpand(tabs_scroll, G_TRUE);
+        let tabs_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_container_add(tabs_scroll as *mut GtkContainer, tabs_list_box);
+
+        gtk_box_pack_start(tabs_body as *mut GtkBox, tabs_actions, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(tabs_body as *mut GtkBox, tabs_scroll, G_TRUE, G_TRUE, 0);
+
+        gtk_box_pack_start(tabs_page as *mut GtkBox, tabs_header, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(tabs_page as *mut GtkBox, tabs_body, G_TRUE, G_TRUE, 0);
+
+        gtk_stack_add_named(
+            main_stack as *mut GtkStack,
+            tabs_page,
+            to_cstring("tabs").as_ptr(),
+        );
+
+        // ---- Page 3: Full-window mobile-friendly Bookmarks & History view ----
+        let drawer_page = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        let drawer_header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+        add_css_class(drawer_header, "page-header");
+        let (drawer_back_btn, _) = make_icon_button("go-previous-symbolic", "Back to page", 18);
+        let drawer_title_lbl = gtk_label_new(to_cstring("Bookmarks").as_ptr());
+        gtk_label_set_xalign(drawer_title_lbl as *mut GtkLabel, 0.0);
+        add_css_class(drawer_title_lbl, "section-title");
+        gtk_widget_set_hexpand(drawer_title_lbl, G_TRUE);
+        let drawer_clear_btn = make_labeled_icon_button("edit-delete-symbolic", "Clear", "danger-btn");
+
+        gtk_box_pack_start(drawer_header as *mut GtkBox, drawer_back_btn, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(drawer_header as *mut GtkBox, drawer_title_lbl, G_TRUE, G_TRUE, 4);
+        gtk_box_pack_end(drawer_header as *mut GtkBox, drawer_clear_btn, G_FALSE, G_FALSE, 0);
+
+        let drawer_body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+        gtk_widget_set_margin_start(drawer_body, 12);
+        gtk_widget_set_margin_end(drawer_body, 12);
+        gtk_widget_set_margin_top(drawer_body, 12);
+        gtk_widget_set_margin_bottom(drawer_body, 12);
+
+        let drawer_search_entry = gtk_entry_new();
+        add_css_class(drawer_search_entry, "search-entry");
+        gtk_entry_set_width_chars(drawer_search_entry as *mut GtkEntry, 6);
+
+        let drawer_scroll = gtk_scrolled_window_new(ptr::null_mut(), ptr::null_mut());
+        gtk_scrolled_window_set_policy(
+            drawer_scroll as *mut GtkScrolledWindow,
+            GTK_POLICY_NEVER,
+            GTK_POLICY_AUTOMATIC,
+        );
+        gtk_widget_set_vexpand(drawer_scroll, G_TRUE);
+        let drawer_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_container_add(drawer_scroll as *mut GtkContainer, drawer_list_box);
+
+        gtk_box_pack_start(
+            drawer_body as *mut GtkBox,
+            drawer_search_entry,
+            G_FALSE,
+            G_FALSE,
+            0,
+        );
+        gtk_box_pack_start(drawer_body as *mut GtkBox, drawer_scroll, G_TRUE, G_TRUE, 0);
+
+        gtk_box_pack_start(drawer_page as *mut GtkBox, drawer_header, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(drawer_page as *mut GtkBox, drawer_body, G_TRUE, G_TRUE, 0);
+
+        gtk_stack_add_named(
+            main_stack as *mut GtkStack,
+            drawer_page,
+            to_cstring("drawer").as_ptr(),
+        );
+
+        // Compact responsive Menu popover
         let menu_popover = gtk_popover_new(menu_btn);
         gtk_popover_set_position(menu_popover as *mut GtkPopover, GTK_POS_TOP);
         let menu_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
@@ -448,27 +611,35 @@ pub fn run_browser(initial_url: Option<String>) {
             private_context,
             data_manager,
             window,
+            main_stack,
             root_vbox,
-            stack,
+            web_stack,
             progress_bar,
             nav_bar,
             back_btn,
             forward_btn,
             reload_btn,
+            reload_icon,
             url_entry,
             tabs_btn,
-            tabs_popover,
+            tabs_title_lbl,
             tabs_list_box,
+            drawer_title_lbl,
+            drawer_clear_btn,
+            drawer_search_entry,
+            drawer_list_box,
+            drawer_is_history: false,
             menu_popover,
             menu_box,
             tabs: Vec::new(),
             active_tab_id: 0,
             next_tab_id: 1,
             is_bottom_bar: true,
+            window_width: 390,
             updating_ui: false,
         }));
 
-        // Connect window signals
+        // Window signals
         connect_signal_owned(
             window as gpointer,
             "destroy",
@@ -497,7 +668,7 @@ pub fn run_browser(initial_url: Option<String>) {
             Rc::clone(&state),
         );
 
-        // Connect toolbar signals
+        // Toolbar signals
         connect_signal_owned(
             back_btn as gpointer,
             "clicked",
@@ -553,6 +724,64 @@ pub fn run_browser(initial_url: Option<String>) {
             Rc::clone(&state),
         );
 
+        // Tabs page signals
+        connect_signal_owned(
+            tabs_back_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_return_to_browser)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            new_tab_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_new_tab_clicked)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            new_priv_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_new_private_tab_clicked)),
+            Rc::clone(&state),
+        );
+
+        // Drawer page signals
+        connect_signal_owned(
+            drawer_back_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_return_to_browser)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            drawer_clear_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_drawer_clear_history)),
+            Rc::clone(&state),
+        );
+        connect_signal_owned(
+            drawer_search_entry as gpointer,
+            "changed",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkEditable, gpointer),
+                unsafe extern "C" fn(),
+            >(on_drawer_search_changed)),
+            Rc::clone(&state),
+        );
+
         // Open initial tab
         let start_url = initial_url
             .filter(|s| !s.trim().is_empty())
@@ -561,10 +790,16 @@ pub fn run_browser(initial_url: Option<String>) {
 
         gtk_widget_show_all(window);
         gtk_widget_hide(progress_bar);
+        // Mobile layout by default: hide forward & reload from bottom bar so URL bar has room
+        gtk_widget_hide(forward_btn);
+        gtk_widget_hide(reload_btn);
+        gtk_stack_set_visible_child_name(
+            main_stack as *mut GtkStack,
+            to_cstring("browser").as_ptr(),
+        );
 
         gtk_main();
 
-        // Clean up WebKit contexts after GTK loop exits
         let st = state.borrow();
         if !st.normal_context.is_null() {
             g_object_unref(st.normal_context as gpointer);
@@ -597,13 +832,53 @@ unsafe fn apply_breeze_css() {
     g_object_unref(provider as gpointer);
 }
 
-unsafe fn make_nav_button(label: &str, tooltip: &str) -> *mut GtkWidget {
-    let lbl = to_cstring(label);
-    let tip = to_cstring(tooltip);
-    let btn = gtk_button_new_with_label(lbl.as_ptr());
+unsafe fn make_icon_button(
+    icon_name: &str,
+    tooltip: &str,
+    pixel_size: gint,
+) -> (*mut GtkWidget, *mut GtkWidget) {
+    let btn = gtk_button_new();
+    let img = gtk_image_new_from_icon_name(to_cstring(icon_name).as_ptr(), GTK_ICON_SIZE_BUTTON);
+    gtk_image_set_pixel_size(img as *mut GtkImage, pixel_size);
+    gtk_button_set_image(btn as *mut GtkButton, img);
+    gtk_button_set_always_show_image(btn as *mut GtkButton, G_TRUE);
     gtk_button_set_relief(btn as *mut GtkButton, GTK_RELIEF_NONE);
-    gtk_widget_set_tooltip_text(btn, tip.as_ptr());
+    gtk_widget_set_tooltip_text(btn, to_cstring(tooltip).as_ptr());
     add_css_class(btn, "nav-btn");
+    (btn, img)
+}
+
+unsafe fn make_labeled_icon_button(
+    icon_name: &str,
+    label: &str,
+    css_class: &str,
+) -> *mut GtkWidget {
+    let btn = gtk_button_new();
+    add_css_class(btn, css_class);
+    let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_halign(hbox, GTK_ALIGN_CENTER);
+    let img = gtk_image_new_from_icon_name(to_cstring(icon_name).as_ptr(), GTK_ICON_SIZE_BUTTON);
+    gtk_image_set_pixel_size(img as *mut GtkImage, 16);
+    let lbl = gtk_label_new(to_cstring(label).as_ptr());
+    gtk_box_pack_start(hbox as *mut GtkBox, img, G_FALSE, G_FALSE, 0);
+    gtk_box_pack_start(hbox as *mut GtkBox, lbl, G_FALSE, G_FALSE, 0);
+    gtk_container_add(btn as *mut GtkContainer, hbox);
+    btn
+}
+
+unsafe fn make_menu_row_button(icon_name: &str, label: &str) -> *mut GtkWidget {
+    let btn = gtk_button_new();
+    gtk_button_set_relief(btn as *mut GtkButton, GTK_RELIEF_NONE);
+    add_css_class(btn, "menu-item-btn");
+    let hbox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    let img = gtk_image_new_from_icon_name(to_cstring(icon_name).as_ptr(), GTK_ICON_SIZE_MENU);
+    gtk_image_set_pixel_size(img as *mut GtkImage, 18);
+    let lbl = gtk_label_new(to_cstring(label).as_ptr());
+    gtk_label_set_xalign(lbl as *mut GtkLabel, 0.0);
+    gtk_widget_set_hexpand(lbl, G_TRUE);
+    gtk_box_pack_start(hbox as *mut GtkBox, img, G_FALSE, G_FALSE, 0);
+    gtk_box_pack_start(hbox as *mut GtkBox, lbl, G_TRUE, G_TRUE, 0);
+    gtk_container_add(btn as *mut GtkContainer, hbox);
     btn
 }
 
@@ -627,8 +902,13 @@ unsafe fn set_css_class(widget: *mut GtkWidget, class: &str, enabled: bool) {
     }
 }
 
+unsafe fn show_main_page(state_rc: &SharedState, name: &str) {
+    let stack = state_rc.borrow().main_stack;
+    gtk_stack_set_visible_child_name(stack as *mut GtkStack, to_cstring(name).as_ptr());
+}
+
 unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, activate: bool) -> u64 {
-    let (tab_id, web_view, ucm, resolved_url) = {
+    let (tab_id, web_view, resolved_url) = {
         let mut st = state_rc.borrow_mut();
         let tab_id = st.next_tab_id;
         st.next_tab_id += 1;
@@ -642,11 +922,10 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
         let wv = web_view as *mut WebKitWebView;
         let ucm = webkit_web_view_get_user_content_manager(wv);
 
-        // Dark Breeze background prevents white flash on new tab load
         let bg = GdkRGBA {
-            red: 0.106,
-            green: 0.118,
-            blue: 0.137,
+            red: 0.078,
+            green: 0.090,
+            blue: 0.110,
             alpha: 1.0,
         };
         webkit_web_view_set_background_color(wv, &bg);
@@ -670,7 +949,7 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
         webkit_web_view_set_zoom_level(wv, zoom);
 
         let name = to_cstring(&format!("tab-{tab_id}"));
-        gtk_stack_add_named(st.stack as *mut GtkStack, web_view, name.as_ptr());
+        gtk_stack_add_named(st.web_stack as *mut GtkStack, web_view, name.as_ptr());
         gtk_widget_show(web_view);
 
         let resolved_url = resolve_input_to_url(raw_url, st.storage.settings.search_engine);
@@ -680,7 +959,11 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
             web_view,
             ucm,
             title: if resolved_url == HOME_URL {
-                "New Tab".to_string()
+                if is_private {
+                    "Private Tab".to_string()
+                } else {
+                    "New Tab".to_string()
+                }
             } else {
                 extract_host_or_url(&resolved_url)
             },
@@ -695,14 +978,12 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
 
         if activate || st.tabs.len() == 1 {
             st.active_tab_id = tab_id;
-            gtk_stack_set_visible_child(st.stack as *mut GtkStack, web_view);
+            gtk_stack_set_visible_child(st.web_stack as *mut GtkStack, web_view);
         }
 
-        (tab_id, web_view, ucm, resolved_url)
+        (tab_id, web_view, resolved_url)
     };
-    let _ = ucm;
 
-    // Connect WebKitWebView signals
     connect_signal_owned(
         web_view as gpointer,
         "load-changed",
@@ -868,9 +1149,10 @@ unsafe fn switch_to_tab(state_rc: &SharedState, tab_id: u64) {
         if let Some(tab) = st.tabs.iter().find(|t| t.id == tab_id) {
             let wv = tab.web_view;
             st.active_tab_id = tab_id;
-            gtk_stack_set_visible_child(st.stack as *mut GtkStack, wv);
+            gtk_stack_set_visible_child(st.web_stack as *mut GtkStack, wv);
         }
     }
+    show_main_page(state_rc, "browser");
     sync_toolbar(state_rc, true);
 }
 
@@ -879,7 +1161,7 @@ unsafe fn close_tab(state_rc: &SharedState, tab_id: u64) {
         let mut st = state_rc.borrow_mut();
         if let Some(pos) = st.tabs.iter().position(|t| t.id == tab_id) {
             let removed = st.tabs.remove(pos);
-            gtk_container_remove(st.stack as *mut GtkContainer, removed.web_view);
+            gtk_container_remove(st.web_stack as *mut GtkContainer, removed.web_view);
             gtk_widget_destroy(removed.web_view);
 
             if st.tabs.is_empty() {
@@ -891,7 +1173,7 @@ unsafe fn close_tab(state_rc: &SharedState, tab_id: u64) {
                     let next_id = st.tabs[next_idx].id;
                     let next_wv = st.tabs[next_idx].web_view;
                     st.active_tab_id = next_id;
-                    gtk_stack_set_visible_child(st.stack as *mut GtkStack, next_wv);
+                    gtk_stack_set_visible_child(st.web_stack as *mut GtkStack, next_wv);
                 }
                 false
             }
@@ -929,23 +1211,28 @@ unsafe fn sync_toolbar(state_rc: &SharedState, force_url_update: bool) {
         gtk_widget_set_sensitive(st.back_btn, if can_back { G_TRUE } else { G_FALSE });
         gtk_widget_set_sensitive(st.forward_btn, if can_fwd { G_TRUE } else { G_FALSE });
 
-        let reload_lbl = to_cstring(if loading { "×" } else { "↻" });
-        gtk_button_set_label(st.reload_btn as *mut GtkButton, reload_lbl.as_ptr());
+        let reload_name = if loading {
+            "process-stop-symbolic"
+        } else {
+            "view-refresh-symbolic"
+        };
+        gtk_image_set_from_icon_name(
+            st.reload_icon as *mut GtkImage,
+            to_cstring(reload_name).as_ptr(),
+            GTK_ICON_SIZE_BUTTON,
+        );
+        gtk_image_set_pixel_size(st.reload_icon as *mut GtkImage, 18);
 
-        // Update URL bar only when forced or when the user is not actively typing in it
         let entry_focused = gtk_widget_has_focus(st.url_entry) != 0;
         if force_url_update || !entry_focused {
             let display_url = if tab.is_home { "" } else { tab.url.as_str() };
-            let c_url = to_cstring(display_url);
-            gtk_entry_set_text(st.url_entry as *mut GtkEntry, c_url.as_ptr());
+            gtk_entry_set_text(st.url_entry as *mut GtkEntry, to_cstring(display_url).as_ptr());
         }
 
-        // Private mode chrome styling
         set_css_class(st.nav_bar, "private-mode", tab.is_private);
         set_css_class(st.url_entry, "private-mode", tab.is_private);
         set_css_class(st.tabs_btn, "private-mode", tab.is_private);
 
-        // Progress bar
         if loading && tab.progress > 0.0 && tab.progress < 1.0 {
             gtk_progress_bar_set_fraction(st.progress_bar as *mut GtkProgressBar, tab.progress);
             gtk_widget_show(st.progress_bar);
@@ -954,94 +1241,56 @@ unsafe fn sync_toolbar(state_rc: &SharedState, force_url_update: bool) {
             gtk_widget_hide(st.progress_bar);
         }
 
-        // Window title
         let win_title = if tab.is_private {
-            format!("{} [Private] — RustFish", tab.title)
+            format!("{} [Private] - RustFish", tab.title)
         } else if tab.title.is_empty() {
             "RustFish".to_string()
         } else {
-            format!("{} — RustFish", tab.title)
+            format!("{} - RustFish", tab.title)
         };
-        let c_title = to_cstring(&win_title);
-        gtk_window_set_title(st.window as *mut GtkWindow, c_title.as_ptr());
+        gtk_window_set_title(st.window as *mut GtkWindow, to_cstring(&win_title).as_ptr());
     }
 
     st.updating_ui = false;
 }
 
-unsafe fn rebuild_tabs_popover(state_rc: &SharedState) {
-    let (list_box, tabs_snapshot, active_id) = {
+unsafe fn rebuild_tabs_page(state_rc: &SharedState) {
+    let (title_lbl, list_box, tabs_snapshot, active_id) = {
         let st = state_rc.borrow();
         let snap: Vec<(u64, String, String, bool)> = st
             .tabs
             .iter()
             .map(|t| (t.id, t.title.clone(), t.url.clone(), t.is_private))
             .collect();
-        (st.tabs_list_box, snap, st.active_tab_id)
+        (st.tabs_title_lbl, st.tabs_list_box, snap, st.active_tab_id)
     };
 
+    gtk_label_set_text(
+        title_lbl as *mut GtkLabel,
+        to_cstring(&format!("Tabs ({})", tabs_snapshot.len())).as_ptr(),
+    );
     clear_container(list_box as *mut GtkContainer);
 
-    // Header actions: + New Tab / + Private
-    let actions_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    let new_tab_lbl = to_cstring("+ New Tab");
-    let new_tab_btn = gtk_button_new_with_label(new_tab_lbl.as_ptr());
-    add_css_class(new_tab_btn, "accent-btn");
-    gtk_widget_set_hexpand(new_tab_btn, G_TRUE);
-    connect_signal_owned(
-        new_tab_btn as gpointer,
-        "clicked",
-        Some(std::mem::transmute::<
-            unsafe extern "C" fn(*mut GtkButton, gpointer),
-            unsafe extern "C" fn(),
-        >(on_new_tab_clicked)),
-        Rc::clone(state_rc),
-    );
-
-    let new_priv_lbl = to_cstring("+ Private");
-    let new_priv_btn = gtk_button_new_with_label(new_priv_lbl.as_ptr());
-    add_css_class(new_priv_btn, "private-btn");
-    gtk_widget_set_hexpand(new_priv_btn, G_TRUE);
-    connect_signal_owned(
-        new_priv_btn as gpointer,
-        "clicked",
-        Some(std::mem::transmute::<
-            unsafe extern "C" fn(*mut GtkButton, gpointer),
-            unsafe extern "C" fn(),
-        >(on_new_private_tab_clicked)),
-        Rc::clone(state_rc),
-    );
-
-    gtk_box_pack_start(actions_row as *mut GtkBox, new_tab_btn, G_TRUE, G_TRUE, 0);
-    gtk_box_pack_start(actions_row as *mut GtkBox, new_priv_btn, G_TRUE, G_TRUE, 0);
-    gtk_box_pack_start(list_box as *mut GtkBox, actions_row, G_FALSE, G_FALSE, 0);
-
-    let sep = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
-    gtk_box_pack_start(list_box as *mut GtkBox, sep, G_FALSE, G_FALSE, 2);
-
-    // Scrollable tabs list
-    let scroll = gtk_scrolled_window_new(ptr::null_mut(), ptr::null_mut());
-    gtk_scrolled_window_set_policy(
-        scroll as *mut GtkScrolledWindow,
-        GTK_POLICY_NEVER,
-        GTK_POLICY_AUTOMATIC,
-    );
-    gtk_scrolled_window_set_propagate_natural_height(scroll as *mut GtkScrolledWindow, G_TRUE);
-    gtk_scrolled_window_set_max_content_height(scroll as *mut GtkScrolledWindow, 340);
-
-    let rows_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_container_add(scroll as *mut GtkContainer, rows_vbox);
-
     for (tab_id, title, url, is_private) in tabs_snapshot {
-        let row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        let row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
         if tab_id == active_id {
-            add_css_class(row, if is_private { "tab-row-private" } else { "tab-row-active" });
+            add_css_class(
+                row,
+                if is_private {
+                    "tab-row-private"
+                } else {
+                    "tab-row-active"
+                },
+            );
         } else {
             add_css_class(row, "tab-row");
         }
 
         let display_title = if is_private {
-            format!("[Private] {}", if title.is_empty() { "New Tab" } else { &title })
+            format!(
+                "[Private] {}",
+                if title.is_empty() { "New Tab" } else { &title }
+            )
         } else if title.is_empty() {
             "New Tab".to_string()
         } else {
@@ -1053,26 +1302,23 @@ unsafe fn rebuild_tabs_popover(state_rc: &SharedState) {
             extract_host_or_url(&url)
         };
 
-        let select_btn = gtk_button_new_with_label(to_cstring("").as_ptr());
+        let select_btn = gtk_button_new();
         gtk_button_set_relief(select_btn as *mut GtkButton, GTK_RELIEF_NONE);
         gtk_widget_set_hexpand(select_btn, G_TRUE);
 
-        // Replace default label inside button with a two-line VBox (title + host)
-        clear_container(select_btn as *mut GtkContainer);
         let text_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-        let title_lbl = gtk_label_new(to_cstring(&display_title).as_ptr());
-        gtk_label_set_xalign(title_lbl as *mut GtkLabel, 0.0);
-        gtk_label_set_ellipsize(title_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
-        gtk_label_set_max_width_chars(title_lbl as *mut GtkLabel, 26);
+        let t_lbl = gtk_label_new(to_cstring(&display_title).as_ptr());
+        gtk_label_set_xalign(t_lbl as *mut GtkLabel, 0.0);
+        gtk_label_set_ellipsize(t_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
+        add_css_class(t_lbl, "row-title");
 
-        let url_lbl = gtk_label_new(to_cstring(&host).as_ptr());
-        gtk_label_set_xalign(url_lbl as *mut GtkLabel, 0.0);
-        gtk_label_set_ellipsize(url_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
-        gtk_label_set_max_width_chars(url_lbl as *mut GtkLabel, 28);
-        add_css_class(url_lbl, "muted-label");
+        let u_lbl = gtk_label_new(to_cstring(&host).as_ptr());
+        gtk_label_set_xalign(u_lbl as *mut GtkLabel, 0.0);
+        gtk_label_set_ellipsize(u_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
+        add_css_class(u_lbl, "muted-label");
 
-        gtk_box_pack_start(text_vbox as *mut GtkBox, title_lbl, G_FALSE, G_FALSE, 0);
-        gtk_box_pack_start(text_vbox as *mut GtkBox, url_lbl, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(text_vbox as *mut GtkBox, t_lbl, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(text_vbox as *mut GtkBox, u_lbl, G_FALSE, G_FALSE, 0);
         gtk_container_add(select_btn as *mut GtkContainer, text_vbox);
 
         connect_signal_owned(
@@ -1088,7 +1334,7 @@ unsafe fn rebuild_tabs_popover(state_rc: &SharedState) {
             },
         );
 
-        let close_btn = make_nav_button("×", "Close tab");
+        let (close_btn, _) = make_icon_button("window-close-symbolic", "Close tab", 16);
         connect_signal_owned(
             close_btn as gpointer,
             "clicked",
@@ -1104,16 +1350,18 @@ unsafe fn rebuild_tabs_popover(state_rc: &SharedState) {
 
         gtk_box_pack_start(row as *mut GtkBox, select_btn, G_TRUE, G_TRUE, 0);
         gtk_box_pack_end(row as *mut GtkBox, close_btn, G_FALSE, G_FALSE, 0);
-        gtk_box_pack_start(rows_vbox as *mut GtkBox, row, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(list_box as *mut GtkBox, row, G_FALSE, G_FALSE, 0);
     }
 
-    gtk_box_pack_start(list_box as *mut GtkBox, scroll, G_TRUE, G_TRUE, 0);
     gtk_widget_show_all(list_box);
 }
 
 unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     let (
         menu_box,
+        window_width,
+        can_forward,
+        is_loading,
         is_bookmarked,
         can_bookmark,
         adblock_enabled,
@@ -1123,13 +1371,31 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     ) = {
         let st = state_rc.borrow();
         let active = st.tabs.iter().find(|t| t.id == st.active_tab_id);
-        let (url, can_bm, zoom) = match active {
-            Some(t) => (t.url.clone(), !t.is_home && !t.url.is_empty(), t.zoom_level),
-            None => (String::new(), false, st.storage.settings.clamped_zoom()),
+        let (can_fwd, loading, url, can_bm, zoom) = match active {
+            Some(t) => {
+                let wv = t.web_view as *mut WebKitWebView;
+                (
+                    webkit_web_view_can_go_forward(wv) != 0,
+                    t.is_loading || webkit_web_view_is_loading(wv) != 0,
+                    t.url.clone(),
+                    !t.is_home && !t.url.is_empty(),
+                    t.zoom_level,
+                )
+            }
+            None => (
+                false,
+                false,
+                String::new(),
+                false,
+                st.storage.settings.clamped_zoom(),
+            ),
         };
         let bookmarked = can_bm && st.storage.is_bookmarked(&url);
         (
             st.menu_box,
+            st.window_width,
+            can_fwd,
+            loading,
             bookmarked,
             can_bm,
             st.storage.settings.adblock_enabled,
@@ -1139,15 +1405,62 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
         )
     };
 
+    let pop_w = (window_width - 28).clamp(240, 296);
+    gtk_widget_set_size_request(menu_box, pop_w, -1);
     clear_container(menu_box as *mut GtkContainer);
 
-    // Bookmark toggle
-    let bm_label = if is_bookmarked {
-        "★  Remove Bookmark"
+    // Compact 4-icon quick action bar (keeps Forward & Reload 1 tap away on phones)
+    let quick_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_box_set_homogeneous(quick_row as *mut GtkBox, G_TRUE);
+
+    let (fwd_btn, _) = make_icon_button("go-next-symbolic", "Forward", 18);
+    remove_css_class(fwd_btn, "nav-btn");
+    add_css_class(fwd_btn, "quick-action-btn");
+    gtk_widget_set_sensitive(fwd_btn, if can_forward { G_TRUE } else { G_FALSE });
+    connect_signal_owned(
+        fwd_btn as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_menu_forward_clicked)),
+        Rc::clone(state_rc),
+    );
+
+    let reload_icon = if is_loading {
+        "process-stop-symbolic"
     } else {
-        "☆  Bookmark Page"
+        "view-refresh-symbolic"
     };
-    let bm_btn = make_menu_button(bm_label);
+    let (rel_btn, _) = make_icon_button(reload_icon, "Reload", 18);
+    remove_css_class(rel_btn, "nav-btn");
+    add_css_class(rel_btn, "quick-action-btn");
+    connect_signal_owned(
+        rel_btn as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_menu_reload_clicked)),
+        Rc::clone(state_rc),
+    );
+
+    let star_icon = if is_bookmarked {
+        "starred-symbolic"
+    } else {
+        "non-starred-symbolic"
+    };
+    let star_tip = if is_bookmarked {
+        "Remove Bookmark"
+    } else {
+        "Bookmark Page"
+    };
+    let (bm_btn, _) = make_icon_button(star_icon, star_tip, 18);
+    remove_css_class(bm_btn, "nav-btn");
+    add_css_class(bm_btn, "quick-action-btn");
+    if is_bookmarked {
+        add_css_class(bm_btn, "bookmarked");
+    }
     gtk_widget_set_sensitive(bm_btn, if can_bookmark { G_TRUE } else { G_FALSE });
     connect_signal_owned(
         bm_btn as gpointer,
@@ -1158,10 +1471,59 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
         >(on_toggle_bookmark_clicked)),
         Rc::clone(state_rc),
     );
-    gtk_box_pack_start(menu_box as *mut GtkBox, bm_btn, G_FALSE, G_FALSE, 0);
 
-    // Bookmarks drawer
-    let bms_btn = make_menu_button("Bookmarks…");
+    let (home_btn, _) = make_icon_button("go-home-symbolic", "Home", 18);
+    remove_css_class(home_btn, "nav-btn");
+    add_css_class(home_btn, "quick-action-btn");
+    connect_signal_owned(
+        home_btn as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_home_clicked)),
+        Rc::clone(state_rc),
+    );
+
+    gtk_box_pack_start(quick_row as *mut GtkBox, fwd_btn, G_TRUE, G_TRUE, 0);
+    gtk_box_pack_start(quick_row as *mut GtkBox, rel_btn, G_TRUE, G_TRUE, 0);
+    gtk_box_pack_start(quick_row as *mut GtkBox, bm_btn, G_TRUE, G_TRUE, 0);
+    gtk_box_pack_start(quick_row as *mut GtkBox, home_btn, G_TRUE, G_TRUE, 0);
+    gtk_box_pack_start(menu_box as *mut GtkBox, quick_row, G_FALSE, G_FALSE, 2);
+
+    gtk_box_pack_start(
+        menu_box as *mut GtkBox,
+        gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),
+        G_FALSE,
+        G_FALSE,
+        4,
+    );
+
+    let new_tab_row = make_menu_row_button("tab-new-symbolic", "New Tab");
+    connect_signal_owned(
+        new_tab_row as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_menu_new_tab_clicked)),
+        Rc::clone(state_rc),
+    );
+    gtk_box_pack_start(menu_box as *mut GtkBox, new_tab_row, G_FALSE, G_FALSE, 0);
+
+    let new_priv_row = make_menu_row_button("security-high-symbolic", "New Private Tab");
+    connect_signal_owned(
+        new_priv_row as gpointer,
+        "clicked",
+        Some(std::mem::transmute::<
+            unsafe extern "C" fn(*mut GtkButton, gpointer),
+            unsafe extern "C" fn(),
+        >(on_menu_new_private_tab_clicked)),
+        Rc::clone(state_rc),
+    );
+    gtk_box_pack_start(menu_box as *mut GtkBox, new_priv_row, G_FALSE, G_FALSE, 0);
+
+    let bms_btn = make_menu_row_button("user-bookmarks-symbolic", "Bookmarks");
     connect_signal_owned(
         bms_btn as gpointer,
         "clicked",
@@ -1173,8 +1535,7 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     );
     gtk_box_pack_start(menu_box as *mut GtkBox, bms_btn, G_FALSE, G_FALSE, 0);
 
-    // History drawer
-    let hist_btn = make_menu_button("History…");
+    let hist_btn = make_menu_row_button("document-open-recent-symbolic", "History");
     connect_signal_owned(
         hist_btn as gpointer,
         "clicked",
@@ -1186,19 +1547,6 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     );
     gtk_box_pack_start(menu_box as *mut GtkBox, hist_btn, G_FALSE, G_FALSE, 0);
 
-    // Home page shortcut
-    let home_btn = make_menu_button("Home (about:home)");
-    connect_signal_owned(
-        home_btn as gpointer,
-        "clicked",
-        Some(std::mem::transmute::<
-            unsafe extern "C" fn(*mut GtkButton, gpointer),
-            unsafe extern "C" fn(),
-        >(on_home_clicked)),
-        Rc::clone(state_rc),
-    );
-    gtk_box_pack_start(menu_box as *mut GtkBox, home_btn, G_FALSE, G_FALSE, 0);
-
     gtk_box_pack_start(
         menu_box as *mut GtkBox,
         gtk_separator_new(GTK_ORIENTATION_HORIZONTAL),
@@ -1207,7 +1555,6 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
         4,
     );
 
-    // Ad & Tracker Blocker toggle
     let adblock_chk = gtk_check_button_new_with_label(to_cstring("Ad & Tracker Blocker").as_ptr());
     gtk_toggle_button_set_active(
         adblock_chk as *mut GtkToggleButton,
@@ -1224,7 +1571,6 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     );
     gtk_box_pack_start(menu_box as *mut GtkBox, adblock_chk, G_FALSE, G_FALSE, 0);
 
-    // Desktop Site toggle
     let desktop_chk = gtk_check_button_new_with_label(to_cstring("Desktop Site").as_ptr());
     gtk_toggle_button_set_active(
         desktop_chk as *mut GtkToggleButton,
@@ -1241,7 +1587,6 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     );
     gtk_box_pack_start(menu_box as *mut GtkBox, desktop_chk, G_FALSE, G_FALSE, 0);
 
-    // Search Engine selector
     let search_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_set_margin_start(search_row, 8);
     gtk_widget_set_margin_end(search_row, 4);
@@ -1269,8 +1614,7 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     gtk_box_pack_start(search_row as *mut GtkBox, combo, G_TRUE, G_TRUE, 0);
     gtk_box_pack_start(menu_box as *mut GtkBox, search_row, G_FALSE, G_FALSE, 0);
 
-    // Zoom controls row
-    let zoom_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    let zoom_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
     gtk_widget_set_margin_start(zoom_row, 8);
     gtk_widget_set_margin_end(zoom_row, 4);
     gtk_widget_set_margin_top(zoom_row, 2);
@@ -1279,9 +1623,12 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     gtk_label_set_xalign(zoom_lbl as *mut GtkLabel, 0.0);
     gtk_widget_set_hexpand(zoom_lbl, G_TRUE);
 
-    let zoom_out = make_nav_button("−", "Zoom Out (Ctrl+-)");
-    let zoom_reset = make_nav_button(&format!("{zoom_pct}%"), "Reset Zoom (Ctrl+0)");
-    let zoom_in = make_nav_button("+", "Zoom In (Ctrl++)");
+    let (zoom_out, _) = make_icon_button("zoom-out-symbolic", "Zoom Out (Ctrl+-)", 16);
+    let zoom_reset = gtk_button_new_with_label(to_cstring(&format!("{zoom_pct}%")).as_ptr());
+    gtk_button_set_relief(zoom_reset as *mut GtkButton, GTK_RELIEF_NONE);
+    add_css_class(zoom_reset, "nav-btn");
+    gtk_widget_set_tooltip_text(zoom_reset, to_cstring("Reset Zoom (Ctrl+0)").as_ptr());
+    let (zoom_in, _) = make_icon_button("zoom-in-symbolic", "Zoom In (Ctrl++)", 16);
 
     connect_signal_owned(
         zoom_out as gpointer,
@@ -1325,9 +1672,11 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
         4,
     );
 
-    // Clear browsing data
-    let clear_btn = gtk_button_new_with_label(to_cstring("Clear Browsing Data").as_ptr());
-    add_css_class(clear_btn, "danger-btn");
+    let clear_btn = make_labeled_icon_button(
+        "edit-delete-symbolic",
+        "Clear Browsing Data",
+        "danger-btn",
+    );
     connect_signal_owned(
         clear_btn as gpointer,
         "clicked",
@@ -1342,131 +1691,41 @@ unsafe fn rebuild_menu_popover(state_rc: &SharedState) {
     gtk_widget_show_all(menu_box);
 }
 
-unsafe fn make_menu_button(label: &str) -> *mut GtkWidget {
-    let btn = gtk_button_new_with_label(to_cstring("").as_ptr());
-    gtk_button_set_relief(btn as *mut GtkButton, GTK_RELIEF_NONE);
-    add_css_class(btn, "menu-item-btn");
-    clear_container(btn as *mut GtkContainer);
-    let lbl = gtk_label_new(to_cstring(label).as_ptr());
-    gtk_label_set_xalign(lbl as *mut GtkLabel, 0.0);
-    gtk_container_add(btn as *mut GtkContainer, lbl);
-    btn
-}
-
-unsafe fn open_drawer_dialog(state_rc: &SharedState, is_history: bool) {
-    let parent = state_rc.borrow().window;
-    let dialog = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    let title = if is_history { "History — RustFish" } else { "Bookmarks — RustFish" };
-    gtk_window_set_title(dialog as *mut GtkWindow, to_cstring(title).as_ptr());
-    gtk_window_set_default_size(dialog as *mut GtkWindow, 440, 560);
-    gtk_window_set_transient_for(dialog as *mut GtkWindow, parent as *mut GtkWindow);
-    gtk_window_set_modal(dialog as *mut GtkWindow, G_TRUE);
-    gtk_window_set_position(dialog as *mut GtkWindow, GTK_WIN_POS_CENTER_ON_PARENT);
-
-    let vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
-    gtk_widget_set_margin_start(vbox, 12);
-    gtk_widget_set_margin_end(vbox, 12);
-    gtk_widget_set_margin_top(vbox, 12);
-    gtk_widget_set_margin_bottom(vbox, 12);
-    gtk_container_add(dialog as *mut GtkContainer, vbox);
-
-    // Header
-    let header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    let heading = gtk_label_new(to_cstring(if is_history { "History" } else { "Bookmarks" }).as_ptr());
-    gtk_label_set_xalign(heading as *mut GtkLabel, 0.0);
-    add_css_class(heading, "section-title");
-    gtk_widget_set_hexpand(heading, G_TRUE);
-    gtk_box_pack_start(header as *mut GtkBox, heading, G_TRUE, G_TRUE, 0);
-
-    // Search entry
-    let search_entry = gtk_entry_new();
-    let placeholder = if is_history {
-        "Search history..."
-    } else {
-        "Search bookmarks..."
+unsafe fn open_drawer_page(state_rc: &SharedState, is_history: bool) {
+    let (title_lbl, clear_btn, search_entry) = {
+        let mut st = state_rc.borrow_mut();
+        st.drawer_is_history = is_history;
+        (st.drawer_title_lbl, st.drawer_clear_btn, st.drawer_search_entry)
     };
-    gtk_entry_set_placeholder_text(search_entry as *mut GtkEntry, to_cstring(placeholder).as_ptr());
-    gtk_widget_set_name(search_entry, to_cstring("url-entry").as_ptr());
 
-    // Scrollable list container
-    let scroll = gtk_scrolled_window_new(ptr::null_mut(), ptr::null_mut());
-    gtk_scrolled_window_set_policy(
-        scroll as *mut GtkScrolledWindow,
-        GTK_POLICY_NEVER,
-        GTK_POLICY_AUTOMATIC,
+    gtk_label_set_text(
+        title_lbl as *mut GtkLabel,
+        to_cstring(if is_history { "History" } else { "Bookmarks" }).as_ptr(),
     );
-    gtk_widget_set_vexpand(scroll, G_TRUE);
-    let list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    gtk_container_add(scroll as *mut GtkContainer, list_box);
-
     if is_history {
-        let clear_btn = gtk_button_new_with_label(to_cstring("Clear History").as_ptr());
-        add_css_class(clear_btn, "danger-btn");
-        connect_signal_owned(
-            clear_btn as gpointer,
-            "clicked",
-            Some(std::mem::transmute::<
-                unsafe extern "C" fn(*mut GtkButton, gpointer),
-                unsafe extern "C" fn(),
-            >(on_drawer_clear_history)),
-            DrawerSearchCtx {
-                state: Rc::clone(state_rc),
-                dialog,
-                list_box,
-                is_history: true,
-            },
-        );
-        gtk_box_pack_end(header as *mut GtkBox, clear_btn, G_FALSE, G_FALSE, 0);
+        gtk_widget_show(clear_btn);
+    } else {
+        gtk_widget_hide(clear_btn);
     }
-
-    let close_btn = make_nav_button("×", "Close");
-    connect_signal_owned(
-        close_btn as gpointer,
-        "clicked",
-        Some(std::mem::transmute::<
-            unsafe extern "C" fn(*mut GtkButton, gpointer),
-            unsafe extern "C" fn(),
-        >(on_close_dialog_clicked)),
-        dialog as usize,
+    gtk_entry_set_placeholder_text(
+        search_entry as *mut GtkEntry,
+        to_cstring(if is_history {
+            "Search history"
+        } else {
+            "Search bookmarks"
+        })
+        .as_ptr(),
     );
-    gtk_box_pack_end(header as *mut GtkBox, close_btn, G_FALSE, G_FALSE, 0);
+    gtk_entry_set_text(search_entry as *mut GtkEntry, to_cstring("").as_ptr());
 
-    gtk_box_pack_start(vbox as *mut GtkBox, header, G_FALSE, G_FALSE, 0);
-    gtk_box_pack_start(vbox as *mut GtkBox, search_entry, G_FALSE, G_FALSE, 0);
-    gtk_box_pack_start(vbox as *mut GtkBox, scroll, G_TRUE, G_TRUE, 0);
-
-    connect_signal_owned(
-        search_entry as gpointer,
-        "changed",
-        Some(std::mem::transmute::<
-            unsafe extern "C" fn(*mut GtkEditable, gpointer),
-            unsafe extern "C" fn(),
-        >(on_drawer_search_changed)),
-        DrawerSearchCtx {
-            state: Rc::clone(state_rc),
-            dialog,
-            list_box,
-            is_history,
-        },
-    );
-
-    populate_drawer_list(state_rc, dialog, list_box, search_entry, is_history, "");
-    gtk_widget_show_all(dialog);
+    populate_drawer_list(state_rc, "");
+    show_main_page(state_rc, "drawer");
 }
 
-unsafe fn populate_drawer_list(
-    state_rc: &SharedState,
-    dialog: *mut GtkWidget,
-    list_box: *mut GtkWidget,
-    search_entry: *mut GtkWidget,
-    is_history: bool,
-    query: &str,
-) {
-    clear_container(list_box as *mut GtkContainer);
-
-    let items: Vec<(String, String, Option<u64>)> = {
+unsafe fn populate_drawer_list(state_rc: &SharedState, query: &str) {
+    let (list_box, is_history, items) = {
         let st = state_rc.borrow();
-        if is_history {
+        let rows: Vec<(String, String, Option<u64>)> = if st.drawer_is_history {
             st.storage
                 .search_history(query)
                 .into_iter()
@@ -1478,14 +1737,17 @@ unsafe fn populate_drawer_list(
                 .into_iter()
                 .map(|b| (b.title.clone(), b.url.clone(), None))
                 .collect()
-        }
+        };
+        (st.drawer_list_box, st.drawer_is_history, rows)
     };
+
+    clear_container(list_box as *mut GtkContainer);
 
     if items.is_empty() {
         let msg = if is_history {
             "No history entries found."
         } else {
-            "No bookmarks yet. Open the menu and select Bookmark Page."
+            "No bookmarks yet. Open the menu and tap the star icon."
         };
         let empty_lbl = gtk_label_new(to_cstring(msg).as_ptr());
         add_css_class(empty_lbl, "muted-label");
@@ -1499,25 +1761,24 @@ unsafe fn populate_drawer_list(
         let row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
         add_css_class(row, "drawer-row");
 
-        let open_btn = gtk_button_new_with_label(to_cstring("").as_ptr());
+        let open_btn = gtk_button_new();
         gtk_button_set_relief(open_btn as *mut GtkButton, GTK_RELIEF_NONE);
         gtk_widget_set_hexpand(open_btn, G_TRUE);
-        clear_container(open_btn as *mut GtkContainer);
 
         let text_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         let t_lbl = gtk_label_new(to_cstring(&title).as_ptr());
         gtk_label_set_xalign(t_lbl as *mut GtkLabel, 0.0);
         gtk_label_set_ellipsize(t_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
-        gtk_label_set_max_width_chars(t_lbl as *mut GtkLabel, 34);
+        add_css_class(t_lbl, "row-title");
 
+        let host = extract_host_or_url(&url);
         let subtitle = match visits {
-            Some(c) if c > 1 => format!("{}  ({} visits)", url, c),
-            _ => url.clone(),
+            Some(c) if c > 1 => format!("{host} ({c} visits)"),
+            _ => host,
         };
         let u_lbl = gtk_label_new(to_cstring(&subtitle).as_ptr());
         gtk_label_set_xalign(u_lbl as *mut GtkLabel, 0.0);
         gtk_label_set_ellipsize(u_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
-        gtk_label_set_max_width_chars(u_lbl as *mut GtkLabel, 36);
         add_css_class(u_lbl, "muted-label");
 
         gtk_box_pack_start(text_vbox as *mut GtkBox, t_lbl, G_FALSE, G_FALSE, 0);
@@ -1533,12 +1794,11 @@ unsafe fn populate_drawer_list(
             >(on_drawer_open_current)),
             DrawerItemCtx {
                 state: Rc::clone(state_rc),
-                dialog,
                 url: url.clone(),
             },
         );
 
-        let newtab_btn = make_nav_button("+", "Open in new tab");
+        let (newtab_btn, _) = make_icon_button("list-add-symbolic", "Open in new tab", 16);
         connect_signal_owned(
             newtab_btn as gpointer,
             "clicked",
@@ -1548,7 +1808,6 @@ unsafe fn populate_drawer_list(
             >(on_drawer_open_new_tab)),
             DrawerItemCtx {
                 state: Rc::clone(state_rc),
-                dialog,
                 url: url.clone(),
             },
         );
@@ -1557,7 +1816,7 @@ unsafe fn populate_drawer_list(
         gtk_box_pack_end(row as *mut GtkBox, newtab_btn, G_FALSE, G_FALSE, 0);
 
         if !is_history {
-            let del_btn = make_nav_button("×", "Remove bookmark");
+            let (del_btn, _) = make_icon_button("window-close-symbolic", "Remove bookmark", 16);
             connect_signal_owned(
                 del_btn as gpointer,
                 "clicked",
@@ -1565,11 +1824,8 @@ unsafe fn populate_drawer_list(
                     unsafe extern "C" fn(*mut GtkButton, gpointer),
                     unsafe extern "C" fn(),
                 >(on_drawer_delete_bookmark)),
-                DrawerDeleteCtx {
+                DrawerItemCtx {
                     state: Rc::clone(state_rc),
-                    dialog,
-                    list_box,
-                    search_entry,
                     url,
                 },
             );
@@ -1641,6 +1897,7 @@ unsafe extern "C" fn on_window_size_allocate(
         return;
     };
     let width = (*allocation).width;
+    st.window_width = width;
     let want_bottom = width < MOBILE_BREAKPOINT_PX;
     if want_bottom == st.is_bottom_bar {
         return;
@@ -1648,16 +1905,18 @@ unsafe extern "C" fn on_window_size_allocate(
     st.is_bottom_bar = want_bottom;
     let vbox = st.root_vbox as *mut GtkBox;
     if want_bottom {
-        gtk_box_reorder_child(vbox, st.stack, 0);
+        gtk_box_reorder_child(vbox, st.web_stack, 0);
         gtk_box_reorder_child(vbox, st.progress_bar, 1);
         gtk_box_reorder_child(vbox, st.nav_bar, 2);
-        gtk_popover_set_position(st.tabs_popover as *mut GtkPopover, GTK_POS_TOP);
+        gtk_widget_hide(st.forward_btn);
+        gtk_widget_hide(st.reload_btn);
         gtk_popover_set_position(st.menu_popover as *mut GtkPopover, GTK_POS_TOP);
     } else {
         gtk_box_reorder_child(vbox, st.nav_bar, 0);
         gtk_box_reorder_child(vbox, st.progress_bar, 1);
-        gtk_box_reorder_child(vbox, st.stack, 2);
-        gtk_popover_set_position(st.tabs_popover as *mut GtkPopover, GTK_POS_BOTTOM);
+        gtk_box_reorder_child(vbox, st.web_stack, 2);
+        gtk_widget_show(st.forward_btn);
+        gtk_widget_show(st.reload_btn);
         gtk_popover_set_position(st.menu_popover as *mut GtkPopover, GTK_POS_BOTTOM);
     }
 }
@@ -1677,7 +1936,25 @@ unsafe extern "C" fn on_window_key_press(
     let shift = (mods & GDK_SHIFT_MASK) != 0;
     let alt = (mods & GDK_MOD1_MASK) != 0;
 
+    if key == GDK_KEY_Escape {
+        let cur_page = {
+            let st = state_rc.borrow();
+            from_c_str(gtk_stack_get_visible_child_name(st.main_stack as *mut GtkStack))
+                .unwrap_or_default()
+        };
+        if cur_page != "browser" {
+            show_main_page(state_rc, "browser");
+            return G_TRUE;
+        }
+        let st = state_rc.borrow();
+        if let Some(tab) = st.tabs.iter().find(|t| t.id == st.active_tab_id) {
+            webkit_web_view_stop_loading(tab.web_view as *mut WebKitWebView);
+        }
+        return G_TRUE;
+    }
+
     if ctrl && (key == GDK_KEY_l || key == GDK_KEY_L) {
+        show_main_page(state_rc, "browser");
         let entry = state_rc.borrow().url_entry;
         gtk_widget_grab_focus(entry);
         gtk_editable_select_region(entry as *mut GtkEditable, 0, -1);
@@ -1685,10 +1962,12 @@ unsafe extern "C" fn on_window_key_press(
     }
     if ctrl && shift && (key == GDK_KEY_p || key == GDK_KEY_P) {
         create_tab(state_rc, HOME_URL, true, true);
+        show_main_page(state_rc, "browser");
         return G_TRUE;
     }
     if ctrl && (key == GDK_KEY_t || key == GDK_KEY_T) {
         create_tab(state_rc, HOME_URL, false, true);
+        show_main_page(state_rc, "browser");
         return G_TRUE;
     }
     if ctrl && (key == GDK_KEY_w || key == GDK_KEY_W) {
@@ -1736,22 +2015,20 @@ unsafe extern "C" fn on_window_key_press(
         return G_TRUE;
     }
     if ctrl && (key == GDK_KEY_b || key == GDK_KEY_B) {
-        open_drawer_dialog(state_rc, false);
+        open_drawer_page(state_rc, false);
         return G_TRUE;
     }
     if ctrl && (key == GDK_KEY_h || key == GDK_KEY_H) {
-        open_drawer_dialog(state_rc, true);
-        return G_TRUE;
-    }
-    if key == GDK_KEY_Escape {
-        let st = state_rc.borrow();
-        if let Some(tab) = st.tabs.iter().find(|t| t.id == st.active_tab_id) {
-            webkit_web_view_stop_loading(tab.web_view as *mut WebKitWebView);
-        }
+        open_drawer_page(state_rc, true);
         return G_TRUE;
     }
 
     G_FALSE
+}
+
+unsafe extern "C" fn on_return_to_browser(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    show_main_page(state_rc, "browser");
 }
 
 unsafe extern "C" fn on_back_clicked(_btn: *mut GtkButton, data: gpointer) {
@@ -1770,6 +2047,13 @@ unsafe extern "C" fn on_forward_clicked(_btn: *mut GtkButton, data: gpointer) {
     }
 }
 
+unsafe extern "C" fn on_menu_forward_clicked(btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    let popover = state_rc.borrow().menu_popover;
+    gtk_popover_popdown(popover as *mut GtkPopover);
+    on_forward_clicked(btn, data);
+}
+
 unsafe extern "C" fn on_reload_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
     let (active_id, is_home, is_loading, wv) = {
@@ -1786,6 +2070,13 @@ unsafe extern "C" fn on_reload_clicked(_btn: *mut GtkButton, data: gpointer) {
     } else {
         webkit_web_view_reload(wv);
     }
+}
+
+unsafe extern "C" fn on_menu_reload_clicked(btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    let popover = state_rc.borrow().menu_popover;
+    gtk_popover_popdown(popover as *mut GtkPopover);
+    on_reload_clicked(btn, data);
 }
 
 unsafe extern "C" fn on_url_activate(entry: *mut GtkEntry, data: gpointer) {
@@ -1808,9 +2099,8 @@ unsafe extern "C" fn on_url_activate(entry: *mut GtkEntry, data: gpointer) {
 
 unsafe extern "C" fn on_tabs_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
-    rebuild_tabs_popover(state_rc);
-    let popover = state_rc.borrow().tabs_popover;
-    gtk_popover_popup(popover as *mut GtkPopover);
+    rebuild_tabs_page(state_rc);
+    show_main_page(state_rc, "tabs");
 }
 
 unsafe extern "C" fn on_menu_clicked(_btn: *mut GtkButton, data: gpointer) {
@@ -1822,22 +2112,34 @@ unsafe extern "C" fn on_menu_clicked(_btn: *mut GtkButton, data: gpointer) {
 
 unsafe extern "C" fn on_new_tab_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
-    let popover = state_rc.borrow().tabs_popover;
-    gtk_popover_popdown(popover as *mut GtkPopover);
     create_tab(state_rc, HOME_URL, false, true);
+    show_main_page(state_rc, "browser");
 }
 
 unsafe extern "C" fn on_new_private_tab_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
-    let popover = state_rc.borrow().tabs_popover;
+    create_tab(state_rc, HOME_URL, true, true);
+    show_main_page(state_rc, "browser");
+}
+
+unsafe extern "C" fn on_menu_new_tab_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    let popover = state_rc.borrow().menu_popover;
+    gtk_popover_popdown(popover as *mut GtkPopover);
+    create_tab(state_rc, HOME_URL, false, true);
+    show_main_page(state_rc, "browser");
+}
+
+unsafe extern "C" fn on_menu_new_private_tab_clicked(_btn: *mut GtkButton, data: gpointer) {
+    let state_rc = &*(data as *const SharedState);
+    let popover = state_rc.borrow().menu_popover;
     gtk_popover_popdown(popover as *mut GtkPopover);
     create_tab(state_rc, HOME_URL, true, true);
+    show_main_page(state_rc, "browser");
 }
 
 unsafe extern "C" fn on_tab_select_clicked(_btn: *mut GtkButton, data: gpointer) {
     let ctx = &*(data as *const TabCallbackCtx);
-    let popover = ctx.state.borrow().tabs_popover;
-    gtk_popover_popdown(popover as *mut GtkPopover);
     switch_to_tab(&ctx.state, ctx.tab_id);
 }
 
@@ -1846,7 +2148,7 @@ unsafe extern "C" fn on_tab_close_clicked(_btn: *mut GtkButton, data: gpointer) 
     let state = Rc::clone(&ctx.state);
     let tab_id = ctx.tab_id;
     close_tab(&state, tab_id);
-    rebuild_tabs_popover(&state);
+    rebuild_tabs_page(&state);
 }
 
 unsafe fn toggle_active_bookmark(state_rc: &SharedState) {
@@ -1876,14 +2178,14 @@ unsafe extern "C" fn on_open_bookmarks_clicked(_btn: *mut GtkButton, data: gpoin
     let state_rc = &*(data as *const SharedState);
     let popover = state_rc.borrow().menu_popover;
     gtk_popover_popdown(popover as *mut GtkPopover);
-    open_drawer_dialog(state_rc, false);
+    open_drawer_page(state_rc, false);
 }
 
 unsafe extern "C" fn on_open_history_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
     let popover = state_rc.borrow().menu_popover;
     gtk_popover_popdown(popover as *mut GtkPopover);
-    open_drawer_dialog(state_rc, true);
+    open_drawer_page(state_rc, true);
 }
 
 unsafe extern "C" fn on_home_clicked(_btn: *mut GtkButton, data: gpointer) {
@@ -1893,6 +2195,7 @@ unsafe extern "C" fn on_home_clicked(_btn: *mut GtkButton, data: gpointer) {
         (st.menu_popover, st.active_tab_id)
     };
     gtk_popover_popdown(popover as *mut GtkPopover);
+    show_main_page(state_rc, "browser");
     navigate_tab(state_rc, active_id, HOME_URL);
 }
 
@@ -1994,20 +2297,12 @@ unsafe extern "C" fn on_clear_data_clicked(_btn: *mut GtkButton, data: gpointer)
     refresh_home_tabs(state_rc);
 }
 
-unsafe extern "C" fn on_close_dialog_clicked(_btn: *mut GtkButton, data: gpointer) {
-    let dialog = *(data as *const usize) as *mut GtkWidget;
-    if !dialog.is_null() {
-        gtk_widget_destroy(dialog);
-    }
-}
-
 unsafe extern "C" fn on_drawer_open_current(_btn: *mut GtkButton, data: gpointer) {
     let ctx = &*(data as *const DrawerItemCtx);
     let state = Rc::clone(&ctx.state);
     let url = ctx.url.clone();
-    let dialog = ctx.dialog;
     let active_id = state.borrow().active_tab_id;
-    gtk_widget_destroy(dialog);
+    show_main_page(&state, "browser");
     navigate_tab(&state, active_id, &url);
 }
 
@@ -2015,46 +2310,32 @@ unsafe extern "C" fn on_drawer_open_new_tab(_btn: *mut GtkButton, data: gpointer
     let ctx = &*(data as *const DrawerItemCtx);
     let state = Rc::clone(&ctx.state);
     let url = ctx.url.clone();
-    let dialog = ctx.dialog;
-    gtk_widget_destroy(dialog);
     create_tab(&state, &url, false, true);
+    show_main_page(&state, "browser");
 }
 
 unsafe extern "C" fn on_drawer_delete_bookmark(_btn: *mut GtkButton, data: gpointer) {
-    let ctx = &*(data as *const DrawerDeleteCtx);
+    let ctx = &*(data as *const DrawerItemCtx);
     let state = Rc::clone(&ctx.state);
-    let dialog = ctx.dialog;
-    let list_box = ctx.list_box;
-    let search_entry = ctx.search_entry;
     let url = ctx.url.clone();
-
+    let search_entry = state.borrow().drawer_search_entry;
     state.borrow_mut().storage.remove_bookmark(&url);
     let query = from_c_str(gtk_entry_get_text(search_entry as *mut GtkEntry)).unwrap_or_default();
-    populate_drawer_list(&state, dialog, list_box, search_entry, false, &query);
+    populate_drawer_list(&state, &query);
     refresh_home_tabs(&state);
 }
 
 unsafe extern "C" fn on_drawer_search_changed(editable: *mut GtkEditable, data: gpointer) {
-    let ctx = &*(data as *const DrawerSearchCtx);
+    let state_rc = &*(data as *const SharedState);
     let query = from_c_str(gtk_entry_get_text(editable as *mut GtkEntry)).unwrap_or_default();
-    populate_drawer_list(
-        &ctx.state,
-        ctx.dialog,
-        ctx.list_box,
-        editable as *mut GtkWidget,
-        ctx.is_history,
-        &query,
-    );
+    populate_drawer_list(state_rc, &query);
 }
 
 unsafe extern "C" fn on_drawer_clear_history(_btn: *mut GtkButton, data: gpointer) {
-    let ctx = &*(data as *const DrawerSearchCtx);
-    let state = Rc::clone(&ctx.state);
-    let dialog = ctx.dialog;
-    let list_box = ctx.list_box;
-    state.borrow_mut().storage.clear_history();
-    populate_drawer_list(&state, dialog, list_box, ptr::null_mut(), true, "");
-    refresh_home_tabs(&state);
+    let state_rc = &*(data as *const SharedState);
+    state_rc.borrow_mut().storage.clear_history();
+    populate_drawer_list(state_rc, "");
+    refresh_home_tabs(state_rc);
 }
 
 unsafe extern "C" fn on_webview_load_changed(
@@ -2284,8 +2565,6 @@ unsafe extern "C" fn on_webview_decide_policy(
             return G_FALSE;
         };
 
-        // Internal HTML pages (about:home / error page) load via rustfish:// base URIs
-        // directly without re-entering navigate_tab, avoiding any reload loop.
         if uri == HOME_BASE_URI || uri == ERROR_BASE_URI || uri == "about:blank" {
             return G_FALSE;
         }
