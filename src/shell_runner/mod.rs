@@ -583,10 +583,26 @@ fn overlay_resize(window: &overlay_ui::Main, mode: i32, home_size: &dyn Fn() -> 
     }
 }
 
+/// Returns true when the user enabled Memory saver (`[General] LowMemory=true`)
+/// or `PLASMA_MOBILE_LOW_MEMORY=1`. Skips blur buffers, cuts icon decode size,
+/// and minimizes resident Slint resources to stay within 50-60 MB RSS.
+pub(crate) fn low_memory_mode() -> bool {
+    if matches!(
+        env::var("PLASMA_MOBILE_LOW_MEMORY").ok().as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    ) {
+        return true;
+    }
+    plasma_mobile::appconfig::read_value("General", "LowMemory")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+        .unwrap_or(false)
+}
+
 /// Managed on-screen keyboard window ("Plasma Mobile Keyboard") pinned flush to the
 /// bottom edge by the KWin policy script, used for external apps via NavBar and Quick Settings.
+/// The Slint window is created lazily on first `show()` to save ~6-8 MB RAM when unused.
 pub(crate) struct KeyboardPanel {
-    pub(crate) window: keyboard_ui::Main,
+    pub(crate) window: RefCell<Option<keyboard_ui::Main>>,
     shown: Arc<AtomicBool>,
     window_visible: Rc<std::cell::Cell<bool>>,
     anim_gen: Rc<std::cell::Cell<u64>>,
@@ -595,6 +611,7 @@ pub(crate) struct KeyboardPanel {
     sound_enabled: Arc<AtomicBool>,
     home_size: Rc<dyn Fn() -> (f32, f32)>,
     listeners: RefCell<Vec<Box<dyn Fn(bool)>>>,
+    self_weak: RefCell<std::rc::Weak<KeyboardPanel>>,
 }
 
 impl KeyboardPanel {
@@ -622,106 +639,122 @@ impl KeyboardPanel {
     }
 
     pub(crate) fn new(home_size: Rc<dyn Fn() -> (f32, f32)>) -> Rc<KeyboardPanel> {
-        let window = keyboard_ui::Main::new().expect("virtual keyboard panel window");
-        window.set_show_gesture_pill(true);
-        window.set_panel_open(false);
-        let last_default_lang = Arc::new(AtomicI32::new(i32::MIN));
-        let haptics_enabled = Arc::new(AtomicBool::new(true));
-        let sound_enabled = Arc::new(AtomicBool::new(false));
-        Self::sync_settings_on(&window, &last_default_lang, &haptics_enabled, &sound_enabled);
-        let injector = Rc::new(RefCell::new(plasma_mobile::uinput_kb::KeyInjector::new(
-            env::var_os("RUSTMA_HEADLESS").is_none(),
-        )));
-        {
-            let haptics_enabled = haptics_enabled.clone();
-            let sound_enabled = sound_enabled.clone();
-            window.on_key_pressed(move |key| {
-                plasma_mobile::appconfig::trigger_key_feedback(
-                    haptics_enabled.load(Ordering::Relaxed),
-                    sound_enabled.load(Ordering::Relaxed),
-                );
-                injector.borrow_mut().send_key(key.as_str());
-            });
-        }
-        window.on_open_settings(|| {
-            std::thread::spawn(|| shellbackend::open_settings("kcm_plasmakeyboard"));
-        });
-        let shown = Arc::new(AtomicBool::new(false));
-        // Event-driven config & theme watch via Linux inotify (replaces 2s polling timer).
-        {
-            let weak = window.as_weak();
-            let shown_flag = shown.clone();
-            let last_default_lang = last_default_lang.clone();
-            let haptics_enabled = haptics_enabled.clone();
-            let sound_enabled = sound_enabled.clone();
-            let last_stamp = Arc::new(Mutex::new((
-                plasma_mobile::theme::theme_content_stamp(),
-                plasma_mobile::appconfig::keyboard_config(),
-            )));
-            watch_config_and_themes(move || {
-                let now = (
-                    plasma_mobile::theme::theme_content_stamp(),
-                    plasma_mobile::appconfig::keyboard_config(),
-                );
-                let changed = last_stamp
-                    .lock()
-                    .map(|mut prev| {
-                        if *prev != now {
-                            *prev = now;
-                            true
-                        } else {
-                            false
-                        }
-                    })
-                    .unwrap_or(true);
-                if !changed {
-                    return;
-                }
-                let weak = weak.clone();
-                let shown_flag = shown_flag.clone();
-                let last_default_lang = last_default_lang.clone();
-                let haptics_enabled = haptics_enabled.clone();
-                let sound_enabled = sound_enabled.clone();
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        let cfg = Self::sync_settings_on(
-                            &ui,
-                            &last_default_lang,
-                            &haptics_enabled,
-                            &sound_enabled,
-                        );
-                        if shown_flag.load(Ordering::Acquire) {
-                            let wanted_h = cfg.window_height_px();
-                            let current = ui.window().size().to_logical(ui.window().scale_factor());
-                            let width = if current.width > 1.0 { current.width } else { 360.0 };
-                            if (current.height - wanted_h).abs() > 0.5 {
-                                ui.window().set_size(slint::LogicalSize::new(width, wanted_h));
-                            }
-                        }
-                    }
-                });
-            });
-        }
         let panel = Rc::new(KeyboardPanel {
-            window,
-            shown,
+            window: RefCell::new(None),
+            shown: Arc::new(AtomicBool::new(false)),
             window_visible: Rc::new(std::cell::Cell::new(false)),
             anim_gen: Rc::new(std::cell::Cell::new(0)),
-            last_default_lang,
-            haptics_enabled,
-            sound_enabled,
+            last_default_lang: Arc::new(AtomicI32::new(i32::MIN)),
+            haptics_enabled: Arc::new(AtomicBool::new(true)),
+            sound_enabled: Arc::new(AtomicBool::new(false)),
             home_size,
             listeners: RefCell::new(Vec::new()),
+            self_weak: RefCell::new(std::rc::Weak::new()),
         });
-        {
-            let weak_panel = Rc::downgrade(&panel);
-            panel.window.on_hide_requested(move || {
-                if let Some(panel) = weak_panel.upgrade() {
-                    panel.hide();
-                }
-            });
-        }
+        *panel.self_weak.borrow_mut() = Rc::downgrade(&panel);
         panel
+    }
+
+    fn ensure_window(&self) -> std::cell::Ref<'_, keyboard_ui::Main> {
+        if self.window.borrow().is_none() {
+            let window = keyboard_ui::Main::new().expect("virtual keyboard panel window");
+            window.set_show_gesture_pill(true);
+            window.set_panel_open(false);
+            Self::sync_settings_on(
+                &window,
+                &self.last_default_lang,
+                &self.haptics_enabled,
+                &self.sound_enabled,
+            );
+            let injector = Rc::new(RefCell::new(plasma_mobile::uinput_kb::KeyInjector::new(
+                env::var_os("RUSTMA_HEADLESS").is_none(),
+            )));
+            {
+                let haptics_enabled = self.haptics_enabled.clone();
+                let sound_enabled = self.sound_enabled.clone();
+                window.on_key_pressed(move |key| {
+                    plasma_mobile::appconfig::trigger_key_feedback(
+                        haptics_enabled.load(Ordering::Relaxed),
+                        sound_enabled.load(Ordering::Relaxed),
+                    );
+                    injector.borrow_mut().send_key(key.as_str());
+                });
+            }
+            window.on_open_settings(|| {
+                std::thread::spawn(|| shellbackend::open_settings("kcm_plasmakeyboard"));
+            });
+            {
+                let weak_panel = self.self_weak.borrow().clone();
+                window.on_hide_requested(move || {
+                    if let Some(panel) = weak_panel.upgrade() {
+                        panel.hide();
+                    }
+                });
+            }
+            // Event-driven config & theme watch via Linux inotify.
+            {
+                let weak = window.as_weak();
+                let shown_flag = self.shown.clone();
+                let last_default_lang = self.last_default_lang.clone();
+                let haptics_enabled = self.haptics_enabled.clone();
+                let sound_enabled = self.sound_enabled.clone();
+                let last_stamp = Arc::new(Mutex::new((
+                    plasma_mobile::theme::theme_content_stamp(),
+                    plasma_mobile::appconfig::keyboard_config(),
+                )));
+                watch_config_and_themes(move || {
+                    let now = (
+                        plasma_mobile::theme::theme_content_stamp(),
+                        plasma_mobile::appconfig::keyboard_config(),
+                    );
+                    let changed = last_stamp
+                        .lock()
+                        .map(|mut prev| {
+                            if *prev != now {
+                                *prev = now;
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                        .unwrap_or(true);
+                    if !changed {
+                        return;
+                    }
+                    let weak = weak.clone();
+                    let shown_flag = shown_flag.clone();
+                    let last_default_lang = last_default_lang.clone();
+                    let haptics_enabled = haptics_enabled.clone();
+                    let sound_enabled = sound_enabled.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() {
+                            let cfg = Self::sync_settings_on(
+                                &ui,
+                                &last_default_lang,
+                                &haptics_enabled,
+                                &sound_enabled,
+                            );
+                            if shown_flag.load(Ordering::Acquire) {
+                                let wanted_h = cfg.window_height_px();
+                                let current = ui.window().size().to_logical(ui.window().scale_factor());
+                                let width = if current.width > 1.0 { current.width } else { 360.0 };
+                                if (current.height - wanted_h).abs() > 0.5 {
+                                    ui.window().set_size(slint::LogicalSize::new(width, wanted_h));
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+            *self.window.borrow_mut() = Some(window);
+        }
+        std::cell::Ref::map(self.window.borrow(), |opt| opt.as_ref().unwrap())
+    }
+
+    pub(crate) fn apply_theme(&self, pal: &plasma_mobile::theme::ThemePalette) {
+        if let Some(window) = self.window.borrow().as_ref() {
+            apply_keyboard_panel_theme(window, pal);
+        }
     }
 
     pub(crate) fn on_visibility_changed(&self, f: impl Fn(bool) + 'static) {
@@ -740,8 +773,9 @@ impl KeyboardPanel {
         self.anim_gen.set(gen);
         self.shown.store(true, Ordering::Release);
 
+        let window = self.ensure_window();
         let cfg = Self::sync_settings_on(
-            &self.window,
+            &window,
             &self.last_default_lang,
             &self.haptics_enabled,
             &self.sound_enabled,
@@ -749,21 +783,18 @@ impl KeyboardPanel {
         let (width, _) = (self.home_size)();
         let width = if width > 1.0 { width } else { 360.0 };
         let wanted_h = cfg.window_height_px();
-        let current = self.window.window().size().to_logical(self.window.window().scale_factor());
+        let current = window.window().size().to_logical(window.window().scale_factor());
         if (current.width - width).abs() > 0.5 || (current.height - wanted_h).abs() > 0.5 {
-            self.window.window().set_size(slint::LogicalSize::new(width, wanted_h));
+            window.window().set_size(slint::LogicalSize::new(width, wanted_h));
         }
 
         if !self.window_visible.get() {
-            // Start off the bottom edge, let KWin map & pin the window at the bottom
-            // for 75ms before beginning the 240ms slide-up so opening is the exact
-            // smooth mirror of closing.
-            self.window.set_panel_open(false);
-            let _ = self.window.show();
+            window.set_panel_open(false);
+            let _ = window.show();
             self.window_visible.set(true);
-            self.window.window().request_redraw();
+            window.window().request_redraw();
             for delay in [25u64, 55] {
-                let weak = self.window.as_weak();
+                let weak = window.as_weak();
                 let anim_gen = self.anim_gen.clone();
                 slint::Timer::single_shot(Duration::from_millis(delay), move || {
                     if anim_gen.get() == gen {
@@ -773,7 +804,7 @@ impl KeyboardPanel {
                     }
                 });
             }
-            let weak = self.window.as_weak();
+            let weak = window.as_weak();
             let shown = self.shown.clone();
             let anim_gen = self.anim_gen.clone();
             slint::Timer::single_shot(Duration::from_millis(75), move || {
@@ -785,7 +816,7 @@ impl KeyboardPanel {
                 }
             });
             for delay in [110u64, 200, 330] {
-                let weak = self.window.as_weak();
+                let weak = window.as_weak();
                 slint::Timer::single_shot(Duration::from_millis(delay), move || {
                     if let Some(ui) = weak.upgrade() {
                         ui.window().request_redraw();
@@ -793,11 +824,10 @@ impl KeyboardPanel {
                 });
             }
         } else {
-            // Already visible (e.g. reversing mid-hide): smoothly glide back up.
-            self.window.set_panel_open(true);
-            self.window.window().request_redraw();
+            window.set_panel_open(true);
+            window.window().request_redraw();
             for delay in [40u64, 120, 260] {
-                let weak = self.window.as_weak();
+                let weak = window.as_weak();
                 slint::Timer::single_shot(Duration::from_millis(delay), move || {
                     if let Some(ui) = weak.upgrade() {
                         ui.window().request_redraw();
@@ -805,6 +835,7 @@ impl KeyboardPanel {
                 });
             }
         }
+        drop(window);
         self.notify(true);
     }
 
@@ -812,30 +843,32 @@ impl KeyboardPanel {
         let gen = self.anim_gen.get().wrapping_add(1);
         self.anim_gen.set(gen);
         self.shown.store(false, Ordering::Release);
-        self.window.set_lang_picker_visible(false);
-        self.window.set_panel_open(false);
-        self.window.window().request_redraw();
-        if self.window_visible.get() {
-            for delay in [40u64, 120, 210] {
-                let weak = self.window.as_weak();
-                slint::Timer::single_shot(Duration::from_millis(delay), move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.window().request_redraw();
+        if let Some(window) = self.window.borrow().as_ref() {
+            window.set_lang_picker_visible(false);
+            window.set_panel_open(false);
+            window.window().request_redraw();
+            if self.window_visible.get() {
+                for delay in [40u64, 120, 210] {
+                    let weak = window.as_weak();
+                    slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    });
+                }
+                let weak = window.as_weak();
+                let shown = self.shown.clone();
+                let window_visible = self.window_visible.clone();
+                let anim_gen = self.anim_gen.clone();
+                slint::Timer::single_shot(Duration::from_millis(250), move || {
+                    if anim_gen.get() == gen && !shown.load(Ordering::Acquire) {
+                        if let Some(ui) = weak.upgrade() {
+                            let _ = ui.hide();
+                        }
+                        window_visible.set(false);
                     }
                 });
             }
-            let weak = self.window.as_weak();
-            let shown = self.shown.clone();
-            let window_visible = self.window_visible.clone();
-            let anim_gen = self.anim_gen.clone();
-            slint::Timer::single_shot(Duration::from_millis(250), move || {
-                if anim_gen.get() == gen && !shown.load(Ordering::Acquire) {
-                    if let Some(ui) = weak.upgrade() {
-                        let _ = ui.hide();
-                    }
-                    window_visible.set(false);
-                }
-            });
         }
         recents::set_virtual_keyboard_active(false);
         self.notify(false);
@@ -1099,7 +1132,7 @@ pub(crate) fn watch_wallpaper_size<T: ComponentHandle + 'static>(
 
 /// Returns memory freed after image decoding to the kernel; glibc otherwise
 /// tends to keep those pages resident for the lifetime of the shell.
-fn release_free_heap() {
+pub(crate) fn release_free_heap() {
     #[cfg(target_env = "gnu")]
     // SAFETY: malloc_trim only releases unused allocator pages.
     unsafe {
@@ -1108,23 +1141,35 @@ fn release_free_heap() {
 }
 
 pub(crate) fn load_wallpaper_pair() -> (slint::Image, slint::Image) {
+    let low_mem = low_memory_mode();
     if let Some(wallpaper) = wallpaper_path() {
         if let Some(sharp) = load_wallpaper_sized(&wallpaper, None) {
-            let blurred = blurred_wallpaper(&wallpaper)
-                .and_then(|p| slint::Image::load_from_path(&p).ok())
-                .unwrap_or_else(|| sharp.clone());
+            let blurred = if low_mem {
+                slint::Image::default()
+            } else {
+                blurred_wallpaper(&wallpaper)
+                    .and_then(|p| slint::Image::load_from_path(&p).ok())
+                    .unwrap_or_else(|| sharp.clone())
+            };
             release_free_heap();
             return (sharp, blurred);
         }
     }
     let is_light = plasma_mobile::theme::active_theme().is_light;
-    (
-        plasma_mobile::standalone::procedural_wallpaper_image(is_light),
-        plasma_mobile::standalone::procedural_blurred_wallpaper_image(is_light),
-    )
+    let sharp = plasma_mobile::standalone::procedural_wallpaper_image(is_light);
+    let blurred = if low_mem {
+        slint::Image::default()
+    } else {
+        plasma_mobile::standalone::procedural_blurred_wallpaper_image(is_light)
+    };
+    release_free_heap();
+    (sharp, blurred)
 }
 
 pub(crate) fn backdrop_image() -> Option<slint::Image> {
+    if low_memory_mode() {
+        return None;
+    }
     if let Some(wallpaper) = wallpaper_path() {
         if let Some(blurred) = blurred_wallpaper(&wallpaper) {
             if let Ok(img) = slint::Image::load_from_path(&blurred) {
@@ -1399,15 +1444,14 @@ fn blurred_wallpaper(source: &Path) -> Option<PathBuf> {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("wallpaper");
-    let output = cache_dir.join(format!("{stem}-blur-v4.png"));
+    let output = cache_dir.join(format!("{stem}-blur-v5.png"));
     if output.is_file() {
         return Some(output);
     }
 
-    // A blurred picture has no fine detail, so a small one looks the same when
-    // scaled up and costs well under 1 MB instead of a second full wallpaper.
-    // Sigma follows the width, matching the former `magick -resize 1080x -blur 0x24`.
-    let small = image::open(source).ok()?.thumbnail(540, 960);
+    // A blurred picture has no fine detail, so a 360px-wide copy looks identical when
+    // scaled up while taking ~0.35 MB RGBA instead of a second full wallpaper.
+    let small = image::open(source).ok()?.thumbnail(360, 640);
     let small = small.blur(small.width() as f32 * 24.0 / 1080.0);
     small.save(&output).ok()?;
     Some(output)

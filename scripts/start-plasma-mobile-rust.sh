@@ -112,6 +112,7 @@ LOW_MEMORY="$(read_general LowMemory)"
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 
 if [[ "$LOW_MEMORY" == "true" ]]; then
+    export PLASMA_MOBILE_LOW_MEMORY=1
     export KWIN_COMPOSE="${KWIN_COMPOSE:-Q}"
     export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
 elif [[ -z "${SLINT_BACKEND:-}" ]]; then
@@ -126,6 +127,23 @@ fi
 HOST_XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 KWIN_CFG_DIR="${XDG_RUNTIME_DIR:-/tmp}/rustma-kwin-config"
 mkdir -p "$KWIN_CFG_DIR" "$HOST_XDG_CONFIG_HOME"
+if [[ "$LOW_MEMORY" == "true" ]]; then
+cat > "$KWIN_CFG_DIR/kwinrc" <<'EOF'
+[Compositing]
+AnimationSpeed=0
+OpenGLIsUnsafe=true
+
+[Plugins]
+blurEnabled=false
+scaleEnabled=false
+squashEnabled=false
+fadeEnabled=false
+fadingpopupsEnabled=false
+slidingpopupsEnabled=false
+maximizeEnabled=false
+slideEnabled=false
+EOF
+else
 cat > "$KWIN_CFG_DIR/kwinrc" <<'EOF'
 [Compositing]
 AnimationSpeed=3
@@ -147,6 +165,7 @@ OutScale=0.72
 [Effect-squash]
 Duration=240
 EOF
+fi
 cat > "$KWIN_CFG_DIR/kdeglobals" <<'EOF'
 [KDE]
 AnimationDurationFactor=1

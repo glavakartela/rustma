@@ -13,10 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
-    apply_halcyon_kb_theme, apply_keyboard_panel_theme, apply_navbar_editor_config,
-    apply_shell_editor_config, apply_shell_theme, attach_overlay_shell, backdrop_image,
-    debug_open_drawer, find_desktop_file, launch_desktop_entry, load_icon_px, load_wallpaper_pair, watch_wallpaper_size,
-    make_home_size, watch_config_and_themes, KeyboardPanel, NavBar,
+    apply_halcyon_kb_theme, apply_navbar_editor_config, apply_shell_editor_config,
+    apply_shell_theme, attach_overlay_shell, backdrop_image, debug_open_drawer, find_desktop_file,
+    launch_desktop_entry, load_icon_px, load_wallpaper_pair, make_home_size,
+    watch_config_and_themes, watch_wallpaper_size, KeyboardPanel, NavBar,
 };
 use crate::{halcyon_ui, overlay_ui, recents, shellbackend};
 
@@ -670,7 +670,6 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
-        let kb_weak = kb_panel.window.as_weak();
         let nav_hooks = managed_nav
             .as_ref()
             .map(|n| (n.window.as_weak(), n.shown.clone(), n.height_px.clone()));
@@ -697,7 +696,6 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             if theme_changed || editor_changed {
                 let weak = weak.clone();
                 let overlay_weak = overlay_weak.clone();
-                let kb_weak = kb_weak.clone();
                 let nav_hooks = nav_hooks.clone();
                 let _ = slint::invoke_from_event_loop(move || {
                     if theme_changed {
@@ -707,9 +705,6 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                         }
                         if let Some(ov) = overlay_weak.upgrade() {
                             apply_shell_theme(&ov, &pal);
-                        }
-                        if let Some(kb) = kb_weak.upgrade() {
-                            apply_keyboard_panel_theme(&kb, &pal);
                         }
                     }
                     if editor_changed {

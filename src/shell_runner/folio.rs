@@ -14,11 +14,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::{
-    apply_folio_kb_theme, apply_keyboard_panel_theme, apply_navbar_editor_config,
-    apply_shell_editor_config, apply_shell_theme, attach_overlay_shell, backdrop_image,
-    debug_open_drawer, desktop_meta_for, launch_desktop_entry, load_icon, load_icon_px,
-    load_wallpaper_pair, watch_wallpaper_size, make_home_size, shrink_rgba, wallpaper_path, watch_config_and_themes,
-    DesktopMeta, KeyboardPanel, NavBar,
+    apply_folio_kb_theme, apply_navbar_editor_config, apply_shell_editor_config, apply_shell_theme,
+    attach_overlay_shell, backdrop_image, debug_open_drawer, desktop_meta_for,
+    launch_desktop_entry, load_icon, load_icon_px, load_wallpaper_pair, low_memory_mode,
+    make_home_size, release_free_heap, shrink_rgba, wallpaper_path, watch_config_and_themes,
+    watch_wallpaper_size, DesktopMeta, KeyboardPanel, NavBar,
 };
 use crate::{folio_ui, overlay_ui, recents, shellbackend, svgicon};
 
@@ -267,6 +267,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     let mut model = plasma_mobile::containments_homescreens_halcyon_applicationlistmodel::ApplicationListModel::new();
     model.load_applications();
 
+    let low_mem = low_memory_mode();
     let mini_px = (20.0 * plasma_mobile::appconfig::display_scale()).ceil().max(16.0) as u32;
     let mut apps_with_meta: Vec<(folio_ui::FolioApp, DesktopMeta)> = model
         .applications()
@@ -274,10 +275,20 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         .map(|app| {
             let meta = desktop_meta_for(app.storage_id());
             let primary_cat = meta.categories.first().copied().unwrap_or("Lost & Found");
+            let icon = if low_mem {
+                load_icon_px(app.icon(), 36)
+            } else {
+                load_icon(app.icon())
+            };
+            let mini_icon = if low_mem {
+                icon.clone()
+            } else {
+                load_icon_px(app.icon(), mini_px)
+            };
             let ui_app = folio_ui::FolioApp {
                 name: app.name().to_owned().into(),
-                icon: load_icon(app.icon()),
-                mini_icon: load_icon_px(app.icon(), mini_px),
+                icon,
+                mini_icon,
                 storage_id: app.storage_id().to_owned().into(),
                 running: false,
                 category: primary_cat.into(),
@@ -300,8 +311,22 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
 
     // Folio's pages and favourites are user-arranged; they are restored from
     // the saved layout and edited by dragging icons out of the drawer.
+    // On a fresh/empty layout, seed the homescreen & dock with installed Rustma apps.
+    let mut loaded_layout = load_layout();
+    let grid_cfg_init = plasma_mobile::appconfig::folio_grid_config();
+    if loaded_layout.placed.is_empty() && loaded_layout.favourites.is_empty() {
+        let available_ids: Vec<String> = applications
+            .iter()
+            .map(|a| a.storage_id.to_string())
+            .collect();
+        loaded_layout = FolioLayout::default_rustma_layout(
+            &available_ids,
+            grid_cfg_init.columns,
+            grid_cfg_init.rows,
+        );
+    }
     let mut state = FolioState {
-        layout: load_layout(),
+        layout: loaded_layout,
         apps: applications.clone(),
         placed_model: Rc::new(VecModel::default()),
         favourites_model: Rc::new(VecModel::default()),
@@ -514,7 +539,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
-        let kb_weak = kb_panel.window.as_weak();
+        let kb_ref = kb_panel.clone();
         let sync_stamp = shared_sync_stamp.clone();
         window.on_theme_selected(move |id| {
             let id_str = id.to_string();
@@ -537,9 +562,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ov) = overlay_weak.upgrade() {
                 apply_shell_theme(&ov, &pal);
             }
-            if let Some(kb) = kb_weak.upgrade() {
-                apply_keyboard_panel_theme(&kb, &pal);
-            }
+            kb_ref.apply_theme(&pal);
             std::thread::spawn(move || {
                 plasma_mobile::theme::set_active_theme(&id_str);
             });
@@ -567,7 +590,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     {
         let weak = window.as_weak();
         let overlay_weak = overlay.as_weak();
-        let kb_weak = kb_panel.window.as_weak();
+        let kb_ref = kb_panel.clone();
         let nav_weak = nav.window.as_weak();
         let nav_shown = nav.shown.clone();
         let nav_height_px = nav.height_px.clone();
@@ -587,9 +610,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(ov) = overlay_weak.upgrade() {
                         apply_shell_theme(&ov, &pal);
                     }
-                    if let Some(kb) = kb_weak.upgrade() {
-                        apply_keyboard_panel_theme(&kb, &pal);
-                    }
+                    kb_ref.apply_theme(&pal);
                 }
                 let now_grid = plasma_mobile::appconfig::folio_grid_config();
                 if *last_ui_grid.borrow() != now_grid {
@@ -1406,6 +1427,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
 
     plasma_mobile::snapshot::arm(&window, "folio");
     plasma_mobile::snapshot::arm(&overlay, "folio-overlay");
+    release_free_heap();
     window.run()?;
     Ok(())
 }
