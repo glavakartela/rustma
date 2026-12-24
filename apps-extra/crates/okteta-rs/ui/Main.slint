@@ -1,0 +1,1388 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// RustHex: Native Rust + Slint port of KDE Okteta Hex Editor
+import { Theme } from "Theme.slint";
+export { Theme }
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    PlaceholderMessage,
+} from "Kirigami.slint";
+
+export struct HexCellItem {
+    offset: int,
+    hex: string,
+    ascii: string,
+    present: bool,
+    selected: bool,
+    modified: bool,
+    matched: bool,
+    is-zero: bool,
+}
+
+export struct HexRowItem {
+    row-index: int,
+    offset-hex: string,
+    alt-row: bool,
+    cells: [HexCellItem],
+}
+
+export struct RecentFileItem {
+    name: string,
+    path: string,
+}
+
+component InspectorRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Theme.text;
+
+    height: 26px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Text {
+            width: 82px;
+            text: root.label;
+            color: Theme.secondary-text;
+            font-size: 11.5px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.value;
+            color: root.value-color;
+            font-family: "monospace";
+            font-size: 11.5px;
+            font-weight: 500;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component Main inherits Window {
+    title: root.doc-title + " — RustHex";
+    preferred-width: 1024px;
+    preferred-height: 700px;
+    min-width: 340px;
+    min-height: 480px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    private property <bool> is-wide: root.width >= 740px;
+    private property <length> offset-col-w: root.is-wide ? 78px : 66px;
+    private property <length> cell-w: root.is-wide ? 26px : 23px;
+    private property <length> ascii-char-w: root.is-wide ? 9.5px : 8.5px;
+    private property <length> hex-mid-gap: root.is-wide ? 10px : 6px;
+    private property <length> hex-group-w: root.cell-w * 16 + root.hex-mid-gap;
+    private property <length> ascii-col-w: root.ascii-char-w * 16 + 8px;
+    private property <length> table-content-w: root.offset-col-w + root.hex-group-w + root.ascii-col-w + 34px;
+
+    // Breeze Icons
+    in property <image> icon-new;
+    in property <image> icon-open;
+    in property <image> icon-save;
+    in property <image> icon-save-as;
+    in property <image> icon-undo;
+    in property <image> icon-redo;
+    in property <image> icon-find;
+    in property <image> icon-goto;
+    in property <image> icon-inspector;
+    in property <image> icon-close;
+    in property <image> icon-warning;
+    in property <image> icon-top;
+    in property <image> icon-up;
+    in property <image> icon-down;
+    in property <image> icon-bottom;
+
+    // Document & Viewport State
+    in property <string> doc-title: "sample.bin";
+    in property <string> doc-path: "Built-in sample buffer";
+    in property <bool> is-dirty: false;
+    in property <bool> is-empty: false;
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <string> page-range-text: "Rows 1–16 / 16";
+    in property <bool> can-page-up: false;
+    in property <bool> can-page-down: false;
+    in property <[HexRowItem]> rows: [];
+
+    // Selection & Byte Editor
+    in property <string> sel-offset-hex: "0x00000000";
+    in property <string> sel-offset-dec: "0";
+    in-out property <string> byte-hex-input: "7F";
+
+    // Data Inspector State
+    in-out property <bool> inspector-open: true;
+    in property <string> insp-uint8: "—";
+    in property <string> insp-int8: "—";
+    in property <string> insp-binary: "—";
+    in property <string> insp-uint16-le: "—";
+    in property <string> insp-uint16-be: "—";
+    in property <string> insp-int16-le: "—";
+    in property <string> insp-uint32-le: "—";
+    in property <string> insp-uint32-be: "—";
+    in property <string> insp-int32-le: "—";
+    in property <string> insp-uint64-le: "—";
+    in property <string> insp-float32-le: "—";
+    in property <string> insp-ascii: "—";
+
+    // File Stats & Checksums
+    in property <string> stat-size-human: "0 B";
+    in property <string> stat-size-bytes: "0";
+    in property <string> stat-crc32: "00000000";
+    in property <string> stat-fnv1a64: "0000000000000000";
+    in property <int> stat-modified-count: 0;
+
+    // Search & Go-to-Offset Bars
+    in-out property <bool> search-open: false;
+    in-out property <string> search-query: "";
+    in-out property <bool> search-hex-mode: true;
+    in-out property <bool> search-case-sensitive: false;
+    in property <string> search-status: "";
+
+    in-out property <bool> goto-open: false;
+    in-out property <string> goto-input: "";
+
+    // Status Banner
+    in-out property <bool> banner-shown: false;
+    in property <int> banner-type: 0;
+    in property <string> banner-text: "";
+
+    // Modal Dialog: 0 = none, 1 = Open / Recent, 2 = Save As
+    in-out property <int> dialog-mode: 0;
+    in-out property <string> dialog-path-input: "";
+    in property <[RecentFileItem]> recent-files: [];
+
+    // Callbacks
+    callback request-open-dialog();
+    callback confirm-open-path(string);
+    callback open-recent-file(string);
+    callback open-sample-buffer();
+    callback clear-recent-files();
+    callback new-buffer();
+    callback save-document();
+    callback request-save-as();
+    callback confirm-save-as(string);
+    callback undo();
+    callback redo();
+    callback select-byte(int);
+    callback move-cursor(int);
+    callback page-up();
+    callback page-down();
+    callback go-top();
+    callback go-bottom();
+    callback apply-byte-hex(string);
+    callback inc-byte();
+    callback dec-byte();
+    callback insert-byte();
+    callback delete-byte();
+    callback find-next();
+    callback find-prev();
+    callback jump-to-offset(string);
+    callback dismiss-banner();
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Top Breeze Action Toolbar
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: root.is-wide ? 5px : 3px;
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-open;
+                    icon-size: 20px;
+                    active: root.dialog-mode == 1;
+                    clicked => { root.request-open-dialog(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-new;
+                    icon-size: 20px;
+                    clicked => { root.new-buffer(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-save;
+                    icon-size: 20px;
+                    active: root.is-dirty;
+                    clicked => { root.save-document(); }
+                }
+
+                if root.is-wide : BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-save-as;
+                    icon-size: 20px;
+                    clicked => { root.request-save-as(); }
+                }
+
+                if root.is-wide : Rectangle {
+                    width: 1px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    background: Theme.separator;
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-undo;
+                    icon-size: 20px;
+                    enabled: root.can-undo;
+                    clicked => { root.undo(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-redo;
+                    icon-size: 20px;
+                    enabled: root.can-redo;
+                    clicked => { root.redo(); }
+                }
+
+                if root.is-wide : Rectangle {
+                    width: 1px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    background: Theme.separator;
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-find;
+                    icon-size: 20px;
+                    active: root.search-open;
+                    clicked => { root.search-open = !root.search-open; }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-goto;
+                    icon-size: 20px;
+                    active: root.goto-open;
+                    clicked => { root.goto-open = !root.goto-open; }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+
+                    if root.is-wide : HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+
+                        Text {
+                            text: root.doc-title;
+                            color: root.is-dirty ? Theme.highlight : Theme.text;
+                            font-size: 13.5px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.doc-path;
+                            color: Theme.disabled-text;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                if root.is-wide : BreezeButton {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    text: "Inspector";
+                    icon: root.icon-inspector;
+                    font-size: 12px;
+                    active: root.inspector-open;
+                    clicked => { root.inspector-open = !root.inspector-open; }
+                }
+
+                if !root.is-wide : BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-inspector;
+                    icon-size: 20px;
+                    active: root.inspector-open;
+                    clicked => { root.inspector-open = !root.inspector-open; }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Document Info & Paged Viewport Navigation Bar
+        Rectangle {
+            height: 42px;
+            background: Theme.card-bg;
+
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 10px;
+                padding-right: 8px;
+                spacing: 4px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+
+                    Text {
+                        text: root.is-wide ? root.page-range-text : root.doc-title;
+                        color: (!root.is-wide && root.is-dirty) ? Theme.highlight : Theme.text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.is-wide
+                            ? ("Size: " + root.stat-size-human + " (" + root.stat-size-bytes + " B)")
+                            : root.page-range-text;
+                        color: Theme.secondary-text;
+                        font-size: 10.5px;
+                        overflow: elide;
+                    }
+                }
+
+                if !root.is-wide : BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-save-as;
+                    icon-size: 18px;
+                    clicked => { root.request-save-as(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-top;
+                    icon-size: 18px;
+                    enabled: !root.is-empty;
+                    clicked => { root.go-top(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-up;
+                    icon-size: 18px;
+                    enabled: root.can-page-up;
+                    clicked => { root.page-up(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-down;
+                    icon-size: 18px;
+                    enabled: root.can-page-down;
+                    clicked => { root.page-down(); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-bottom;
+                    icon-size: 18px;
+                    enabled: !root.is-empty;
+                    clicked => { root.go-bottom(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Collapsible Search Bar (Hex & ASCII)
+        Rectangle {
+            height: root.search-open ? 90px : 0px;
+            opacity: root.search-open ? 1.0 : 0.0;
+            visible: self.height > 1px;
+            clip: true;
+            background: Theme.card-bg;
+            animate height, opacity { duration: Theme.short-duration; easing: ease-out; }
+
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    BreezeInputBox {
+                        horizontal-stretch: 1;
+                        height: 36px;
+                        text <=> root.search-query;
+                        placeholder: root.search-hex-mode
+                            ? "Hex pattern: 7f 45 4c 46 or DEADBEEF"
+                            : "ASCII / UTF-8 text to search...";
+                        accepted(_) => { root.find-next(); }
+                    }
+
+                    BreezeButton {
+                        height: 36px;
+                        text: root.search-hex-mode ? "Hex" : "ASCII";
+                        font-size: 12px;
+                        active: root.search-hex-mode;
+                        clicked => { root.search-hex-mode = !root.search-hex-mode; }
+                    }
+
+                    BreezeToolButton {
+                        width: 36px;
+                        height: 36px;
+                        icon: root.icon-close;
+                        icon-size: 16px;
+                        clicked => { root.search-open = false; }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+
+                    BreezeButton {
+                        height: 36px;
+                        text: "Prev";
+                        font-size: 12px;
+                        clicked => { root.find-prev(); }
+                    }
+
+                    BreezeButton {
+                        height: 36px;
+                        text: "Next";
+                        font-size: 12px;
+                        primary: true;
+                        clicked => { root.find-next(); }
+                    }
+
+                    if !root.search-hex-mode : BreezeButton {
+                        height: 36px;
+                        text: "Aa";
+                        font-size: 12px;
+                        active: root.search-case-sensitive;
+                        clicked => { root.search-case-sensitive = !root.search-case-sensitive; }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.search-status;
+                        color: Theme.secondary-text;
+                        font-size: 11.5px;
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Collapsible Go-to-Offset Bar
+        Rectangle {
+            height: root.goto-open ? 48px : 0px;
+            opacity: root.goto-open ? 1.0 : 0.0;
+            visible: self.height > 1px;
+            clip: true;
+            background: Theme.card-bg;
+            animate height, opacity { duration: Theme.short-duration; easing: ease-out; }
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 6px;
+
+                BreezeInputBox {
+                    horizontal-stretch: 1;
+                    height: 36px;
+                    text <=> root.goto-input;
+                    placeholder: "Go to offset (e.g. 0x100 or 256)";
+                    accepted(val) => { root.jump-to-offset(val); }
+                }
+
+                BreezeButton {
+                    height: 36px;
+                    text: "Jump";
+                    font-size: 12px;
+                    primary: true;
+                    clicked => { root.jump-to-offset(root.goto-input); }
+                }
+
+                BreezeToolButton {
+                    width: 36px;
+                    height: 36px;
+                    icon: root.icon-close;
+                    icon-size: 16px;
+                    clicked => { root.goto-open = false; }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Inline Notification Banner
+        InlineMessage {
+            text: root.banner-text;
+            icon: root.icon-warning;
+            message-type: root.banner-type;
+            shown: root.banner-shown;
+            dismissed => { root.dismiss-banner(); }
+        }
+
+        // Responsive Workspace Container: Side-by-side (wide) or Stacked (compact)
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+            clip: true;
+
+            // Hex Table Surface
+            hex-surface := Rectangle {
+                x: 0px;
+                y: 0px;
+                width: (root.is-wide && root.inspector-open)
+                    ? max(0px, parent.width - 274px)
+                    : parent.width;
+                height: (!root.is-wide && root.inspector-open)
+                    ? max(140px, parent.height - 216px)
+                    : parent.height;
+                background: Theme.view-bg;
+                clip: true;
+
+                if root.is-empty : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.icon-new;
+                    title: "Empty Buffer";
+                    subtitle: "Insert a byte or open a file to inspect its hexadecimal contents.";
+                    action-text: "Insert 0x00";
+                    action-clicked => { root.insert-byte(); }
+                }
+
+                if !root.is-empty : hex-focus := FocusScope {
+                    width: parent.width;
+                    height: parent.height;
+
+                    key-pressed(event) => {
+                        if (event.text == Key.LeftArrow) {
+                            root.move-cursor(-1);
+                            return accept;
+                        }
+                        if (event.text == Key.RightArrow) {
+                            root.move-cursor(1);
+                            return accept;
+                        }
+                        if (event.text == Key.UpArrow) {
+                            root.move-cursor(-16);
+                            return accept;
+                        }
+                        if (event.text == Key.DownArrow) {
+                            root.move-cursor(16);
+                            return accept;
+                        }
+                        if (event.text == Key.PageUp) {
+                            root.page-up();
+                            return accept;
+                        }
+                        if (event.text == Key.PageDown) {
+                            root.page-down();
+                            return accept;
+                        }
+                        if (event.text == Key.Home) {
+                            root.go-top();
+                            return accept;
+                        }
+                        if (event.text == Key.End) {
+                            root.go-bottom();
+                            return accept;
+                        }
+                        return reject;
+                    }
+
+                    Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: max(self.width, root.table-content-w);
+                        content-height: max(self.height, hex-rows-col.preferred-height + 34px);
+
+                        // Column Header Row
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: max(parent.width, root.table-content-w);
+                            height: 28px;
+                            background: Theme.header-bg;
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 0px;
+
+                                Text {
+                                    width: root.offset-col-w;
+                                    text: "Offset";
+                                    color: Theme.secondary-text;
+                                    font-family: "monospace";
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle { width: 8px; }
+
+                                for hdr[idx] in [
+                                    "00", "01", "02", "03", "04", "05", "06", "07",
+                                    "08", "09", "0A", "0B", "0C", "0D", "0E", "0F"
+                                ] : HorizontalLayout {
+                                    spacing: 0px;
+
+                                    if idx == 8 : Rectangle {
+                                        width: root.hex-mid-gap;
+                                    }
+
+                                    Text {
+                                        width: root.cell-w;
+                                        text: hdr;
+                                        color: Theme.secondary-text;
+                                        font-family: "monospace";
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Rectangle { width: 10px; }
+
+                                Text {
+                                    width: root.ascii-col-w;
+                                    text: "ASCII";
+                                    color: Theme.secondary-text;
+                                    font-family: "monospace";
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            Rectangle {
+                                y: parent.height - 1px;
+                                width: parent.width;
+                                height: 1px;
+                                background: Theme.separator;
+                            }
+                        }
+
+                        // Paged Hex Rows
+                        hex-rows-col := VerticalLayout {
+                            x: 0px;
+                            y: 28px;
+                            width: max(parent.width, root.table-content-w);
+                            spacing: 0px;
+
+                            for row in root.rows : Rectangle {
+                                height: 28px;
+                                background: row.alt-row
+                                    ? Theme.card-bg.transparentize(0.45)
+                                    : transparent;
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 0px;
+
+                                    // 8-digit Hex Offset
+                                    Text {
+                                        width: root.offset-col-w;
+                                        text: row.offset-hex;
+                                        color: Theme.highlight;
+                                        font-family: "monospace";
+                                        font-size: root.is-wide ? 12px : 11px;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+
+                                    Rectangle { width: 8px; }
+
+                                    // 16 Hex Byte Cells (8 + 8 grouped)
+                                    for cell[cidx] in row.cells : HorizontalLayout {
+                                        spacing: 0px;
+
+                                        if cidx == 8 : Rectangle {
+                                            width: root.hex-mid-gap;
+                                        }
+
+                                        Rectangle {
+                                            width: root.cell-w;
+                                            height: 24px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 3px;
+                                            border-width: (cell.matched && !cell.selected) ? 1px : 0px;
+                                            border-color: Theme.warning;
+                                            background: !cell.present ? transparent
+                                                : cell.selected ? Theme.highlight
+                                                : cell.matched ? Theme.warning.transparentize(0.72)
+                                                : cell.modified ? Theme.negative.transparentize(0.76)
+                                                : cell-ta.has-hover ? Theme.button-hover
+                                                : transparent;
+
+                                            if cell.present : Text {
+                                                text: cell.hex;
+                                                color: cell.selected ? Theme.highlighted-text
+                                                    : cell.modified ? (Theme.is-light ? Theme.negative-pressed : #ff808c)
+                                                    : cell.is-zero ? Theme.disabled-text
+                                                    : Theme.text;
+                                                font-family: "monospace";
+                                                font-size: root.is-wide ? 12px : 11px;
+                                                font-weight: (cell.selected || cell.modified) ? 700 : 400;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+
+                                            cell-ta := TouchArea {
+                                                enabled: cell.present;
+                                                clicked => {
+                                                    hex-focus.focus();
+                                                    root.select-byte(cell.offset);
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Separator before ASCII column
+                                    Rectangle {
+                                        width: 10px;
+                                        Rectangle {
+                                            x: 4px;
+                                            y: 4px;
+                                            width: 1px;
+                                            height: parent.height - 8px;
+                                            background: Theme.separator;
+                                        }
+                                    }
+
+                                    // 16-char Printable ASCII Column
+                                    for cell in row.cells : Rectangle {
+                                        width: root.ascii-char-w;
+                                        height: 24px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 2px;
+                                        background: !cell.present ? transparent
+                                            : cell.selected ? Theme.highlight-soft
+                                            : cell.matched ? Theme.warning.transparentize(0.72)
+                                            : cell.modified ? Theme.negative.transparentize(0.78)
+                                            : transparent;
+
+                                        if cell.present : Text {
+                                            text: cell.ascii;
+                                            color: cell.selected ? Theme.highlight
+                                                : cell.modified ? (Theme.is-light ? Theme.negative-pressed : #ff808c)
+                                                : cell.ascii == "." ? Theme.disabled-text
+                                                : Theme.text;
+                                            font-family: "monospace";
+                                            font-size: root.is-wide ? 12px : 11px;
+                                            font-weight: cell.selected ? 700 : 400;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+
+                                        TouchArea {
+                                            enabled: cell.present;
+                                            clicked => {
+                                                hex-focus.focus();
+                                                root.select-byte(cell.offset);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Responsive Data Inspector & Checksums Panel
+            if root.inspector-open : Rectangle {
+                x: root.is-wide ? (parent.width - 274px) : 0px;
+                y: root.is-wide ? 0px : hex-surface.height;
+                width: root.is-wide ? 274px : parent.width;
+                height: root.is-wide ? parent.height : max(0px, parent.height - hex-surface.height);
+                background: Theme.window-bg;
+                clip: true;
+
+                // Divider border
+                if root.is-wide : Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.separator;
+                }
+
+                if !root.is-wide : Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 1px;
+                    background: Theme.separator;
+                }
+
+                Flickable {
+                    x: root.is-wide ? 1px : 0px;
+                    y: root.is-wide ? 0px : 1px;
+                    width: parent.width - (root.is-wide ? 1px : 0px);
+                    height: parent.height - (root.is-wide ? 0px : 1px);
+                    content-height: insp-col.preferred-height;
+
+                    insp-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 8px;
+                        spacing: 8px;
+
+                        // Data Inspector Card
+                        FormCard {
+                            VerticalLayout {
+                                spacing: 0px;
+
+                                Rectangle {
+                                    height: 30px;
+                                    background: Theme.header-bg;
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        spacing: 6px;
+
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "Data Inspector";
+                                            color: Theme.text;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+
+                                        Text {
+                                            text: root.sel-offset-hex;
+                                            color: Theme.highlight;
+                                            font-family: "monospace";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                FormSeparator {}
+                                InspectorRow { label: "uint8"; value: root.insp-uint8; }
+                                FormSeparator {}
+                                InspectorRow { label: "int8"; value: root.insp-int8; }
+                                FormSeparator {}
+                                InspectorRow { label: "binary (8b)"; value: root.insp-binary; value-color: Theme.highlight; }
+                                FormSeparator {}
+                                InspectorRow { label: "uint16 LE"; value: root.insp-uint16-le; }
+                                FormSeparator {}
+                                InspectorRow { label: "uint16 BE"; value: root.insp-uint16-be; }
+                                FormSeparator {}
+                                InspectorRow { label: "int16 LE"; value: root.insp-int16-le; }
+                                FormSeparator {}
+                                InspectorRow { label: "uint32 LE"; value: root.insp-uint32-le; }
+                                FormSeparator {}
+                                InspectorRow { label: "uint32 BE"; value: root.insp-uint32-be; }
+                                FormSeparator {}
+                                InspectorRow { label: "int32 LE"; value: root.insp-int32-le; }
+                                FormSeparator {}
+                                InspectorRow { label: "uint64 LE"; value: root.insp-uint64-le; }
+                                FormSeparator {}
+                                InspectorRow { label: "float32 LE"; value: root.insp-float32-le; }
+                                FormSeparator {}
+                                InspectorRow { label: "ASCII / Char"; value: root.insp-ascii; value-color: Theme.positive; }
+                            }
+                        }
+
+                        // Checksums & File Stats Card
+                        FormCard {
+                            VerticalLayout {
+                                spacing: 0px;
+
+                                Rectangle {
+                                    height: 28px;
+                                    background: Theme.header-bg;
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+
+                                        Text {
+                                            text: "Checksums & Stats";
+                                            color: Theme.text;
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                FormSeparator {}
+                                InspectorRow {
+                                    label: "File Size";
+                                    value: root.stat-size-human + " (" + root.stat-size-bytes + ")";
+                                }
+                                FormSeparator {}
+                                InspectorRow {
+                                    label: "CRC32";
+                                    value: "0x" + root.stat-crc32;
+                                    value-color: Theme.highlight;
+                                }
+                                FormSeparator {}
+                                InspectorRow {
+                                    label: "FNV-1a 64";
+                                    value: root.stat-fnv1a64;
+                                }
+                                FormSeparator {}
+                                InspectorRow {
+                                    label: "Modified";
+                                    value: root.stat-modified-count + " B";
+                                    value-color: root.stat-modified-count > 0 ? Theme.warning : Theme.secondary-text;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Byte Edit Action Bar (all touch targets >= 36px)
+        Rectangle {
+            height: 48px;
+            background: Theme.card-bg;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 6px;
+
+                if root.is-wide : Text {
+                    text: "Byte @ " + root.sel-offset-hex + ":";
+                    color: Theme.secondary-text;
+                    font-family: "monospace";
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+
+                // Compact Monospace Hex Byte Input (00..FF)
+                Rectangle {
+                    width: root.is-wide ? 64px : 54px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: Theme.corner-radius;
+                    background: Theme.input-bg;
+                    border-width: 1px;
+                    border-color: byte-ti.has-focus ? Theme.highlight : Theme.border;
+
+                    byte-ti := TextInput {
+                        x: 4px;
+                        y: 0px;
+                        width: parent.width - 8px;
+                        height: parent.height;
+                        text <=> root.byte-hex-input;
+                        color: Theme.text;
+                        font-family: "monospace";
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accepted => { root.apply-byte-hex(self.text); }
+                    }
+                }
+
+                BreezeButton {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    text: "Set";
+                    font-size: 12px;
+                    primary: true;
+                    enabled: !root.is-empty;
+                    clicked => { root.apply-byte-hex(root.byte-hex-input); }
+                }
+
+                BreezeButton {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    text: "-1";
+                    font-size: 12px;
+                    enabled: !root.is-empty;
+                    clicked => { root.dec-byte(); }
+                }
+
+                BreezeButton {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    text: "+1";
+                    font-size: 12px;
+                    enabled: !root.is-empty;
+                    clicked => { root.inc-byte(); }
+                }
+
+                BreezeButton {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    text: "Ins";
+                    font-size: 12px;
+                    clicked => { root.insert-byte(); }
+                }
+
+                BreezeButton {
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                    text: "Del";
+                    font-size: 12px;
+                    destructive: true;
+                    enabled: !root.is-empty;
+                    clicked => { root.delete-byte(); }
+                }
+
+                if root.is-wide : Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                if root.is-wide : Text {
+                    text: "Arrows: move  |  PgUp/PgDn: page";
+                    color: Theme.disabled-text;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Bottom Breeze Status Bar
+        Rectangle {
+            height: 28px;
+            background: Theme.header-bg;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 12px;
+
+                Text {
+                    text: root.sel-offset-hex + " (" + root.sel-offset-dec + ")";
+                    color: Theme.text;
+                    font-family: "monospace";
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.stat-size-human + "  |  Mod: " + root.stat-modified-count;
+                    color: Theme.secondary-text;
+                    font-size: 11px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.is-wide : Text {
+                    text: "CRC32: " + root.stat-crc32;
+                    color: Theme.highlight;
+                    font-family: "monospace";
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Open File / Recent Files & Save As Modal Dialog
+    if root.dialog-mode > 0 : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+
+        TouchArea {
+            clicked => { root.dialog-mode = 0; }
+        }
+
+        FormCard {
+            width: min(parent.width - 28px, 500px);
+            height: root.dialog-mode == 1
+                ? min(parent.height - 48px, 410px)
+                : 168px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.dialog-mode == 1 ? "Open Binary File" : "Save File As";
+                        color: Theme.text;
+                        font-size: 15px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    BreezeToolButton {
+                        width: 36px;
+                        height: 36px;
+                        icon: root.icon-close;
+                        icon-size: 16px;
+                        clicked => { root.dialog-mode = 0; }
+                    }
+                }
+
+                BreezeInputBox {
+                    height: 36px;
+                    text <=> root.dialog-path-input;
+                    placeholder: root.dialog-mode == 1
+                        ? "/path/to/file.bin or ~/file"
+                        : "/path/to/output.bin";
+                    accepted(p) => {
+                        if (root.dialog-mode == 1) {
+                            root.confirm-open-path(p);
+                        } else {
+                            root.confirm-save-as(p);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    if root.dialog-mode == 1 : BreezeButton {
+                        height: 36px;
+                        text: "Sample";
+                        font-size: 12px;
+                        clicked => {
+                            root.dialog-mode = 0;
+                            root.open-sample-buffer();
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    BreezeButton {
+                        height: 36px;
+                        text: "Cancel";
+                        clicked => { root.dialog-mode = 0; }
+                    }
+
+                    BreezeButton {
+                        height: 36px;
+                        text: root.dialog-mode == 1 ? "Open" : "Save";
+                        primary: true;
+                        clicked => {
+                            if (root.dialog-mode == 1) {
+                                root.confirm-open-path(root.dialog-path-input);
+                            } else {
+                                root.confirm-save-as(root.dialog-path-input);
+                            }
+                        }
+                    }
+                }
+
+                if root.dialog-mode == 1 : FormSeparator {}
+
+                if root.dialog-mode == 1 : HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Recent Files";
+                        color: Theme.secondary-text;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+
+                    if root.recent-files.length > 0 : BreezeButton {
+                        height: 30px;
+                        text: "Clear";
+                        font-size: 11px;
+                        clicked => { root.clear-recent-files(); }
+                    }
+                }
+
+                if root.dialog-mode == 1 : Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Theme.corner-radius;
+                    background: Theme.view-bg;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+
+                    if root.recent-files.length == 0 : Text {
+                        text: "No recent files yet.";
+                        color: Theme.disabled-text;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    if root.recent-files.length > 0 : Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-height: recent-col.preferred-height;
+
+                        recent-col := VerticalLayout {
+                            width: parent.width;
+                            spacing: 0px;
+
+                            for item in root.recent-files : Rectangle {
+                                height: 44px;
+                                background: rf-ta.pressed ? Theme.button-pressed
+                                    : rf-ta.has-hover ? Theme.button-hover
+                                    : transparent;
+
+                                rf-ta := TouchArea {
+                                    clicked => { root.open-recent-file(item.path); }
+                                }
+
+                                VerticalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    alignment: center;
+                                    spacing: 1px;
+
+                                    Text {
+                                        text: item.name;
+                                        color: Theme.text;
+                                        font-size: 12.5px;
+                                        font-weight: 500;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: item.path;
+                                        color: Theme.disabled-text;
+                                        font-size: 10.5px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                Rectangle {
+                                    y: parent.height - 1px;
+                                    width: parent.width;
+                                    height: 1px;
+                                    background: Theme.separator.transparentize(0.5);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

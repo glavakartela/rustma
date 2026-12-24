@@ -343,6 +343,7 @@ impl FolioLayout {
             "org.rustma.koko.desktop",
             "org.rustma.marknote.desktop",
             "org.rustma.kwrite.desktop",
+            "org.rustma.okteta.desktop",
             "org.rustma.files.desktop",
             "org.rustma.ark.desktop",
             "org.rustma.spectacle.desktop",
