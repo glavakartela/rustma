@@ -58,6 +58,8 @@ pub const GTK_POLICY_NEVER: gint = 2;
 pub const GTK_STACK_TRANSITION_TYPE_NONE: gint = 0;
 pub const GTK_STACK_TRANSITION_TYPE_CROSSFADE: gint = 1;
 pub const GTK_STYLE_PROVIDER_PRIORITY_APPLICATION: guint = 600;
+pub const GTK_STYLE_PROVIDER_PRIORITY_USER: guint = 800;
+pub const GTK_SELECTION_NONE: gint = 0;
 pub const PANGO_ELLIPSIZE_END: gint = 3;
 
 pub const GTK_ICON_SIZE_MENU: gint = 1;
@@ -65,6 +67,11 @@ pub const GTK_ICON_SIZE_LARGE_TOOLBAR: gint = 3;
 pub const GTK_ICON_SIZE_BUTTON: gint = 4;
 
 pub const GTK_INPUT_PURPOSE_URL: gint = 5;
+
+pub const GDK_INTERP_BILINEAR: gint = 2;
+
+pub const WEBKIT_SNAPSHOT_REGION_VISIBLE: gint = 0;
+pub const WEBKIT_SNAPSHOT_OPTIONS_NONE: guint = 0;
 
 // GDK modifiers and key symbols
 pub const GDK_SHIFT_MASK: guint = 1 << 0;
@@ -159,6 +166,22 @@ pub struct GtkLabel {
 }
 #[repr(C)]
 pub struct GtkImage {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct GtkFlowBox {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct GtkSettings {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct GdkPixbuf {
+    _private: [u8; 0],
+}
+#[repr(C)]
+pub struct cairo_surface_t {
     _private: [u8; 0],
 }
 #[repr(C)]
@@ -324,17 +347,44 @@ extern "C" {
         connect_flags: gint,
     ) -> gulong;
     pub fn g_object_unref(object: gpointer);
+    pub fn g_object_set(object: gpointer, first_property_name: *const c_char, ...);
     pub fn g_list_free(list: *mut GList);
     pub fn g_error_free(error: *mut GError);
     pub fn g_idle_add(function: GSourceFunc, data: gpointer) -> guint;
 
-    // GDK
+    // GDK / GdkPixbuf / Cairo
     pub fn gdk_screen_get_default() -> *mut GdkScreen;
+    pub fn gdk_pixbuf_get_from_surface(
+        surface: *mut cairo_surface_t,
+        src_x: gint,
+        src_y: gint,
+        width: gint,
+        height: gint,
+    ) -> *mut GdkPixbuf;
+    pub fn gdk_pixbuf_new_subpixbuf(
+        src_pixbuf: *mut GdkPixbuf,
+        src_x: gint,
+        src_y: gint,
+        width: gint,
+        height: gint,
+    ) -> *mut GdkPixbuf;
+    pub fn gdk_pixbuf_scale_simple(
+        src: *const GdkPixbuf,
+        dest_width: gint,
+        dest_height: gint,
+        interp_type: gint,
+    ) -> *mut GdkPixbuf;
+    pub fn gdk_pixbuf_get_width(pixbuf: *const GdkPixbuf) -> gint;
+    pub fn gdk_pixbuf_get_height(pixbuf: *const GdkPixbuf) -> gint;
+    pub fn cairo_image_surface_get_width(surface: *mut cairo_surface_t) -> c_int;
+    pub fn cairo_image_surface_get_height(surface: *mut cairo_surface_t) -> c_int;
+    pub fn cairo_surface_destroy(surface: *mut cairo_surface_t);
 
     // GTK core
     pub fn gtk_init(argc: *mut c_int, argv: *mut *mut *mut c_char);
     pub fn gtk_main();
     pub fn gtk_main_quit();
+    pub fn gtk_settings_get_default() -> *mut GtkSettings;
 
     // GTK CSS
     pub fn gtk_css_provider_new() -> *mut GtkCssProvider;
@@ -429,8 +479,19 @@ extern "C" {
     pub fn gtk_button_set_always_show_image(button: *mut GtkButton, always_show: gboolean);
     pub fn gtk_button_set_relief(button: *mut GtkButton, relief: gint);
     pub fn gtk_image_new_from_icon_name(icon_name: *const c_char, size: gint) -> *mut GtkWidget;
+    pub fn gtk_image_new_from_pixbuf(pixbuf: *mut GdkPixbuf) -> *mut GtkWidget;
     pub fn gtk_image_set_from_icon_name(image: *mut GtkImage, icon_name: *const c_char, size: gint);
     pub fn gtk_image_set_pixel_size(image: *mut GtkImage, pixel_size: gint);
+
+    // GTK FlowBox
+    pub fn gtk_flow_box_new() -> *mut GtkWidget;
+    pub fn gtk_flow_box_set_selection_mode(flow_box: *mut GtkFlowBox, mode: gint);
+    pub fn gtk_flow_box_set_homogeneous(flow_box: *mut GtkFlowBox, homogeneous: gboolean);
+    pub fn gtk_flow_box_set_min_children_per_line(flow_box: *mut GtkFlowBox, n_children: guint);
+    pub fn gtk_flow_box_set_max_children_per_line(flow_box: *mut GtkFlowBox, n_children: guint);
+    pub fn gtk_flow_box_set_column_spacing(flow_box: *mut GtkFlowBox, spacing: guint);
+    pub fn gtk_flow_box_set_row_spacing(flow_box: *mut GtkFlowBox, spacing: guint);
+    pub fn gtk_flow_box_insert(flow_box: *mut GtkFlowBox, widget: *mut GtkWidget, position: gint);
     pub fn gtk_check_button_new_with_label(label: *const c_char) -> *mut GtkWidget;
     pub fn gtk_toggle_button_set_active(
         toggle_button: *mut GtkToggleButton,
@@ -551,6 +612,19 @@ extern "C" {
     pub fn webkit_web_view_get_user_content_manager(
         web_view: *mut WebKitWebView,
     ) -> *mut WebKitUserContentManager;
+    pub fn webkit_web_view_get_snapshot(
+        web_view: *mut WebKitWebView,
+        region: gint,
+        options: guint,
+        cancellable: *mut GCancellable,
+        callback: GAsyncReadyCallback,
+        user_data: gpointer,
+    );
+    pub fn webkit_web_view_get_snapshot_finish(
+        web_view: *mut WebKitWebView,
+        result: *mut GAsyncResult,
+        error: *mut *mut GError,
+    ) -> *mut cairo_surface_t;
 
     pub fn webkit_settings_set_user_agent(
         settings: *mut WebKitSettings,

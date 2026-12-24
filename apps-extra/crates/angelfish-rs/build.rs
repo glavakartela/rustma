@@ -35,6 +35,8 @@ fn main() {
             "webkit2gtk-4.1",
             "gtk-3",
             "gdk-3",
+            "gdk_pixbuf-2.0",
+            "cairo",
             "gobject-2.0",
             "glib-2.0",
             "gio-2.0",

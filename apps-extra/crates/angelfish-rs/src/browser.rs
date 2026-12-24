@@ -19,14 +19,31 @@ use std::rc::Rc;
 const MOBILE_BREAKPOINT_PX: gint = 700;
 
 const BREEZE_DARK_CSS: &str = r#"
-window, popover, dialog {
+window, dialog, popover, stack, viewport, scrolledwindow, .background {
     background-color: #14171c;
+    background-image: none;
     color: #eef1f5;
     font-family: "Noto Sans", sans-serif;
 }
 
+scrolledwindow, viewport, flowbox, flowboxchild, flowboxchild:hover, flowboxchild:selected, flowboxchild:focus {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    outline: none;
+    box-shadow: none;
+}
+
+button, button:hover, button:active, button:focus, button:checked {
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    outline: none;
+}
+
 #nav-bar, .page-header {
     background-color: #1d2128;
+    background-image: none;
     border-top: 1px solid #2c333e;
     border-bottom: 1px solid #2c333e;
     padding: 5px 6px;
@@ -40,6 +57,7 @@ window, popover, dialog {
 
 #url-entry, .search-entry {
     background-color: #14171c;
+    background-image: none;
     color: #eef1f5;
     border: 1px solid #353d49;
     border-radius: 11px;
@@ -50,6 +68,7 @@ window, popover, dialog {
 }
 
 #url-entry:focus, .search-entry:focus {
+    background-color: #14171c;
     border-color: #3daee9;
     box-shadow: 0 0 0 1px #3daee9;
 }
@@ -60,24 +79,24 @@ window, popover, dialog {
 }
 
 #url-entry.private-mode:focus {
+    background-color: #1a1222;
     border-color: #af7ac5;
     box-shadow: 0 0 0 1px #af7ac5;
 }
 
 button.nav-btn {
-    background: transparent;
+    background-color: transparent;
     color: #eef1f5;
     border: 1px solid transparent;
     border-radius: 10px;
     min-width: 38px;
     min-height: 38px;
     padding: 0 6px;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.nav-btn:hover {
+button.nav-btn:hover, button.nav-btn:focus {
     background-color: #2b313c;
+    color: #eef1f5;
 }
 
 button.nav-btn:active {
@@ -86,6 +105,8 @@ button.nav-btn:active {
 }
 
 button.nav-btn:disabled {
+    background-color: transparent;
+    color: #eef1f5;
     opacity: 0.36;
 }
 
@@ -97,12 +118,11 @@ button.quick-action-btn {
     min-width: 44px;
     min-height: 42px;
     padding: 0 6px;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.quick-action-btn:hover {
+button.quick-action-btn:hover, button.quick-action-btn:focus {
     background-color: #2b313c;
+    color: #eef1f5;
 }
 
 button.quick-action-btn.bookmarked {
@@ -124,11 +144,10 @@ button.tabs-btn {
     padding: 0 6px;
     font-size: 13px;
     font-weight: 700;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.tabs-btn:hover {
+button.tabs-btn:hover, button.tabs-btn:focus {
+    background-color: #2b313c;
     border-color: #3daee9;
     color: #3daee9;
 }
@@ -163,20 +182,25 @@ popover {
     padding: 10px;
 }
 
-button.menu-item-btn {
-    background: transparent;
+button.menu-item-btn, button.drawer-open-btn {
+    background-color: transparent;
     color: #eef1f5;
     border: none;
     border-radius: 10px;
     padding: 9px 10px;
     min-height: 42px;
     font-size: 14px;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.menu-item-btn:hover {
+button.menu-item-btn:hover, button.menu-item-btn:focus,
+button.drawer-open-btn:hover, button.drawer-open-btn:focus {
     background-color: #2b313c;
+    color: #eef1f5;
+}
+
+button.menu-item-btn:active, button.drawer-open-btn:active {
+    background-color: #343c49;
+    color: #ffffff;
 }
 
 button.accent-btn {
@@ -188,12 +212,11 @@ button.accent-btn {
     min-height: 40px;
     font-size: 13.5px;
     font-weight: 600;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.accent-btn:hover {
+button.accent-btn:hover, button.accent-btn:focus {
     background-color: #4db8f0;
+    color: #ffffff;
 }
 
 button.private-btn {
@@ -205,12 +228,11 @@ button.private-btn {
     min-height: 40px;
     font-size: 13.5px;
     font-weight: 600;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.private-btn:hover {
+button.private-btn:hover, button.private-btn:focus {
     background-color: #8e44ad;
+    color: #ffffff;
 }
 
 button.danger-btn {
@@ -222,44 +244,97 @@ button.danger-btn {
     min-height: 40px;
     font-size: 13.5px;
     font-weight: 600;
-    box-shadow: none;
-    text-shadow: none;
 }
 
-button.danger-btn:hover {
+button.danger-btn:hover, button.danger-btn:focus {
     background-color: #4d292f;
+    color: #f5b7b1;
 }
 
-.tab-row, .drawer-row {
+.tab-card {
+    background-color: #1d2128;
+    border: 1px solid #2c333e;
+    border-radius: 14px;
+    padding: 0;
+}
+
+.tab-card-active {
+    background-color: #1d2128;
+    border: 2px solid #3daee9;
+    border-radius: 14px;
+    padding: 0;
+}
+
+.tab-card-private {
+    background-color: #24192e;
+    border: 2px solid #8e44ad;
+    border-radius: 14px;
+    padding: 0;
+}
+
+.tab-card-header {
+    background-color: #232831;
+    border-top-left-radius: 12px;
+    border-top-right-radius: 12px;
+    border-bottom: 1px solid #2c333e;
+    padding: 4px 4px 4px 10px;
+}
+
+.tab-card-private .tab-card-header {
+    background-color: #2d1e3b;
+    border-bottom-color: #5b2c6f;
+}
+
+button.tab-preview-btn {
+    background-color: #14171c;
+    color: #eef1f5;
+    border: none;
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+    padding: 0;
+    min-height: 170px;
+}
+
+button.tab-preview-btn:hover, button.tab-preview-btn:focus {
+    background-color: #1c222b;
+    color: #eef1f5;
+}
+
+button.tab-preview-btn:active {
+    background-color: #242c38;
+}
+
+button.tab-close-btn {
+    background-color: transparent;
+    color: #93a0b0;
+    border: none;
+    border-radius: 8px;
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+}
+
+button.tab-close-btn:hover, button.tab-close-btn:focus {
+    background-color: #363d4a;
+    color: #ffffff;
+}
+
+.drawer-row {
     background-color: #1d2128;
     border: 1px solid #2c333e;
     border-radius: 12px;
-    padding: 8px;
-}
-
-.tab-row-active {
-    background-color: #1d3140;
-    border: 1px solid #3daee9;
-    border-radius: 12px;
-    padding: 8px;
-}
-
-.tab-row-private {
-    background-color: #251a2f;
-    border: 1px solid #8e44ad;
-    border-radius: 12px;
-    padding: 8px;
+    padding: 6px;
 }
 
 .row-title {
     color: #eef1f5;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 600;
 }
 
 .muted-label {
     color: #93a0b0;
-    font-size: 12px;
+    font-size: 11.5px;
 }
 
 .section-title {
@@ -268,14 +343,20 @@ button.danger-btn:hover {
     font-weight: 700;
 }
 
-checkbutton {
+checkbutton, checkbutton:hover, checkbutton:focus {
+    background-color: transparent;
     color: #eef1f5;
     padding: 8px 8px;
     min-height: 40px;
     font-size: 14px;
+    border-radius: 8px;
 }
 
-combobox button {
+checkbutton:hover {
+    background-color: #2b313c;
+}
+
+combobox button, combobox button:hover, combobox button:focus {
     background-color: #14171c;
     color: #eef1f5;
     border: 1px solid #353d49;
@@ -284,16 +365,53 @@ combobox button {
     min-height: 36px;
 }
 
+combobox button:hover {
+    background-color: #252b34;
+}
+
+menu, .menu {
+    background-color: #1d2128;
+    border: 1px solid #353d49;
+    color: #eef1f5;
+}
+
+menuitem {
+    background-color: #1d2128;
+    color: #eef1f5;
+    padding: 8px 12px;
+}
+
+menuitem:hover {
+    background-color: #2b313c;
+    color: #ffffff;
+}
+
+scrollbar, scrollbar trough {
+    background-color: transparent;
+    border: none;
+}
+
+scrollbar slider {
+    background-color: #3b4452;
+    border-radius: 4px;
+    min-width: 5px;
+    min-height: 24px;
+}
+
 separator {
     background-color: #2c333e;
     min-height: 1px;
 }
 "#;
 
+const TAB_THUMB_W: gint = 172;
+const TAB_THUMB_H: gint = 200;
+
 struct Tab {
     id: u64,
     web_view: *mut GtkWidget,
     ucm: *mut WebKitUserContentManager,
+    snapshot: *mut GdkPixbuf,
     title: String,
     url: String,
     progress: f64,
@@ -384,6 +502,13 @@ pub fn run_browser(initial_url: Option<String>) {
         let mut argc: c_int = 0;
         let mut argv: *mut *mut c_char = ptr::null_mut();
         gtk_init(&mut argc, &mut argv);
+
+        // Force GTK3 dark theme preference so Breeze/Adwaita light never bleeds into hovers or popups
+        let gtk_settings = gtk_settings_get_default();
+        if !gtk_settings.is_null() {
+            let prop = to_cstring("gtk-application-prefer-dark-theme");
+            g_object_set(gtk_settings as gpointer, prop.as_ptr(), G_TRUE, null_c_str());
+        }
 
         apply_breeze_css();
 
@@ -530,7 +655,14 @@ pub fn run_browser(initial_url: Option<String>) {
             GTK_POLICY_AUTOMATIC,
         );
         gtk_widget_set_vexpand(tabs_scroll, G_TRUE);
-        let tabs_list_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        let tabs_list_box = gtk_flow_box_new();
+        gtk_flow_box_set_selection_mode(tabs_list_box as *mut GtkFlowBox, GTK_SELECTION_NONE);
+        gtk_flow_box_set_homogeneous(tabs_list_box as *mut GtkFlowBox, G_TRUE);
+        gtk_flow_box_set_min_children_per_line(tabs_list_box as *mut GtkFlowBox, 2);
+        gtk_flow_box_set_max_children_per_line(tabs_list_box as *mut GtkFlowBox, 4);
+        gtk_flow_box_set_column_spacing(tabs_list_box as *mut GtkFlowBox, 10);
+        gtk_flow_box_set_row_spacing(tabs_list_box as *mut GtkFlowBox, 10);
+        gtk_widget_set_valign(tabs_list_box, GTK_ALIGN_START);
         gtk_container_add(tabs_scroll as *mut GtkContainer, tabs_list_box);
 
         gtk_box_pack_start(tabs_body as *mut GtkBox, tabs_actions, G_FALSE, G_FALSE, 0);
@@ -800,7 +932,13 @@ pub fn run_browser(initial_url: Option<String>) {
 
         gtk_main();
 
-        let st = state.borrow();
+        let mut st = state.borrow_mut();
+        for tab in &mut st.tabs {
+            if !tab.snapshot.is_null() {
+                g_object_unref(tab.snapshot as gpointer);
+                tab.snapshot = ptr::null_mut();
+            }
+        }
         if !st.normal_context.is_null() {
             g_object_unref(st.normal_context as gpointer);
         }
@@ -826,7 +964,7 @@ unsafe fn apply_breeze_css() {
         gtk_style_context_add_provider_for_screen(
             screen,
             provider as *mut GtkStyleProvider,
-            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION,
+            GTK_STYLE_PROVIDER_PRIORITY_USER,
         );
     }
     g_object_unref(provider as gpointer);
@@ -958,6 +1096,7 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
             id: tab_id,
             web_view,
             ucm,
+            snapshot: ptr::null_mut(),
             title: if resolved_url == HOME_URL {
                 if is_private {
                     "Private Tab".to_string()
@@ -1144,6 +1283,10 @@ unsafe fn navigate_tab(state_rc: &SharedState, tab_id: u64, raw_input: &str) {
 }
 
 unsafe fn switch_to_tab(state_rc: &SharedState, tab_id: u64) {
+    let changing = state_rc.borrow().active_tab_id != tab_id;
+    if changing {
+        capture_active_tab_snapshot(state_rc);
+    }
     {
         let mut st = state_rc.borrow_mut();
         if let Some(tab) = st.tabs.iter().find(|t| t.id == tab_id) {
@@ -1161,6 +1304,9 @@ unsafe fn close_tab(state_rc: &SharedState, tab_id: u64) {
         let mut st = state_rc.borrow_mut();
         if let Some(pos) = st.tabs.iter().position(|t| t.id == tab_id) {
             let removed = st.tabs.remove(pos);
+            if !removed.snapshot.is_null() {
+                g_object_unref(removed.snapshot as gpointer);
+            }
             gtk_container_remove(st.web_stack as *mut GtkContainer, removed.web_view);
             gtk_widget_destroy(removed.web_view);
 
@@ -1254,13 +1400,127 @@ unsafe fn sync_toolbar(state_rc: &SharedState, force_url_update: bool) {
     st.updating_ui = false;
 }
 
+unsafe fn capture_active_tab_snapshot(state_rc: &SharedState) {
+    let target = {
+        let Ok(st) = state_rc.try_borrow() else {
+            return;
+        };
+        st.tabs
+            .iter()
+            .find(|t| t.id == st.active_tab_id)
+            .map(|t| (t.id, t.web_view as *mut WebKitWebView))
+    };
+    let Some((tab_id, wv)) = target else {
+        return;
+    };
+    let ctx = Box::into_raw(Box::new(TabCallbackCtx {
+        state: Rc::clone(state_rc),
+        tab_id,
+    })) as gpointer;
+    webkit_web_view_get_snapshot(
+        wv,
+        WEBKIT_SNAPSHOT_REGION_VISIBLE,
+        WEBKIT_SNAPSHOT_OPTIONS_NONE,
+        ptr::null_mut(),
+        Some(on_tab_snapshot_ready),
+        ctx,
+    );
+}
+
+unsafe extern "C" fn on_tab_snapshot_ready(
+    source_object: gpointer,
+    res: *mut GAsyncResult,
+    user_data: gpointer,
+) {
+    if user_data.is_null() {
+        return;
+    }
+    let ctx = Box::from_raw(user_data as *mut TabCallbackCtx);
+    if source_object.is_null() || res.is_null() {
+        return;
+    }
+    let mut err: *mut GError = ptr::null_mut();
+    let surface = webkit_web_view_get_snapshot_finish(
+        source_object as *mut WebKitWebView,
+        res,
+        &mut err,
+    );
+    if !err.is_null() {
+        g_error_free(err);
+    }
+    if surface.is_null() {
+        return;
+    }
+
+    let sw = cairo_image_surface_get_width(surface);
+    let sh = cairo_image_surface_get_height(surface);
+    let mut scaled: *mut GdkPixbuf = ptr::null_mut();
+    if sw > 0 && sh > 0 {
+        let full = gdk_pixbuf_get_from_surface(surface, 0, 0, sw, sh);
+        if !full.is_null() {
+            // Top-aligned aspect-preserving crop so page headers & content stay crisp
+            let pw = gdk_pixbuf_get_width(full);
+            let ph = gdk_pixbuf_get_height(full);
+            let target_ratio = TAB_THUMB_W as f64 / TAB_THUMB_H as f64;
+            let src_ratio = pw as f64 / ph as f64;
+            let (cx, cy, cw, ch) = if src_ratio > target_ratio {
+                let cw = ((ph as f64) * target_ratio).round().max(1.0) as gint;
+                let cx = ((pw - cw) / 2).max(0);
+                (cx, 0, cw.min(pw), ph)
+            } else {
+                let ch = ((pw as f64) / target_ratio).round().max(1.0) as gint;
+                (0, 0, pw, ch.min(ph))
+            };
+            let cropped = gdk_pixbuf_new_subpixbuf(full, cx, cy, cw, ch);
+            if !cropped.is_null() {
+                scaled = gdk_pixbuf_scale_simple(
+                    cropped as *const GdkPixbuf,
+                    TAB_THUMB_W,
+                    TAB_THUMB_H,
+                    GDK_INTERP_BILINEAR,
+                );
+                g_object_unref(cropped as gpointer);
+            }
+            g_object_unref(full as gpointer);
+        }
+    }
+    cairo_surface_destroy(surface);
+
+    if scaled.is_null() {
+        return;
+    }
+
+    let tabs_visible = {
+        let Ok(mut st) = ctx.state.try_borrow_mut() else {
+            g_object_unref(scaled as gpointer);
+            return;
+        };
+        if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == ctx.tab_id) {
+            if !tab.snapshot.is_null() {
+                g_object_unref(tab.snapshot as gpointer);
+            }
+            tab.snapshot = scaled;
+        } else {
+            g_object_unref(scaled as gpointer);
+            return;
+        }
+        from_c_str(gtk_stack_get_visible_child_name(st.main_stack as *mut GtkStack))
+            .as_deref()
+            == Some("tabs")
+    };
+
+    if tabs_visible {
+        rebuild_tabs_page(&ctx.state);
+    }
+}
+
 unsafe fn rebuild_tabs_page(state_rc: &SharedState) {
     let (title_lbl, list_box, tabs_snapshot, active_id) = {
         let st = state_rc.borrow();
-        let snap: Vec<(u64, String, String, bool)> = st
+        let snap: Vec<(u64, String, String, bool, *mut GdkPixbuf)> = st
             .tabs
             .iter()
-            .map(|t| (t.id, t.title.clone(), t.url.clone(), t.is_private))
+            .map(|t| (t.id, t.title.clone(), t.url.clone(), t.is_private, t.snapshot))
             .collect();
         (st.tabs_title_lbl, st.tabs_list_box, snap, st.active_tab_id)
     };
@@ -1271,19 +1531,21 @@ unsafe fn rebuild_tabs_page(state_rc: &SharedState) {
     );
     clear_container(list_box as *mut GtkContainer);
 
-    for (tab_id, title, url, is_private) in tabs_snapshot {
-        let row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    for (tab_id, title, url, is_private, snapshot) in tabs_snapshot {
+        let card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         if tab_id == active_id {
             add_css_class(
-                row,
+                card,
                 if is_private {
-                    "tab-row-private"
+                    "tab-card-private"
                 } else {
-                    "tab-row-active"
+                    "tab-card-active"
                 },
             );
+        } else if is_private {
+            add_css_class(card, "tab-card-private");
         } else {
-            add_css_class(row, "tab-row");
+            add_css_class(card, "tab-card");
         }
 
         let display_title = if is_private {
@@ -1302,39 +1564,18 @@ unsafe fn rebuild_tabs_page(state_rc: &SharedState) {
             extract_host_or_url(&url)
         };
 
-        let select_btn = gtk_button_new();
-        gtk_button_set_relief(select_btn as *mut GtkButton, GTK_RELIEF_NONE);
-        gtk_widget_set_hexpand(select_btn, G_TRUE);
-
-        let text_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+        // Top dark card header: title + close button
+        let header = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        add_css_class(header, "tab-card-header");
         let t_lbl = gtk_label_new(to_cstring(&display_title).as_ptr());
         gtk_label_set_xalign(t_lbl as *mut GtkLabel, 0.0);
         gtk_label_set_ellipsize(t_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
+        gtk_widget_set_hexpand(t_lbl, G_TRUE);
         add_css_class(t_lbl, "row-title");
 
-        let u_lbl = gtk_label_new(to_cstring(&host).as_ptr());
-        gtk_label_set_xalign(u_lbl as *mut GtkLabel, 0.0);
-        gtk_label_set_ellipsize(u_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
-        add_css_class(u_lbl, "muted-label");
-
-        gtk_box_pack_start(text_vbox as *mut GtkBox, t_lbl, G_FALSE, G_FALSE, 0);
-        gtk_box_pack_start(text_vbox as *mut GtkBox, u_lbl, G_FALSE, G_FALSE, 0);
-        gtk_container_add(select_btn as *mut GtkContainer, text_vbox);
-
-        connect_signal_owned(
-            select_btn as gpointer,
-            "clicked",
-            Some(std::mem::transmute::<
-                unsafe extern "C" fn(*mut GtkButton, gpointer),
-                unsafe extern "C" fn(),
-            >(on_tab_select_clicked)),
-            TabCallbackCtx {
-                state: Rc::clone(state_rc),
-                tab_id,
-            },
-        );
-
-        let (close_btn, _) = make_icon_button("window-close-symbolic", "Close tab", 16);
+        let (close_btn, _) = make_icon_button("window-close-symbolic", "Close tab", 14);
+        remove_css_class(close_btn, "nav-btn");
+        add_css_class(close_btn, "tab-close-btn");
         connect_signal_owned(
             close_btn as gpointer,
             "clicked",
@@ -1348,9 +1589,54 @@ unsafe fn rebuild_tabs_page(state_rc: &SharedState) {
             },
         );
 
-        gtk_box_pack_start(row as *mut GtkBox, select_btn, G_TRUE, G_TRUE, 0);
-        gtk_box_pack_end(row as *mut GtkBox, close_btn, G_FALSE, G_FALSE, 0);
-        gtk_box_pack_start(list_box as *mut GtkBox, row, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(header as *mut GtkBox, t_lbl, G_TRUE, G_TRUE, 0);
+        gtk_box_pack_end(header as *mut GtkBox, close_btn, G_FALSE, G_FALSE, 0);
+
+        // Preview body button (real WebKit screenshot thumbnail, never turns white on hover)
+        let preview_btn = gtk_button_new();
+        gtk_button_set_relief(preview_btn as *mut GtkButton, GTK_RELIEF_NONE);
+        add_css_class(preview_btn, "tab-preview-btn");
+        gtk_widget_set_hexpand(preview_btn, G_TRUE);
+        gtk_widget_set_vexpand(preview_btn, G_TRUE);
+
+        if !snapshot.is_null() {
+            let img = gtk_image_new_from_pixbuf(snapshot);
+            gtk_widget_set_halign(img, GTK_ALIGN_CENTER);
+            gtk_widget_set_valign(img, GTK_ALIGN_CENTER);
+            gtk_container_add(preview_btn as *mut GtkContainer, img);
+        } else {
+            let ph_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+            gtk_widget_set_halign(ph_box, GTK_ALIGN_CENTER);
+            gtk_widget_set_valign(ph_box, GTK_ALIGN_CENTER);
+            let icon = gtk_image_new_from_icon_name(
+                to_cstring("web-browser-symbolic").as_ptr(),
+                GTK_ICON_SIZE_LARGE_TOOLBAR,
+            );
+            gtk_image_set_pixel_size(icon as *mut GtkImage, 32);
+            let host_lbl = gtk_label_new(to_cstring(&host).as_ptr());
+            gtk_label_set_ellipsize(host_lbl as *mut GtkLabel, PANGO_ELLIPSIZE_END);
+            add_css_class(host_lbl, "muted-label");
+            gtk_box_pack_start(ph_box as *mut GtkBox, icon, G_FALSE, G_FALSE, 0);
+            gtk_box_pack_start(ph_box as *mut GtkBox, host_lbl, G_FALSE, G_FALSE, 0);
+            gtk_container_add(preview_btn as *mut GtkContainer, ph_box);
+        }
+
+        connect_signal_owned(
+            preview_btn as gpointer,
+            "clicked",
+            Some(std::mem::transmute::<
+                unsafe extern "C" fn(*mut GtkButton, gpointer),
+                unsafe extern "C" fn(),
+            >(on_tab_select_clicked)),
+            TabCallbackCtx {
+                state: Rc::clone(state_rc),
+                tab_id,
+            },
+        );
+
+        gtk_box_pack_start(card as *mut GtkBox, header, G_FALSE, G_FALSE, 0);
+        gtk_box_pack_start(card as *mut GtkBox, preview_btn, G_TRUE, G_TRUE, 0);
+        gtk_flow_box_insert(list_box as *mut GtkFlowBox, card, -1);
     }
 
     gtk_widget_show_all(list_box);
@@ -1763,6 +2049,7 @@ unsafe fn populate_drawer_list(state_rc: &SharedState, query: &str) {
 
         let open_btn = gtk_button_new();
         gtk_button_set_relief(open_btn as *mut GtkButton, GTK_RELIEF_NONE);
+        add_css_class(open_btn, "drawer-open-btn");
         gtk_widget_set_hexpand(open_btn, G_TRUE);
 
         let text_vbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
@@ -2099,6 +2386,7 @@ unsafe extern "C" fn on_url_activate(entry: *mut GtkEntry, data: gpointer) {
 
 unsafe extern "C" fn on_tabs_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
+    capture_active_tab_snapshot(state_rc);
     rebuild_tabs_page(state_rc);
     show_main_page(state_rc, "tabs");
 }
@@ -2112,12 +2400,14 @@ unsafe extern "C" fn on_menu_clicked(_btn: *mut GtkButton, data: gpointer) {
 
 unsafe extern "C" fn on_new_tab_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
+    capture_active_tab_snapshot(state_rc);
     create_tab(state_rc, HOME_URL, false, true);
     show_main_page(state_rc, "browser");
 }
 
 unsafe extern "C" fn on_new_private_tab_clicked(_btn: *mut GtkButton, data: gpointer) {
     let state_rc = &*(data as *const SharedState);
+    capture_active_tab_snapshot(state_rc);
     create_tab(state_rc, HOME_URL, true, true);
     show_main_page(state_rc, "browser");
 }
@@ -2126,6 +2416,7 @@ unsafe extern "C" fn on_menu_new_tab_clicked(_btn: *mut GtkButton, data: gpointe
     let state_rc = &*(data as *const SharedState);
     let popover = state_rc.borrow().menu_popover;
     gtk_popover_popdown(popover as *mut GtkPopover);
+    capture_active_tab_snapshot(state_rc);
     create_tab(state_rc, HOME_URL, false, true);
     show_main_page(state_rc, "browser");
 }
@@ -2134,6 +2425,7 @@ unsafe extern "C" fn on_menu_new_private_tab_clicked(_btn: *mut GtkButton, data:
     let state_rc = &*(data as *const SharedState);
     let popover = state_rc.borrow().menu_popover;
     gtk_popover_popdown(popover as *mut GtkPopover);
+    capture_active_tab_snapshot(state_rc);
     create_tab(state_rc, HOME_URL, true, true);
     show_main_page(state_rc, "browser");
 }
@@ -2417,6 +2709,9 @@ unsafe extern "C" fn on_webview_load_changed(
 
     if is_active {
         sync_toolbar(&ctx.state, load_event == WEBKIT_LOAD_COMMITTED);
+        if load_event == WEBKIT_LOAD_FINISHED {
+            capture_active_tab_snapshot(&ctx.state);
+        }
     }
 }
 
