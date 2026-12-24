@@ -229,30 +229,48 @@ export component FolioHomeScreen inherits Rectangle {
     private property <bool> in-search: root.search-progress > 0.5;
     private property <bool> in-settings: root.settings-progress > 0.5;
     private property <int> max-page: root.dragging ? root.page-count : root.page-count - 1;
-    private property <length> label-height: 15px;
+    // Proportional UI scale for larger screens (1.0 on phone 360x800, ~1.13 on 720p, ~1.38 on 1080p).
+    private property <float> ui-scale: clamp(min(root.width / 360px, root.height / 640px), 1.0, 1.38);
+    private property <length> eff-delegate-icon: round(root.delegate-icon-size / 1px * root.ui-scale) * 1px;
+    private property <length> label-height: round(15 * root.ui-scale) * 1px;
     private property <length> fav-h: root.show-favourites-labels
-        ? (root.delegate-icon-size + Theme.small-spacing + root.label-height + 20px)
-        : max(root.delegate-icon-size + 22px, 68px);
+        ? (root.eff-delegate-icon + Theme.small-spacing + root.label-height + 20px)
+        : max(root.eff-delegate-icon + 22px, round(68 * root.ui-scale) * 1px);
     private property <length> fav-distance: root.bottom-margin > 0px ? 6px : 14px;
     private property <length> fav-y: root.height - root.bottom-margin - root.fav-distance - root.fav-h - root.dock-bottom-offset;
     private property <length> pages-x: root.left-margin;
     private property <length> pages-y: root.top-margin;
     private property <length> pages-w: max(0px, root.width - root.left-margin - root.right-margin);
     private property <length> pages-h: max(0px, root.fav-y - Theme.large-spacing - root.pages-y);
-    private property <length> max-cell-w: max(root.delegate-icon-size + 52px, root.delegate-icon-size * 2.1);
-    private property <length> max-cell-h: max(root.delegate-icon-size + root.label-height + 48px, root.delegate-icon-size * 2.35);
-    private property <length> raw-content-w: round(root.pages-w / 1px * 0.95) * 1px;
-    private property <length> raw-content-h: round(root.pages-h / 1px * 0.95) * 1px;
-    private property <length> cell-w: round(min(root.raw-content-w / 1px / root.columns, root.max-cell-w / 1px)) * 1px;
-    private property <length> cell-h: round(min(root.raw-content-h / 1px / root.rows, root.max-cell-h / 1px)) * 1px;
-    private property <length> content-w: root.cell-w * root.columns;
-    private property <length> content-h: root.cell-h * root.rows;
+    private property <bool> is-landscape: root.pages-w > root.pages-h;
+
+    private property <length> raw-content-w: round(root.pages-w / 1px * 0.94) * 1px;
+    private property <length> raw-content-h: round(root.pages-h / 1px * 0.94) * 1px;
+    private property <length> landscape-pitch-w: max(root.eff-delegate-icon + 64px, root.eff-delegate-icon * 2.25);
+    private property <length> landscape-pitch-h: max(root.eff-delegate-icon + root.label-height + 42px, root.eff-delegate-icon * 2.05);
+
+    // Portrait phones use the exact configured (columns x rows).
+    // Horizontal/landscape displays expand across the full screen width with proportional rows.
+    out property <int> eff-cols:
+        root.is-landscape
+            ? clamp(floor(root.raw-content-w / 1px / (root.landscape-pitch-w / 1px)), max(root.columns, 6), 14)
+            : max(2, root.columns);
+    out property <int> eff-rows:
+        root.is-landscape
+            ? clamp(floor(root.raw-content-h / 1px / (root.landscape-pitch-h / 1px)), 3, max(root.rows, 6))
+            : max(2, root.rows);
+
+    private property <length> cell-w: round(root.raw-content-w / 1px / root.eff-cols) * 1px;
+    private property <length> cell-h: round(root.raw-content-h / 1px / root.eff-rows) * 1px;
+    private property <length> content-w: root.cell-w * root.eff-cols;
+    private property <length> content-h: root.cell-h * root.eff-rows;
     private property <length> grid-x: root.pages-x + (root.pages-w - root.content-w) / 2;
     private property <length> grid-y: root.pages-y + (root.pages-h - root.content-h) / 2;
     private property <length> fav-center: root.left-margin + (root.width - root.left-margin - root.right-margin) / 2;
+    private property <length> fav-step: min(root.cell-w, root.eff-delegate-icon + 48px);
     private property <int> fav-slots: root.favorites.length - (root.dragging && root.drag-kind == 2 ? 1 : 0);
     private property <length> icon-size:
-        min(root.delegate-icon-size, max(24px, min(root.cell-w - 14px,
+        min(root.eff-delegate-icon, max(24px, min(root.cell-w - 14px,
             root.cell-h - root.label-height - Theme.small-spacing - 12px)));
     private property <float> overlay-max:
         max(root.drawer-progress, max(root.search-progress, root.folder-progress));
@@ -546,9 +564,9 @@ export component FolioHomeScreen inherits Rectangle {
         root.open-folder = index;
         root.folder-ox = root.grid-x + (root.placed[index].page - root.page-pos) * root.pages-w
             + root.placed[index].column * root.cell-w
-            + clamp(root.placed[index].span-cols, 1, root.columns) * root.cell-w / 2;
+            + clamp(root.placed[index].span-cols, 1, root.eff-cols) * root.cell-w / 2;
         root.folder-oy = root.grid-y + root.placed[index].row * root.cell-h
-            + clamp(root.placed[index].span-rows, 1, root.rows) * root.cell-h / 2;
+            + clamp(root.placed[index].span-rows, 1, root.eff-rows) * root.cell-h / 2;
         root.active-folder-name = root.placed[index].folder-name;
         root.folder-page-pos = 0;
         root.folder-page-target = 0;
@@ -700,14 +718,14 @@ export component FolioHomeScreen inherits Rectangle {
             root.drop-kind = 4;
         } else if (root.cur-y > root.fav-y - Theme.grid-unit * 0.5) {
             // Over the favourites bar.
-            root.drop-kind = (root.fav-slots < root.columns && !root.drag-is-folder) ? 2 : 0;
-            root.drop-fav-index = clamp(round((root.cur-x - root.fav-center) / root.cell-w + root.fav-slots / 2.0),
+            root.drop-kind = (root.fav-slots < root.eff-cols && !root.drag-is-folder) ? 2 : 0;
+            root.drop-fav-index = clamp(round((root.cur-x - root.fav-center) / root.fav-step + root.fav-slots / 2.0),
                 0, root.fav-slots);
         } else {
             root.drop-page = clamp(round(root.page-pos), 0, root.max-page);
             root.drop-col = clamp(floor((root.cur-x - root.grid-x
-                - (root.drop-page - root.page-pos) * root.pages-w) / root.cell-w), 0, root.columns - 1);
-            root.drop-row = clamp(floor((root.cur-y - root.grid-y) / root.cell-h), 0, root.rows - 1);
+                - (root.drop-page - root.page-pos) * root.pages-w) / root.cell-w), 0, root.eff-cols - 1);
+            root.drop-row = clamp(floor((root.cur-y - root.grid-y) / root.cell-h), 0, root.eff-rows - 1);
             if (root.cell-occupied(root.drop-page, root.drop-row, root.drop-col) < 0
                 || (root.drag-kind == 1
                     && root.cell-occupied(root.drop-page, root.drop-row, root.drop-col) == root.drag-index)) {
@@ -1117,7 +1135,7 @@ export component FolioHomeScreen inherits Rectangle {
             transform-scale: root.settings-home-scale;
             transform-origin: { x: parent.width / 2, y: root.height * 0.4 };
 
-            // Translucent page cards + empty cell slot outlines visible in Settings/Edit mode.
+            // Subtle page frame + empty-only cell outlines visible in Settings/Edit mode.
             if root.settings-progress > 0.01 : Rectangle {
                 width: parent.width;
                 height: parent.height;
@@ -1128,21 +1146,26 @@ export component FolioHomeScreen inherits Rectangle {
                     y: root.grid-y;
                     width: root.content-w;
                     height: root.content-h;
-                    border-radius: Theme.large-spacing;
-                    background: #ffffff1f;
+                    border-radius: 8px;
+                    background: #0000001c;
+                    border-width: 1px;
+                    border-color: #ffffff26;
                     opacity: root.settings-progress * max(0.0, 1.0 - abs(p - root.page-pos));
 
-                    // Subtle grid cell outlines matching icon slots (shows where folders can expand)
-                    for slot-i in (root.columns * root.rows) : Rectangle {
+                    // Outlines ONLY on empty grid cells so boxes never bleed through folders/icons
+                    for slot-i in (root.eff-cols * root.eff-rows) : Rectangle {
+                        private property <int> sr: floor(slot-i / root.eff-cols);
+                        private property <int> sc: mod(slot-i, root.eff-cols);
                         private property <length> lbl-blk: root.show-pages-labels ? (Theme.small-spacing + root.label-height) : 0px;
-                        x: mod(slot-i, root.columns) * root.cell-w + (root.cell-w - root.icon-size) / 2;
-                        y: floor(slot-i / root.columns) * root.cell-h + (root.cell-h - (root.icon-size + self.lbl-blk)) / 2;
+                        visible: root.cell-occupied(p, self.sr, self.sc) < 0;
+                        x: self.sc * root.cell-w + (root.cell-w - root.icon-size) / 2;
+                        y: self.sr * root.cell-h + (root.cell-h - (root.icon-size + self.lbl-blk)) / 2;
                         width: root.icon-size;
                         height: root.icon-size;
-                        border-radius: Theme.corner-radius;
+                        border-radius: 7px;
                         background: transparent;
                         border-width: 1.5px;
-                        border-color: #ffffff2e;
+                        border-color: #ffffff2c;
                     }
                 }
             }
@@ -1157,7 +1180,7 @@ export component FolioHomeScreen inherits Rectangle {
                     + (root.cell-h - (root.icon-size + self.lbl-blk)) / 2;
                 width: (root.resize-preview-sc - 1) * root.cell-w + root.icon-size;
                 height: (root.resize-preview-sr - 1) * root.cell-h + root.icon-size;
-                border-radius: Theme.corner-radius;
+                border-radius: 8px;
                 background: Theme.accent.transparentize(0.82);
                 border-width: 2px;
                 border-color: Theme.accent;
@@ -1168,8 +1191,8 @@ export component FolioHomeScreen inherits Rectangle {
             for item[i] in root.placed : page-icon := Rectangle {
                 private property <float> rel: item.page - root.page-pos;
                 private property <float> prog: max(0.0, 1.0 - abs(self.rel));
-                private property <int> eff-sc: item.is-folder ? clamp(item.span-cols, 1, root.columns) : 1;
-                private property <int> eff-sr: item.is-folder ? clamp(item.span-rows, 1, root.rows) : 1;
+                private property <int> eff-sc: item.is-folder ? clamp(item.span-cols, 1, max(1, root.eff-cols - item.column)) : 1;
+                private property <int> eff-sr: item.is-folder ? clamp(item.span-rows, 1, max(1, root.eff-rows - item.row)) : 1;
                 private property <bool> is-resizing-me: root.resizing-folder == i;
                 private property <bool> is-hovered-merge:
                     root.dragging && root.drop-kind == 3
@@ -1231,8 +1254,8 @@ export component FolioHomeScreen inherits Rectangle {
                     show-label: root.show-pages-labels;
                     span-cols: page-icon.eff-sc;
                     span-rows: page-icon.eff-sr;
-                    max-span-cols: max(1, root.columns - item.column);
-                    max-span-rows: max(1, root.rows - item.row);
+                    max-span-cols: max(1, root.eff-cols - item.column);
+                    max-span-rows: max(1, root.eff-rows - item.row);
                     direct-interactive: !root.in-settings && !root.dragging;
                     edit-mode: root.settings-progress > 0.2 && !root.lock-layout;
                     edit-opacity: root.lock-layout ? 0.0 : root.settings-progress;
@@ -1305,9 +1328,9 @@ export component FolioHomeScreen inherits Rectangle {
             visible: self.opacity > 0.01;
 
             for app[i] in root.favorites : fav-icon := Rectangle {
-                x: root.fav-center + root.cell-w * (i - root.favorites.length / 2.0);
+                x: root.fav-center + root.fav-step * (i - root.favorites.length / 2.0);
                 y: root.fav-y;
-                width: root.cell-w;
+                width: root.fav-step;
                 height: root.fav-h;
                 background: transparent;
                 opacity: (root.dragging && root.drag-kind == 2 && root.drag-index == i) ? 0.0 : 1.0;
@@ -1335,8 +1358,8 @@ export component FolioHomeScreen inherits Rectangle {
             if root.dragging && root.drop-kind == 2 : Rectangle {
                 private property <length> ph-content-h:
                     root.show-favourites-labels ? root.icon-size + Theme.small-spacing + root.label-height : root.icon-size;
-                x: root.fav-center + root.cell-w * (root.drop-fav-index - (root.fav-slots + 1) / 2.0)
-                    + (root.cell-w - root.icon-size) / 2;
+                x: root.fav-center + root.fav-step * (root.drop-fav-index - (root.fav-slots + 1) / 2.0)
+                    + (root.fav-step - root.icon-size) / 2;
                 y: root.fav-y + (root.fav-h - self.ph-content-h) / 2;
                 width: root.icon-size;
                 height: root.icon-size;
@@ -1406,6 +1429,12 @@ export component FolioHomeScreen inherits Rectangle {
 
     // Settings mode bottom bar (SettingsComponent.qml: Wallpapers, Settings, Widgets).
     settings-bar := Rectangle {
+        private property <length> btn-gap: round(12 * root.ui-scale) * 1px;
+        private property <length> btn-w: min(round(98 * root.ui-scale) * 1px, (parent.width - 24px - self.btn-gap * 2) / 3);
+        private property <length> btn-h: round(72 * root.ui-scale) * 1px;
+        private property <length> bar-w: self.btn-w * 3 + self.btn-gap * 2;
+        private property <length> ic-sz: round(22 * root.ui-scale) * 1px;
+
         x: 0px;
         y: parent.height - self.height;
         width: parent.width;
@@ -1415,38 +1444,40 @@ export component FolioHomeScreen inherits Rectangle {
         visible: root.settings-progress > 0.01;
 
         HorizontalLayout {
-            x: (parent.width - min(parent.width - 24px, Theme.grid-unit * 16)) / 2;
-            y: (parent.height - Theme.grid-unit * 4) / 2 - root.bottom-margin / 2;
-            width: min(parent.width - 24px, Theme.grid-unit * 16);
-            height: Theme.grid-unit * 4;
-            spacing: Theme.large-spacing;
+            x: (parent.width - settings-bar.bar-w) / 2;
+            y: (parent.height - settings-bar.btn-h) / 2 - root.bottom-margin / 2;
+            width: settings-bar.bar-w;
+            height: settings-bar.btn-h;
+            spacing: settings-bar.btn-gap;
             alignment: center;
 
             // Wallpapers button
             Rectangle {
-                width: Theme.grid-unit * 5;
+                width: settings-bar.btn-w;
                 height: parent.height;
-                border-radius: Theme.large-spacing;
-                background: wall-ta.pressed ? #ffffff33 : #ffffff1a;
+                border-radius: 8px;
+                background: wall-ta.pressed ? #14171ccc : #14171c99;
+                border-width: 1px;
+                border-color: #ffffff28;
 
                 Image {
-                    x: (parent.width - Theme.icon-small-medium) / 2;
-                    y: 12px;
-                    width: Theme.icon-small-medium;
-                    height: Theme.icon-small-medium;
+                    x: (parent.width - settings-bar.ic-sz) / 2;
+                    y: round(12 * root.ui-scale) * 1px;
+                    width: settings-bar.ic-sz;
+                    height: settings-bar.ic-sz;
                     source: root.icon-wallpaper;
                     colorize: #ffffff;
                     image-fit: contain;
                 }
                 Text {
                     x: 4px;
-                    y: 42px;
+                    y: round(42 * root.ui-scale) * 1px;
                     width: parent.width - 8px;
-                    height: 18px;
+                    height: round(20 * root.ui-scale) * 1px;
                     text: "Wallpapers";
                     color: #ffffff;
-                    font-size: 12px;
-                    font-weight: 700;
+                    font-size: 12px * root.ui-scale;
+                    font-weight: 600;
                     horizontal-alignment: center;
                 }
                 wall-ta := TouchArea {
@@ -1461,29 +1492,31 @@ export component FolioHomeScreen inherits Rectangle {
 
             // Settings button
             Rectangle {
-                width: Theme.grid-unit * 5;
+                width: settings-bar.btn-w;
                 height: parent.height;
-                border-radius: Theme.large-spacing;
-                background: cfg-ta.pressed ? #ffffff33 : #ffffff1a;
+                border-radius: 8px;
+                background: cfg-ta.pressed ? #14171ccc : #14171c99;
+                border-width: 1px;
+                border-color: #ffffff28;
 
                 Image {
-                    x: (parent.width - Theme.icon-small-medium) / 2;
-                    y: 12px;
-                    width: Theme.icon-small-medium;
-                    height: Theme.icon-small-medium;
+                    x: (parent.width - settings-bar.ic-sz) / 2;
+                    y: round(12 * root.ui-scale) * 1px;
+                    width: settings-bar.ic-sz;
+                    height: settings-bar.ic-sz;
                     source: root.icon-settings;
                     colorize: #ffffff;
                     image-fit: contain;
                 }
                 Text {
                     x: 4px;
-                    y: 42px;
+                    y: round(42 * root.ui-scale) * 1px;
                     width: parent.width - 8px;
-                    height: 18px;
+                    height: round(20 * root.ui-scale) * 1px;
                     text: "Settings";
                     color: #ffffff;
-                    font-size: 12px;
-                    font-weight: 700;
+                    font-size: 12px * root.ui-scale;
+                    font-weight: 600;
                     horizontal-alignment: center;
                 }
                 cfg-ta := TouchArea {
@@ -1497,29 +1530,31 @@ export component FolioHomeScreen inherits Rectangle {
 
             // Widgets button
             Rectangle {
-                width: Theme.grid-unit * 5;
+                width: settings-bar.btn-w;
                 height: parent.height;
-                border-radius: Theme.large-spacing;
-                background: wid-ta.pressed ? #ffffff33 : #ffffff1a;
+                border-radius: 8px;
+                background: wid-ta.pressed ? #14171ccc : #14171c99;
+                border-width: 1px;
+                border-color: #ffffff28;
 
                 Image {
-                    x: (parent.width - Theme.icon-small-medium) / 2;
-                    y: 12px;
-                    width: Theme.icon-small-medium;
-                    height: Theme.icon-small-medium;
+                    x: (parent.width - settings-bar.ic-sz) / 2;
+                    y: round(12 * root.ui-scale) * 1px;
+                    width: settings-bar.ic-sz;
+                    height: settings-bar.ic-sz;
                     source: root.icon-widgets;
                     colorize: #ffffff;
                     image-fit: contain;
                 }
                 Text {
                     x: 4px;
-                    y: 42px;
+                    y: round(42 * root.ui-scale) * 1px;
                     width: parent.width - 8px;
-                    height: 18px;
+                    height: round(20 * root.ui-scale) * 1px;
                     text: "Widgets";
                     color: #ffffff;
-                    font-size: 12px;
-                    font-weight: 700;
+                    font-size: 12px * root.ui-scale;
+                    font-weight: 600;
                     horizontal-alignment: center;
                 }
                 wid-ta := TouchArea {
@@ -1613,8 +1648,8 @@ export component FolioHomeScreen inherits Rectangle {
 
         // Folder Size segmented control ("Folder Size: 1×1 · 2×1 · 1×2 · 2×2") in opened Folder header
         if root.open-folder >= 0 && root.open-folder < root.placed.length && !root.lock-layout : folder-size-bar := Rectangle {
-            private property <int> cur-sc: clamp(root.placed[root.open-folder].span-cols, 1, root.columns);
-            private property <int> cur-sr: clamp(root.placed[root.open-folder].span-rows, 1, root.rows);
+            private property <int> cur-sc: clamp(root.placed[root.open-folder].span-cols, 1, root.eff-cols);
+            private property <int> cur-sr: clamp(root.placed[root.open-folder].span-rows, 1, root.eff-rows);
 
             x: (parent.width - 260px) / 2;
             y: root.folder-y - 42px;
@@ -1991,8 +2026,8 @@ export component FolioHomeScreen inherits Rectangle {
                 { label: "2×2", sc: 2, sr: 2 },
             ] : Rectangle {
                 private property <bool> active:
-                    clamp(root.placed[root.menu-index].span-cols, 1, root.columns) == sz.sc
-                    && clamp(root.placed[root.menu-index].span-rows, 1, root.rows) == sz.sr;
+                    clamp(root.placed[root.menu-index].span-cols, 1, root.eff-cols) == sz.sc
+                    && clamp(root.placed[root.menu-index].span-rows, 1, root.eff-rows) == sz.sr;
                 horizontal-stretch: 1;
                 border-radius: 6px;
                 background: self.active

@@ -89,9 +89,10 @@ export component FolderIcon inherits Rectangle {
     private property <int> vis-sr: root.drag-active ? root.live-sr : root.eff-sr;
     private property <bool> is-compact: root.vis-sc == 1 && root.vis-sr == 1;
 
-    private property <length> card-radius: Theme.corner-radius;
-    private property <color> card-fill: Theme.dark ? #ffffff36 : #ffffff6e;
-    private property <color> card-border: Theme.dark ? #ffffff38 : #ffffff99;
+    private property <length> card-radius: root.is-compact ? 6px : 8px;
+    private property <color> card-fill: Theme.dark ? #14171ca8 : #f4f6f9c4;
+    private property <color> card-border: Theme.dark ? #ffffff2e : #0000001e;
+    private property <length> label-font: clamp(root.icon-size * 0.21, 10.5px, 13.5px);
 
     content := Rectangle {
         width: parent.width;
@@ -161,9 +162,9 @@ export component FolderIcon inherits Rectangle {
                 private property <length> slot-h: max(16px, (parent.height - 2 * self.pad-y) / self.grows);
                 private property <length> icon-sz:
                     clamp(
-                        min(root.icon-size * 1.05, min(self.slot-w - 8px, self.slot-h - 8px)),
+                        min(root.icon-size, min(self.slot-w - 8px, self.slot-h - 8px)),
                         20px,
-                        56px,
+                        68px,
                     );
 
                 width: parent.width;
@@ -237,10 +238,11 @@ export component FolderIcon inherits Rectangle {
 
             // Bottom-right white curved corner resize handle visible in Edit/Settings mode.
             if root.edit-opacity > 0.05 : Rectangle {
-                x: parent.width - 17px;
-                y: parent.height - 17px;
-                width: 22px;
-                height: 22px;
+                private property <length> hsz: root.is-compact ? 22px : 26px;
+                x: parent.width - self.hsz + 5px;
+                y: parent.height - self.hsz + 5px;
+                width: self.hsz;
+                height: self.hsz;
                 background: transparent;
                 opacity: root.edit-opacity;
 
@@ -250,13 +252,13 @@ export component FolderIcon inherits Rectangle {
                     height: parent.height;
                     viewbox-x: 0;
                     viewbox-y: 0;
-                    viewbox-width: 22;
-                    viewbox-height: 22;
-                    stroke: #00000066;
-                    stroke-width: 6.5px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: #00000070;
+                    stroke-width: 7px;
                     stroke-line-cap: round;
                     fill: transparent;
-                    commands: "M 4 17 L 11 17 A 6 6 0 0 0 17 11 L 17 4";
+                    commands: "M 4 19 L 12 19 A 7 7 0 0 0 19 12 L 19 4";
                 }
 
                 Path {
@@ -264,13 +266,13 @@ export component FolderIcon inherits Rectangle {
                     height: parent.height;
                     viewbox-x: 0;
                     viewbox-y: 0;
-                    viewbox-width: 22;
-                    viewbox-height: 22;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
                     stroke: root.drag-active ? Theme.accent : #ffffff;
-                    stroke-width: 4.2px;
+                    stroke-width: 4.5px;
                     stroke-line-cap: round;
                     fill: transparent;
-                    commands: "M 4 17 L 11 17 A 6 6 0 0 0 17 11 L 17 4";
+                    commands: "M 4 19 L 12 19 A 7 7 0 0 0 19 12 L 19 4";
                 }
             }
         }
@@ -323,8 +325,8 @@ export component FolderIcon inherits Rectangle {
             width: box.width + 8px;
             height: root.label-height;
             text: root.name;
-            color: #00000080;
-            font-size: 10.5px;
+            color: #00000090;
+            font-size: root.label-font;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: top;
@@ -339,7 +341,7 @@ export component FolderIcon inherits Rectangle {
             height: root.label-height;
             text: root.name;
             color: #ffffff;
-            font-size: 10.5px;
+            font-size: root.label-font;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: top;

@@ -1211,8 +1211,8 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             let Some(window) = weak.upgrade() else {
                 return;
             };
-            let cols = window.get_columns().max(2);
-            let rows = window.get_rows().max(2);
+            let cols = window.get_eff_columns().max(2);
+            let rows = window.get_eff_rows().max(2);
             let mut state = state.borrow_mut();
             let moved = if src_kind == 1 && src_index >= 0 && (src_index as usize) < state.layout.placed.len() {
                 // Moving an existing app or folder keeps its contents and span.
@@ -1318,8 +1318,8 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             let Some(window) = weak.upgrade() else {
                 return;
             };
-            let cols = window.get_columns().max(2);
-            let rows = window.get_rows().max(2);
+            let cols = window.get_eff_columns().max(2);
+            let rows = window.get_eff_rows().max(2);
             let mut state = state.borrow_mut();
             if index >= 0
                 && state

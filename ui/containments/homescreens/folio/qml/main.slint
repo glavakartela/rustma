@@ -30,6 +30,8 @@ export component Main inherits Window {
     // Folio settings (persisted in [Folio] of plasmamobilerc; 4x6 default).
     in-out property <int> columns: 4;
     in-out property <int> rows: 6;
+    out property <int> eff-columns: home.eff-cols;
+    out property <int> eff-rows: home.eff-rows;
     in-out property <int> icon-size-px: 48;
     in-out property <bool> show-pages-labels: true;
     in-out property <bool> show-favourites-labels: false;
