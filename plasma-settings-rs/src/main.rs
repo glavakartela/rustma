@@ -220,6 +220,8 @@ fn load_native_page(window: &Main) {
     settings.set_q_recents(native::Q_RECENTS.current() as i32);
     settings.set_softness(native::SOFTNESS.current() as i32);
     settings.set_low_memory(native::LOW_MEMORY.current() as i32);
+    settings.set_zygote(native::ZYGOTE.current() as i32);
+    settings.set_zygote_status(native::zygote_status_text().into());
     settings.set_renderer(native::RENDERER.current() as i32);
     settings.set_wallpaper_size(native::WALLPAPER_SIZE.current() as i32);
     settings.set_guard(native::guard_enabled());
@@ -424,11 +426,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             refresh(&window, &state, &rows, &prev, 0);
         });
     }
-    window.global::<Settings>().on_choice(|key, index| {
-        if let (Some(choice), true) = (native::choice_for(key.as_str()), index >= 0) {
-            choice.store(index as usize);
-        }
-    });
+    {
+        let weak = window.as_weak();
+        window.global::<Settings>().on_choice(move |key, index| {
+            if let (Some(choice), true) = (native::choice_for(key.as_str()), index >= 0) {
+                choice.store(index as usize);
+                if key.as_str() == "zygote" {
+                    let status = native::apply_zygote_toggle(index == 1);
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<Settings>().set_zygote_status(status.into());
+                    }
+                }
+            }
+        });
+    }
     window.global::<Settings>().on_guard_changed(native::set_guard);
 
     if let Some(id) = open_page {

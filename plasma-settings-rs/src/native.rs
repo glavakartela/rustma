@@ -30,6 +30,7 @@ pub const SOFTNESS: Choice = Choice { group: "Assets", key: "softness", values: 
 
 pub const RENDERER: Choice = Choice { group: "General", key: "Renderer", values: &["auto", "gpu", "software"], default: 0 };
 pub const LOW_MEMORY: Choice = Choice { group: "General", key: "LowMemory", values: &["false", "true"], default: 0 };
+pub const ZYGOTE: Choice = Choice { group: "Performance", key: "ZygoteEnabled", values: &["false", "true"], default: 1 };
 pub const WALLPAPER_SIZE: Choice = Choice { group: "Assets", key: "wallpaper_size", values: &["auto", "1920x1080", "1920x1200", "2560x1600", "1080x1920", "1080x2160", "1080x2400", "original"], default: 0 };
 
 pub fn choice_for(key: &str) -> Option<&'static Choice> {
@@ -43,9 +44,96 @@ pub fn choice_for(key: &str) -> Option<&'static Choice> {
         "softness" => &SOFTNESS,
         "renderer" => &RENDERER,
         "low-memory" => &LOW_MEMORY,
+        "zygote" => &ZYGOTE,
         "wallpaper-size" => &WALLPAPER_SIZE,
         _ => return None,
     })
+}
+
+fn zygote_socket_path() -> std::path::PathBuf {
+    if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
+        return std::path::PathBuf::from(rt).join("rustma-zygote.sock");
+    }
+    let uid = unsafe { libc::getuid() };
+    std::path::PathBuf::from(format!("/tmp/rustma-zygote-{uid}.sock"))
+}
+
+fn send_zygote_cmd(cmd: &str) -> Option<String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+    use std::time::Duration;
+    let mut stream = UnixStream::connect(zygote_socket_path()).ok()?;
+    let timeout = Duration::from_millis(120);
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    stream.write_all(cmd.as_bytes()).ok()?;
+    stream.write_all(b"\n").ok()?;
+    stream.flush().ok()?;
+    let mut reader = BufReader::new(stream);
+    let mut reply = String::new();
+    reader.read_line(&mut reply).ok()?;
+    Some(reply.trim().to_owned())
+}
+
+fn find_zygote_bin() -> Option<std::path::PathBuf> {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let p = dir.join("rustma-zygote");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let p = std::path::PathBuf::from(home).join(".local/bin/rustma-zygote");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    for sys in ["/usr/lib/rustma/rustma-zygote", "/usr/bin/rustma-zygote"] {
+        let p = std::path::PathBuf::from(sys);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+pub fn zygote_status_text() -> String {
+    if let Some(reply) = send_zygote_cmd("PING") {
+        let parts: Vec<&str> = reply.split_whitespace().collect();
+        if parts.len() >= 5 && parts[0] == "PONG" {
+            let rss_kb: u64 = parts[2].parse().unwrap_or(0);
+            let libs = parts[3];
+            let launches = parts[4];
+            let rss_mb = rss_kb as f64 / 1024.0;
+            return format!("Running · {rss_mb:.1} MB RSS · {libs} libs preloaded · {launches} launches");
+        }
+    }
+    if ZYGOTE.current() == 1 {
+        "Enabled (starts with next session or tap On)".into()
+    } else {
+        "Off — apps launch directly without preloaded daemon".into()
+    }
+}
+
+pub fn apply_zygote_toggle(enabled: bool) -> String {
+    if enabled {
+        if send_zygote_cmd("PING").is_none() {
+            if let Some(bin) = find_zygote_bin() {
+                let _ = std::process::Command::new(bin)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn();
+                std::thread::sleep(std::time::Duration::from_millis(120));
+            }
+        }
+    } else {
+        let _ = send_zygote_cmd("SHUTDOWN");
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
+    zygote_status_text()
 }
 
 impl Choice {

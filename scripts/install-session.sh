@@ -33,6 +33,7 @@ SHELL_BINS=(
     plasma-mobile-keyboard
     plasma-mobile-initial-start
     plasma-mobile-envmanager
+    rustma-zygote
 )
 
 APP_BINS=(

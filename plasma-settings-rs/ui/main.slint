@@ -53,6 +53,8 @@ export global Settings {
     in-out property <int> softness;
     in-out property <int> renderer;
     in-out property <int> low-memory;
+    in-out property <int> zygote: 1;
+    in property <string> zygote-status: "";
     in-out property <int> wallpaper-size;
     in-out property <bool> guard: true;
     callback choice(string, int);
@@ -505,6 +507,14 @@ component ShellPage inherits Flickable {
         SectionTitle { text: "PERFORMANCE"; }
         Card {
             order: 2;
+            ChoiceRow {
+                title: "App Preloader (Zygote)";
+                subtitle: Settings.zygote-status != "" ? Settings.zygote-status : "Preloads shared UI libraries and warms app binaries for faster startup on slower devices.";
+                options: ["Off", "On"];
+                selected <=> Settings.zygote;
+                chosen(i) => { Settings.choice("zygote", i); }
+            }
+            Divider {}
             ChoiceRow {
                 title: "Memory saver";
                 subtitle: "No GPU compositing, effects or X11 apps. Applies after logging in again.";

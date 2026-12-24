@@ -79,6 +79,10 @@ path = "src/bin/initialstart.rs"
 name = "plasma-mobile-keyboard"
 path = "src/bin/keyboard.rs"
 
+[[bin]]
+name = "rustma-zygote"
+path = "src/bin/zygote.rs"
+
 [dependencies]
 zbus.workspace = true
 serde.workspace = true

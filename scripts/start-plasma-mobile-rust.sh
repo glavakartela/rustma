@@ -192,8 +192,18 @@ if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     DBUS_WRAP=(dbus-run-session --)
 fi
 
-printf 'Using plasma_mobile=%s client=%s keyboard=%s\n' \
-    "$PLASMA_MOBILE_BIN" "$CLIENT" "${KB_BIN:-none}"
+# Optional Android-Zygote-style app preloader daemon (toggleable in Settings).
+ZYGOTE_BIN="$(find_binary rustma-zygote)"
+ZYGOTE_CFG="$(awk -F= '/^\[/{g=$0} g=="[Performance]" && $1=="ZygoteEnabled"{print tolower($2); exit}' \
+    "$HOST_XDG_CONFIG_HOME/plasmamobilerc" 2>/dev/null || true)"
+if [[ -n "$ZYGOTE_BIN" && -x "$ZYGOTE_BIN" ]]; then
+    if [[ "$ZYGOTE_CFG" == "true" || ( -z "$ZYGOTE_CFG" && "$LOW_MEMORY" != "true" ) ]]; then
+        "$ZYGOTE_BIN" >/dev/null 2>&1 &
+    fi
+fi
+
+printf 'Using plasma_mobile=%s client=%s keyboard=%s zygote=%s\n' \
+    "$PLASMA_MOBILE_BIN" "$CLIENT" "${KB_BIN:-none}" "${ZYGOTE_BIN:-none}"
 
 # Nested session when a host Wayland display is available; native DRM session
 # when launched from SDDM / greetd / TTY (never hardcoding 1920x1080 in DRM!).
