@@ -108,6 +108,7 @@ export component Main inherits Window {
     in property <bool> convergence-mode-enabled: false;
 
     callback launch-app(storage-id: string);
+    callback prewarm-app(storage-id: string);
     callback search-changed(search-text: string);
     callback krunner-query-changed(query: string);
     callback place-app(storage-id: string, page: int, row: int, column: int, src-kind: int, src-index: int);
@@ -358,6 +359,9 @@ export component Main inherits Window {
 
             launch(storage-id) => {
                 root.launch-app(storage-id);
+            }
+            prewarm(storage-id) => {
+                root.prewarm-app(storage-id);
             }
             search-changed(text) => { root.search-changed(text); }
             krunner-query-changed(text) => { root.krunner-query-changed(text); }

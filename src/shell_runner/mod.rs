@@ -1358,6 +1358,49 @@ pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
 }
 
 
+fn resolved_exec_cache(
+) -> &'static std::sync::Mutex<HashMap<String, plasma_mobile::standalone::DesktopLaunchSpec>> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, plasma_mobile::standalone::DesktopLaunchSpec>>> =
+        OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn resolve_and_cache_spec(storage_id: &str) -> Option<plasma_mobile::standalone::DesktopLaunchSpec> {
+    let key = storage_id.to_ascii_lowercase();
+    if let Ok(guard) = resolved_exec_cache().lock() {
+        if let Some(spec) = guard.get(&key) {
+            if Path::new(&spec.program).is_file() {
+                return Some(spec.clone());
+            }
+        }
+    }
+    let desktop_file = find_desktop_file(storage_id)?;
+    let spec = plasma_mobile::standalone::resolve_desktop_spec(&desktop_file)?;
+    if let Ok(mut guard) = resolved_exec_cache().lock() {
+        guard.insert(key, spec.clone());
+    }
+    Some(spec)
+}
+
+/// Called on icon pointer-down: resolves the desktop entry into RAM cache and
+/// prewarms the app binary into kernel page cache (via `rustma-zygote` when
+/// enabled, or `posix_fadvise` directly) before the finger even lifts.
+pub(crate) fn prewarm_desktop_entry(storage_id: &str) {
+    if storage_id.is_empty() {
+        return;
+    }
+    let storage_id = storage_id.to_owned();
+    std::thread::spawn(move || {
+        if let Some(spec) = resolve_and_cache_spec(&storage_id) {
+            let p = Path::new(&spec.program);
+            if p.is_file() {
+                plasma_mobile::zygote::prewarm_path(p);
+            }
+        }
+    });
+}
+
 pub(crate) fn launch_desktop_entry(storage_id: &str) {
     use std::sync::{Mutex, OnceLock};
     use std::time::{Duration, Instant};
@@ -1387,6 +1430,27 @@ pub(crate) fn launch_desktop_entry(storage_id: &str) {
             }
             guard.insert(key, now);
         }
+
+        // Fast path: use cached DesktopLaunchSpec and spawn directly via rustma-zygote
+        // (or direct exec) without paying the `gio launch` subprocess overhead.
+        if let Some(spec) = resolve_and_cache_spec(&storage_id) {
+            if !spec.terminal && spec.working_dir.is_none() && Path::new(&spec.program).is_file() {
+                if plasma_mobile::zygote::launch_via_zygote(&spec.program, &spec.args).is_some() {
+                    return;
+                }
+                if std::process::Command::new(&spec.program)
+                    .args(&spec.args)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .spawn()
+                    .is_ok()
+                {
+                    return;
+                }
+            }
+        }
+
         if let Some(desktop_file) = find_desktop_file(&storage_id) {
             if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
                 eprintln!("Could not launch {storage_id}: {error}");

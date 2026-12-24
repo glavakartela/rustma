@@ -289,16 +289,17 @@ pub fn parse_desktop_entry_str(contents: &str) -> Option<DesktopLaunchSpec> {
     })
 }
 
-/// Resolves a desktop entry's `program` when an absolute path no longer exists
-/// (for example after moving a checkout or switching from a debug tree to
-/// `~/.local/bin`): looks up the executable basename next to the current binary,
-/// in `~/.local/bin`, `/usr/lib/rustma`, `/usr/bin`, and `PATH`.
-fn resolve_missing_program(program: &str) -> Option<String> {
+/// Resolves an executable name or stale absolute path to an existing binary path.
+pub fn resolve_program_path(program: &str) -> Option<String> {
     let p = Path::new(program);
-    if !p.is_absolute() || p.is_file() {
-        return None;
+    if p.is_absolute() && p.is_file() {
+        return Some(program.to_owned());
     }
-    let name = p.file_name()?.to_str()?;
+    let name = if p.is_absolute() {
+        p.file_name()?.to_str()?
+    } else {
+        program
+    };
     let mut candidates = Vec::new();
     if let Ok(exe) = env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -320,6 +321,24 @@ fn resolve_missing_program(program: &str) -> Option<String> {
         .into_iter()
         .find(|c| c.is_file())
         .map(|c| c.to_string_lossy().into_owned())
+}
+
+/// Parses a `.desktop` file and resolves its `Exec=` executable path.
+pub fn resolve_desktop_spec(desktop_path: &Path) -> Option<DesktopLaunchSpec> {
+    let contents = fs::read_to_string(desktop_path).ok()?;
+    let mut spec = parse_desktop_entry_str(&contents)?;
+    if let Some(resolved) = resolve_program_path(&spec.program) {
+        spec.program = resolved;
+    }
+    Some(spec)
+}
+
+fn resolve_missing_program(program: &str) -> Option<String> {
+    let p = Path::new(program);
+    if !p.is_absolute() || p.is_file() {
+        return None;
+    }
+    resolve_program_path(program)
 }
 
 /// Launches a `.desktop` file: parses `Exec=` first so stale absolute paths

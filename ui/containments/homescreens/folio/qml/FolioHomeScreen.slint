@@ -100,6 +100,7 @@ export component FolioHomeScreen inherits Rectangle {
     out property <int> current-page: max(0, round(root.page-pos));
 
     callback launch(storage-id: string);
+    callback prewarm(storage-id: string);
     callback search-changed(text: string);
     callback krunner-query-changed(text: string);
     callback place-app(storage-id: string, page: int, row: int, column: int, src-kind: int, src-index: int);
@@ -397,6 +398,8 @@ export component FolioHomeScreen inherits Rectangle {
     }
 
     function launch-from-rect(app: FolioApp, ox: length, oy: length, ow: length, oh: length) {
+        // Start spawning the app immediately on click before running the zoom animation.
+        root.launch(app.storage-id);
         launch-fade-timer.stop();
         launch-reset-timer.stop();
         root.launch-debug = false;
@@ -413,7 +416,6 @@ export component FolioHomeScreen inherits Rectangle {
         launch-fade-timer.restart();
         launch-reset-timer.running = true;
         launch-reset-timer.restart();
-        root.launch(app.storage-id);
     }
 
     function launch-with-feedback(app: FolioApp, cx: length, cy: length) {
@@ -590,6 +592,19 @@ export component FolioHomeScreen inherits Rectangle {
             root.mode = 1;
             root.press-kind = kind;
             root.press-index = index;
+            // Begin prewarming the binary into RAM the instant the finger touches an icon.
+            if (root.settings-progress < 0.05 && !right) {
+                if (kind == 1 && index >= 0 && index < root.placed.length && !root.placed[index].is-folder) {
+                    root.prewarm(root.placed[index].app.storage-id);
+                } else if (kind == 2 && index >= 0 && index < root.favorites.length) {
+                    root.prewarm(root.favorites[index].storage-id);
+                } else if (kind == 3 && index >= 0 && index < root.drawer-apps.length) {
+                    root.prewarm(root.drawer-apps[index].storage-id);
+                } else if (kind == 4 && root.open-folder >= 0 && root.open-folder < root.placed.length
+                    && index >= 0 && index < root.placed[root.open-folder].folder-apps.length) {
+                    root.prewarm(root.placed[root.open-folder].folder-apps[index].storage-id);
+                }
+            }
             root.start-x = ax - root.absolute-position.x;
             root.start-y = ay - root.absolute-position.y;
             root.cur-x = root.start-x;

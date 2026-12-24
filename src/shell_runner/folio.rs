@@ -75,8 +75,8 @@ use super::{
     apply_folio_kb_theme, apply_navbar_editor_config, apply_shell_editor_config, apply_shell_theme,
     attach_overlay_shell, backdrop_image, debug_open_drawer, desktop_meta_for,
     launch_desktop_entry, load_icon, load_icon_px, load_wallpaper_pair, low_memory_mode,
-    make_home_size, release_free_heap, shrink_rgba, wallpaper_path, watch_config_and_themes,
-    watch_wallpaper_size, DesktopMeta, KeyboardPanel, NavBar,
+    make_home_size, prewarm_desktop_entry, release_free_heap, shrink_rgba, wallpaper_path,
+    watch_config_and_themes, watch_wallpaper_size, DesktopMeta, KeyboardPanel, NavBar,
 };
 use crate::{folio_ui, overlay_ui, recents, shellbackend, svgicon};
 
@@ -1467,6 +1467,14 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
+    if env::var_os("RUSTMA_HEADLESS").is_none() && plasma_mobile::zygote::is_enabled() {
+        std::thread::spawn(|| {
+            let _ = plasma_mobile::zygote::ensure_started();
+        });
+    }
+    window.on_prewarm_app(move |storage_id| {
+        prewarm_desktop_entry(storage_id.as_str());
+    });
     {
         let weak = window.as_weak();
         window.on_launch_app(move |storage_id| {

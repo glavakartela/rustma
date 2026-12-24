@@ -1150,6 +1150,7 @@ for (var i = 0; i < wins.length; i++) {{
     ));
 }
 
+#[allow(dead_code)]
 pub fn close(id: &str) {
     close_many(&[id.to_owned()]);
 }
