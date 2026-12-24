@@ -171,11 +171,23 @@ impl AssetArea {
     }
 
     pub fn default_px(self) -> u32 {
-        match self {
-            AssetArea::StatusBar => 96,
-            AssetArea::Shade => 96,
-            AssetArea::Apps => 192,
-            AssetArea::Recents => 1280,
+        #[cfg(feature = "lite")]
+        {
+            match self {
+                AssetArea::StatusBar => 48,
+                AssetArea::Shade => 48,
+                AssetArea::Apps => 64,
+                AssetArea::Recents => 480,
+            }
+        }
+        #[cfg(not(feature = "lite"))]
+        {
+            match self {
+                AssetArea::StatusBar => 96,
+                AssetArea::Shade => 96,
+                AssetArea::Apps => 192,
+                AssetArea::Recents => 1280,
+            }
         }
     }
 
@@ -364,17 +376,24 @@ pub fn display_ppi() -> Option<f32> {
 /// look as if the display had more pixels; `auto` enables it by density
 /// (< 110 PPI: 0.5, < 150 PPI: 0.3, otherwise off).
 pub fn softness() -> f32 {
-    use std::sync::OnceLock;
-    static SOFT: OnceLock<f32> = OnceLock::new();
-    *SOFT.get_or_init(|| {
-        let configured = read_value(ASSETS_GROUP, "softness").map(|v| v.trim().to_ascii_lowercase());
-        match configured.as_deref() {
-            // Supersampled area-average rasterisation is already anti-aliased cleanly;
-            // extra post-blur only makes icons muddy unless explicitly requested.
-            None | Some("") | Some("auto") | Some("off") | Some("false") | Some("none") => 0.0,
-            Some(text) => text.parse::<f32>().map(|v| v.clamp(0.0, 1.0)).unwrap_or(0.0),
-        }
-    })
+    #[cfg(feature = "lite")]
+    {
+        return 0.0;
+    }
+    #[cfg(not(feature = "lite"))]
+    {
+        use std::sync::OnceLock;
+        static SOFT: OnceLock<f32> = OnceLock::new();
+        *SOFT.get_or_init(|| {
+            let configured = read_value(ASSETS_GROUP, "softness").map(|v| v.trim().to_ascii_lowercase());
+            match configured.as_deref() {
+                // Supersampled area-average rasterisation is already anti-aliased cleanly;
+                // extra post-blur only makes icons muddy unless explicitly requested.
+                None | Some("") | Some("auto") | Some("off") | Some("false") | Some("none") => 0.0,
+                Some(text) => text.parse::<f32>().map(|v| v.clamp(0.0, 1.0)).unwrap_or(0.0),
+            }
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -641,7 +660,7 @@ impl Default for EditorConfig {
             recents_card_radius: 5,
             kwin_wobbly_windows: false,
             kwin_magic_lamp: false,
-            kwin_blur: true,
+            kwin_blur: !cfg!(feature = "lite"),
             kwin_dim_inactive: false,
             kwin_translucency: false,
             kwin_cube: false,
@@ -806,7 +825,7 @@ mod tests {
         assert_eq!(cfg.recents_card_radius, 5);
         assert!(!cfg.kwin_wobbly_windows);
         assert!(!cfg.kwin_magic_lamp);
-        assert!(cfg.kwin_blur);
+        assert_eq!(cfg.kwin_blur, !cfg!(feature = "lite"));
         assert!(!cfg.kwin_dim_inactive);
         assert!(!cfg.kwin_translucency);
         assert!(!cfg.kwin_cube);

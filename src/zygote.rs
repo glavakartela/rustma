@@ -119,6 +119,9 @@ pub fn prewarm_on_press_enabled() -> bool {
 
 /// Returns whether configured binaries should be warmed once into page cache after login.
 pub fn warm_at_boot_enabled() -> bool {
+    if cfg!(feature = "lite") {
+        return false;
+    }
     if let Some(raw) = appconfig::read_value("Performance", "WarmAtBoot") {
         return matches!(
             raw.trim().to_ascii_lowercase().as_str(),

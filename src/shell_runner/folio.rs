@@ -515,7 +515,11 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     window.set_show_favourites_background(plasma_mobile::appconfig::read_bool("Folio", "showFavoritesBarBackground", true));
     window.set_lock_layout(plasma_mobile::appconfig::read_bool("Folio", "lockLayout", false));
     window.set_page_transition_effect(read_i32("pageTransitionEffect", 0));
-    window.set_wallpaper_blur_effect(read_i32("wallpaperBlurEffect", 0).clamp(0, 2));
+    if cfg!(feature = "lite") {
+        window.set_wallpaper_blur_effect(0);
+    } else {
+        window.set_wallpaper_blur_effect(read_i32("wallpaperBlurEffect", 0).clamp(0, 2));
+    }
     window.set_double_tap_to_lock(plasma_mobile::appconfig::read_bool("Folio", "doubleTapToLock", false));
 
     let shared_sync_stamp = Arc::new(Mutex::new((

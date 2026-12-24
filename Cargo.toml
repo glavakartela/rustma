@@ -82,11 +82,16 @@ path = "src/bin/initialstart.rs"
 name = "plasma-mobile-keyboard"
 path = "src/bin/keyboard.rs"
 
+[features]
+default = ["gpu"]
+gpu = ["slint/renderer-femtovg"]
+lite = []
+
 [dependencies]
 zbus.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-slint.workspace = true
+slint = { version = "1", default-features = false, features = ["backend-winit-wayland", "renderer-software", "compat-1-2", "image-default-formats"] }
 libc.workspace = true
 png.workspace = true
 resvg.workspace = true

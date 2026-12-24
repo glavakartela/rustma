@@ -6,6 +6,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 
+LITE_MODE=0
+if [[ "$(basename -- "$0")" == *-lite ]] || [[ "${PLASMA_MOBILE_LITE:-0}" == "1" ]]; then
+    LITE_MODE=1
+fi
+for arg in "$@"; do
+    case "$arg" in
+        --lite|-lite) LITE_MODE=1 ;;
+    esac
+done
+if [[ "$LITE_MODE" -eq 1 ]]; then
+    export PLASMA_MOBILE_LITE=1
+    BIN_SUFFIX="-lite"
+else
+    BIN_SUFFIX=""
+fi
+
 # Ensure SDDM / greetd sessions always resolve sibling & user-installed binaries.
 export PATH="$SCRIPT_DIR:$HOME/.local/bin:$PATH"
 
@@ -45,31 +61,40 @@ find_binary() {
     return 0
 }
 
-PLASMA_MOBILE_BIN="$(find_binary plasma_mobile)"
-if [[ -z "$PLASMA_MOBILE_BIN" && -f "$ROOT/Cargo.toml" ]]; then
+PLASMA_MOBILE_BIN="$(find_binary "plasma_mobile${BIN_SUFFIX}")"
+if [[ -z "$PLASMA_MOBILE_BIN" && "$LITE_MODE" -eq 1 && -f "$ROOT/Cargo.toml" ]]; then
+    "$ROOT/scripts/build-lite.sh" || true
+    PLASMA_MOBILE_BIN="$(find_binary "plasma_mobile-lite")"
+elif [[ -z "$PLASMA_MOBILE_BIN" && -f "$ROOT/Cargo.toml" ]]; then
     cargo build --manifest-path "$ROOT/Cargo.toml" --release --bins
     PLASMA_MOBILE_BIN="$ROOT/target/release/plasma_mobile"
 fi
 if [[ -z "$PLASMA_MOBILE_BIN" || ! -x "$PLASMA_MOBILE_BIN" ]]; then
-    echo "plasma_mobile binary not found in $SCRIPT_DIR, PATH, /usr/lib/rustma, or $ROOT/target." >&2
+    echo "plasma_mobile${BIN_SUFFIX} binary not found in $SCRIPT_DIR, PATH, /usr/lib/rustma, or $ROOT/target." >&2
     exit 1
 fi
 export PLASMA_MOBILE_BIN
 
-KB_BIN="$(find_binary plasma-mobile-keyboard)"
-if [[ -z "$KB_BIN" && -f "$ROOT/Cargo.toml" ]]; then
+KB_BIN="$(find_binary "plasma-mobile-keyboard${BIN_SUFFIX}")"
+if [[ -z "$KB_BIN" && "$LITE_MODE" -eq 1 ]]; then
+    KB_BIN="$(find_binary "plasma-mobile-keyboard")"
+elif [[ -z "$KB_BIN" && -f "$ROOT/Cargo.toml" ]]; then
     cargo build --manifest-path "$ROOT/Cargo.toml" --release --bin plasma-mobile-keyboard || true
     KB_BIN="$(find_binary plasma-mobile-keyboard)"
 fi
 
 CLIENT=""
 for candidate in \
+    "$SCRIPT_DIR/plasma-mobile-rust-client${BIN_SUFFIX}" \
     "$SCRIPT_DIR/plasma-mobile-rust-client" \
     "$SCRIPT_DIR/plasma-mobile-rust-client.sh" \
+    "$HOME/.local/bin/plasma-mobile-rust-client${BIN_SUFFIX}" \
     "$HOME/.local/bin/plasma-mobile-rust-client" \
     "$ROOT/scripts/plasma-mobile-rust-client.sh" \
+    "/usr/lib/rustma/plasma-mobile-rust-client${BIN_SUFFIX}" \
     "/usr/lib/rustma/plasma-mobile-rust-client" \
     "/usr/lib/rustma/plasma-mobile-rust-client.sh" \
+    "$(command -v "plasma-mobile-rust-client${BIN_SUFFIX}" 2>/dev/null || true)" \
     "$(command -v plasma-mobile-rust-client 2>/dev/null || true)"; do
     if [[ -n "$candidate" && -x "$candidate" ]]; then
         CLIENT="$candidate"
@@ -110,6 +135,9 @@ read_general() {
     read_general_raw "$1" | tr '[:upper:]' '[:lower:]'
 }
 LOW_MEMORY="$(read_general LowMemory)"
+if [[ "$LITE_MODE" -eq 1 ]]; then
+    LOW_MEMORY="true"
+fi
 SESSION_LOCALE="$(read_general_raw Language)"
 if [[ -z "$SESSION_LOCALE" && -f "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-localerc" ]]; then
     SESSION_LOCALE="$(awk -F= '/^LANG=/{print $2; exit}' "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-localerc" 2>/dev/null || true)"
@@ -178,10 +206,17 @@ OutScale=0.72
 Duration=240
 EOF
 fi
+if [[ "$LOW_MEMORY" == "true" ]]; then
+cat > "$KWIN_CFG_DIR/kdeglobals" <<'EOF'
+[KDE]
+AnimationDurationFactor=0
+EOF
+else
 cat > "$KWIN_CFG_DIR/kdeglobals" <<'EOF'
 [KDE]
 AnimationDurationFactor=1
 EOF
+fi
 ln -sf "$HOST_XDG_CONFIG_HOME/plasmamobilerc" "$KWIN_CFG_DIR/plasmamobilerc"
 
 # Only wrap kwin_wayland in dbus-run-session when no user session D-Bus exists

@@ -9,20 +9,28 @@ ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 # Ensure sibling & user-installed binaries are always on PATH (e.g. under SDDM).
 export PATH="$SCRIPT_DIR:$HOME/.local/bin:$PATH"
 
-# Locate plasma_mobile: sibling install dir first, explicit env, local dev build,
-# /usr/lib/rustma, then PATH (/usr/bin).
+BIN_NAME="plasma_mobile"
+if [[ "$(basename -- "$0")" == *-lite ]] || [[ "${PLASMA_MOBILE_LITE:-0}" == "1" ]]; then
+    BIN_NAME="plasma_mobile-lite"
+    export PLASMA_MOBILE_LITE=1
+    export PLASMA_MOBILE_LOW_MEMORY=1
+    export SLINT_BACKEND="${SLINT_BACKEND:-winit-software}"
+fi
+
+# Locate plasma_mobile (or plasma_mobile-lite): sibling install dir first,
+# explicit env, local dev build, /usr/lib/rustma, then PATH (/usr/bin).
 BIN=""
-if [[ -x "$SCRIPT_DIR/plasma_mobile" ]]; then
-    BIN="$SCRIPT_DIR/plasma_mobile"
+if [[ -x "$SCRIPT_DIR/$BIN_NAME" ]]; then
+    BIN="$SCRIPT_DIR/$BIN_NAME"
 elif [[ -n "${PLASMA_MOBILE_BIN:-}" && -x "${PLASMA_MOBILE_BIN}" ]]; then
     BIN="$PLASMA_MOBILE_BIN"
 else
     for candidate in \
-        "$HOME/.local/bin/plasma_mobile" \
-        "$ROOT/target/release/plasma_mobile" \
-        "$ROOT/target/debug/plasma_mobile" \
-        "/usr/lib/rustma/plasma_mobile" \
-        "$(command -v plasma_mobile 2>/dev/null || true)"; do
+        "$HOME/.local/bin/$BIN_NAME" \
+        "$ROOT/target/release/$BIN_NAME" \
+        "$ROOT/target/debug/$BIN_NAME" \
+        "/usr/lib/rustma/$BIN_NAME" \
+        "$(command -v "$BIN_NAME" 2>/dev/null || true)"; do
         if [[ -n "$candidate" && -x "$candidate" ]]; then
             BIN="$candidate"
             break
@@ -30,7 +38,7 @@ else
     done
 fi
 if [[ -z "$BIN" || ! -x "$BIN" ]]; then
-    echo "plasma_mobile was not found. Run scripts/install-session.sh or build the project." >&2
+    echo "$BIN_NAME was not found. Run scripts/install-session.sh or build the project." >&2
     exit 1
 fi
 export PLASMA_MOBILE_BIN="$BIN"

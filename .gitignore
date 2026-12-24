@@ -1,4 +1,5 @@
 **/target/
+target-lite/
 *.pkg.tar.*
 packaging/**/pkg/
 packaging/**/src/

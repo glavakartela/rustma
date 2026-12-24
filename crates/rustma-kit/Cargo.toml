@@ -13,6 +13,6 @@ ui = ["dep:slint", "dep:png", "dep:resvg"]
 [dependencies]
 libc.workspace = true
 zbus.workspace = true
-slint = { workspace = true, optional = true }
+slint = { version = "1", default-features = false, features = ["renderer-software", "compat-1-2", "image-default-formats"], optional = true }
 png = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }

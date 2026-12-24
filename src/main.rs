@@ -33,10 +33,23 @@ mod shellbackend;
 mod svgicon;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(feature = "lite")]
+    if env::var_os("SLINT_BACKEND").is_none() {
+        env::set_var("SLINT_BACKEND", "winit-software");
+    }
     plasma_mobile::snapshot::install_headless_if_requested();
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--version" || arg == "-V") {
+        if cfg!(feature = "lite") {
+            println!("plasma_mobile-lite {} (software renderer, zero-blur lite build)", env!("CARGO_PKG_VERSION"));
+        } else {
+            println!("plasma_mobile {}", env!("CARGO_PKG_VERSION"));
+        }
+        return Ok(());
+    }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("Usage: plasma_mobile [folio|halcyon] [--fullscreen] [--skip-initial-start]\n\nRuns the Slint homescreen client. Without an argument the homescreen is taken from DefaultHomescreen=Folio|Halcyon in the [General] group of ~/.config/plasmamobilerc (Folio if unset). The first launch opens the initial-start wizard before the desktop. --fullscreen requests a full-screen Wayland surface.");
+        let bin = if cfg!(feature = "lite") { "plasma_mobile-lite" } else { "plasma_mobile" };
+        println!("Usage: {bin} [folio|halcyon] [--fullscreen] [--skip-initial-start]\n\nRuns the Slint homescreen client. Without an argument the homescreen is taken from DefaultHomescreen=Folio|Halcyon in the [General] group of ~/.config/plasmamobilerc (Folio if unset). The first launch opens the initial-start wizard before the desktop. --fullscreen requests a full-screen Wayland surface.");
         return Ok(());
     }
 

@@ -644,6 +644,9 @@ fn overlay_resize(window: &overlay_ui::Main, mode: i32, home_size: &dyn Fn() -> 
 /// or `PLASMA_MOBILE_LOW_MEMORY=1`. Skips blur buffers, cuts icon decode size,
 /// and minimizes resident Slint resources to stay within 50-60 MB RSS.
 pub(crate) fn low_memory_mode() -> bool {
+    if cfg!(feature = "lite") {
+        return true;
+    }
     if matches!(
         env::var("PLASMA_MOBILE_LOW_MEMORY").ok().as_deref(),
         Some("1") | Some("true") | Some("yes")
@@ -1070,6 +1073,9 @@ pub(crate) fn debug_open_drawer(weak: slint::Weak<overlay_ui::Main>) {
 }
 
 /// Longest edge of the decoded wallpaper while the screen size is still unknown.
+#[cfg(feature = "lite")]
+const WALLPAPER_MAX_EDGE: u32 = 720;
+#[cfg(not(feature = "lite"))]
 const WALLPAPER_MAX_EDGE: u32 = 2560;
 
 /// `[Assets] wallpaper_size` in plasmamobilerc: `auto` (crop to the screen),
@@ -1172,6 +1178,20 @@ pub(crate) fn watch_wallpaper_size<T: ComponentHandle + 'static>(
         }
         let Some(ui) = weak.upgrade() else { return };
         let size = ui.window().size();
+        #[cfg(feature = "lite")]
+        let size = {
+            let longest = size.width.max(size.height);
+            if longest > WALLPAPER_MAX_EDGE {
+                let scale = WALLPAPER_MAX_EDGE as f64 / longest as f64;
+                (
+                    ((size.width as f64 * scale).round() as u32).max(1),
+                    ((size.height as f64 * scale).round() as u32).max(1),
+                )
+            } else {
+                (size.width, size.height)
+            }
+        };
+        #[cfg(not(feature = "lite"))]
         let size = (size.width, size.height);
         if size.0 < 2 || size.1 < 2 || size == last.get() || wallpaper_setting() != "auto" {
             return;

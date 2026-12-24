@@ -15,18 +15,27 @@ ICON_DIR="$DATA_DIR/icons/hicolor/256x256/apps"
 PROFILE="${PLASMA_MOBILE_PROFILE:-release}"
 SHELL_ONLY=0
 NO_BUILD=0
+LITE_MODE=0
 for arg in "$@"; do
     case "$arg" in
         --shell-only) SHELL_ONLY=1 ;;
         --no-build) NO_BUILD=1 ;;
+        --lite|-lite) LITE_MODE=1 ;;
         --debug) PROFILE=debug ;;
         --release) PROFILE=release ;;
         -h|--help)
-            echo "Usage: $0 [--shell-only] [--no-build] [--release|--debug]"
+            echo "Usage: $0 [--lite|-lite] [--shell-only] [--no-build] [--release|--debug]"
             exit 0
             ;;
     esac
 done
+
+LITE_BINS=(
+    plasma_mobile
+    plasma-mobile-keyboard
+    plasma-mobile-initial-start
+    plasma-mobile-envmanager
+)
 
 SHELL_BINS=(
     plasma_mobile
@@ -62,6 +71,61 @@ APP_BINS=(
     rustma-haruna
     rustma-okteta
 )
+
+if [[ "$LITE_MODE" -eq 1 ]]; then
+    mkdir -p "$BIN_DIR" "$SESSION_DIR" "$APP_DIR" "$ICON_DIR"
+    LITE_TARGET_DIR="$ROOT/target-lite"
+    LITE_FLAGS=()
+    for binary in "${LITE_BINS[@]}"; do
+        LITE_FLAGS+=(--bin "$binary")
+    done
+    if [[ "$PROFILE" == "release" ]]; then
+        if [[ "$NO_BUILD" -eq 0 ]]; then
+            cargo build --manifest-path "$ROOT/Cargo.toml" --target-dir "$LITE_TARGET_DIR" \
+                --release --no-default-features --features lite -p plasma_mobile "${LITE_FLAGS[@]}"
+        fi
+        LITE_BUILD_DIR="$LITE_TARGET_DIR/release"
+        OUT_DEV_DIR="$ROOT/target/release"
+    else
+        if [[ "$NO_BUILD" -eq 0 ]]; then
+            cargo build --manifest-path "$ROOT/Cargo.toml" --target-dir "$LITE_TARGET_DIR" \
+                --no-default-features --features lite -p plasma_mobile "${LITE_FLAGS[@]}"
+        fi
+        LITE_BUILD_DIR="$LITE_TARGET_DIR/debug"
+        OUT_DEV_DIR="$ROOT/target/debug"
+    fi
+    mkdir -p "$OUT_DEV_DIR"
+    for binary in "${LITE_BINS[@]}"; do
+        if [[ -f "$LITE_BUILD_DIR/$binary" ]]; then
+            install -m 0755 "$LITE_BUILD_DIR/$binary" "$OUT_DEV_DIR/${binary}-lite"
+            install -m 0755 "$LITE_BUILD_DIR/$binary" "$BIN_DIR/${binary}-lite"
+        fi
+    done
+
+    install -m 0644 "$ROOT/ui/assets/plasma-mobile-rust-logo-256.png" \
+        "$ICON_DIR/plasma-mobile-rust.png"
+    install -m 0755 "$ROOT/scripts/start-plasma-mobile-rust.sh" \
+        "$BIN_DIR/start-plasma-mobile-rust-lite"
+    ln -sf "start-plasma-mobile-rust-lite" "$BIN_DIR/plasma-mobile-rust-session-lite"
+    install -m 0755 "$ROOT/scripts/plasma-mobile-rust-client.sh" \
+        "$BIN_DIR/plasma-mobile-rust-client-lite"
+
+    cat > "$SESSION_DIR/plasma-mobile-rust-lite.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Plasma Mobile Lite (Rust)
+Comment=Ultra-lightweight zero-blur software-rendered Rustma Wayland session
+Exec=$BIN_DIR/start-plasma-mobile-rust-lite
+TryExec=$BIN_DIR/start-plasma-mobile-rust-lite
+Icon=plasma-mobile-rust
+DesktopNames=KDE;Rustma
+X-KDE-StartupNotify=false
+DESKTOP
+
+    printf 'Installed Lite binaries (%d) with -lite suffix to %s\n' "${#LITE_BINS[@]}" "$BIN_DIR"
+    printf 'Installed Lite session to %s\n' "$SESSION_DIR/plasma-mobile-rust-lite.desktop"
+    exit 0
+fi
 
 if [[ "$SHELL_ONLY" -eq 1 ]]; then
     BINS=("${SHELL_BINS[@]}")
