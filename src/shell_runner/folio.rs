@@ -708,6 +708,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let sync_flag = sync_pending.clone();
         let sync_stamp = shared_sync_stamp.clone();
         watch_config_and_themes(move || {
+            plasma_mobile::zygote::sync_daemon_with_config();
             let now = (
                 plasma_mobile::theme::theme_content_stamp(),
                 plasma_mobile::appconfig::folio_grid_config(),
@@ -1467,9 +1468,14 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    if env::var_os("RUSTMA_HEADLESS").is_none() && plasma_mobile::zygote::is_enabled() {
+    if env::var_os("RUSTMA_HEADLESS").is_none() {
         std::thread::spawn(|| {
-            let _ = plasma_mobile::zygote::ensure_started();
+            std::thread::sleep(Duration::from_millis(200));
+            plasma_mobile::zygote::sync_daemon_with_config();
+            if plasma_mobile::zygote::warm_at_boot_enabled() {
+                std::thread::sleep(Duration::from_millis(1000));
+                let _ = plasma_mobile::zygote::warm_configured_apps();
+            }
         });
     }
     window.on_prewarm_app(move |storage_id| {

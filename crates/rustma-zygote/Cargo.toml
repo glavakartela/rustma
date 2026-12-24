@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+[package]
+name = "rustma-zygote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "True Android-style COW Zygote + USAP multicall daemon for Rustma Slint applications"
+
+[[bin]]
+name = "rustma-zygote"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rustma-kit = { workspace = true, features = ["ui"] }
+
+# All 22 pure-Slint Rustma app crates linked into one shared COW address space.
+# (GTK/WebKit2GTK browser angelfish-rs stays standalone to avoid pulling WebKit into Zygote RAM.)
+plasma-settings = { path = "../../plasma-settings-rs" }
+kcalc-rs = { path = "../../apps-comm/crates/kcalc-rs" }
+plasma-dialer-rs = { path = "../../apps-comm/crates/plasma-dialer-rs" }
+plasma-phonebook-rs = { path = "../../apps-comm/crates/plasma-phonebook-rs" }
+spacebar-rs = { path = "../../apps-comm/crates/spacebar-rs" }
+kclock-rs = { path = "../../apps-utils/kclock-rs" }
+kweather-rs = { path = "../../apps-utils/kweather-rs" }
+qmlkonsole-rs = { path = "../../apps-utils/qmlkonsole-rs" }
+ark-rs = { path = "../../apps-extra/crates/ark-rs" }
+dolphin-rs = { path = "../../apps-extra/crates/dolphin-rs" }
+files-rs = { path = "../../apps-extra/crates/files-rs" }
+haruna-rs = { path = "../../apps-extra/crates/haruna-rs" }
+kdeconnect-rs = { path = "../../apps-extra/crates/kdeconnect-rs" }
+koko-rs = { path = "../../apps-extra/crates/koko-rs" }
+krecorder-rs = { path = "../../apps-extra/crates/krecorder-rs" }
+kwrite-rs = { path = "../../apps-extra/crates/kwrite-rs" }
+marknote-rs = { path = "../../apps-extra/crates/marknote-rs" }
+okteta-rs = { path = "../../apps-extra/crates/okteta-rs" }
+partitionmanager-rs = { path = "../../apps-extra/crates/partitionmanager-rs" }
+rustma-editor = { path = "../../apps-extra/crates/rustma-editor" }
+spectacle-rs = { path = "../../apps-extra/crates/spectacle-rs" }
+sysmon-rs = { path = "../../apps-extra/crates/sysmon-rs" }

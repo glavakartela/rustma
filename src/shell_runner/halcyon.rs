@@ -678,6 +678,7 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             plasma_mobile::appconfig::editor_config(),
         )));
         watch_config_and_themes(move || {
+            plasma_mobile::zygote::sync_daemon_with_config();
             let now_theme = plasma_mobile::theme::theme_content_stamp();
             let now_editor = plasma_mobile::appconfig::editor_config();
             let diff = last_stamp
@@ -813,6 +814,17 @@ pub fn run_halcyon(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             }
         },
     );
+
+    if env::var_os("RUSTMA_HEADLESS").is_none() {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(200));
+            plasma_mobile::zygote::sync_daemon_with_config();
+            if plasma_mobile::zygote::warm_at_boot_enabled() {
+                std::thread::sleep(Duration::from_millis(1000));
+                let _ = plasma_mobile::zygote::warm_configured_apps();
+            }
+        });
+    }
 
     window.on_launch_app(move |storage_id| {
         launch_desktop_entry(storage_id.as_str());

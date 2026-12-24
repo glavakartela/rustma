@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     ".",
     "crates/rustma-kit",
+    "crates/rustma-zygote",
     "plasma-settings-rs",
     "apps-comm/crates/rustma-common",
     "apps-comm/crates/kcalc-rs",
@@ -28,6 +29,7 @@ members = [
     "apps-extra/crates/spectacle-rs",
     "apps-extra/crates/haruna-rs",
     "apps-extra/crates/angelfish-rs",
+    "apps-extra/crates/okteta-rs",
 ]
 
 [workspace.package]
@@ -78,10 +80,6 @@ path = "src/bin/initialstart.rs"
 [[bin]]
 name = "plasma-mobile-keyboard"
 path = "src/bin/keyboard.rs"
-
-[[bin]]
-name = "rustma-zygote"
-path = "src/bin/zygote.rs"
 
 [dependencies]
 zbus.workspace = true

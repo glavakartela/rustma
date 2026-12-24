@@ -314,3 +314,94 @@ pub fn load_icon_tinted(name: &str, px: u32, hex_color: &str) -> Image {
 pub fn load_icon_colored(name: &str, px: u32, hex_color: &str) -> Image {
     load_icon_tinted(name, px, hex_color)
 }
+
+/// Pre-rasterizes an icon directly into the pure-RGBA pixel cache without touching
+/// any Slint backend or GPU state. Safe to invoke single-threaded before `fork()`
+/// so all child processes inherit pre-decoded icons via kernel Copy-On-Write.
+pub fn preload_icon_rgba(name: &str, px: u32, tint: Option<&str>) -> bool {
+    let key = (name.to_owned(), px, tint.map(str::to_owned));
+    if let Ok(guard) = pixel_cache().lock() {
+        if guard.contains_key(&key) {
+            return true;
+        }
+    }
+    let Some(path) = find_breeze_icon_for_size(name, px) else {
+        return false;
+    };
+    let Ok(raw) = std::fs::read(&path) else {
+        return false;
+    };
+    let rendered = if let Some(hex) = tint {
+        let patched = tint_breeze_svg(&raw, hex);
+        render_svg_rgba(&patched, px)
+    } else {
+        render_svg_rgba(&raw, px)
+    };
+    let Some((w, h, rgba)) = rendered else {
+        return false;
+    };
+    if let Ok(mut guard) = pixel_cache().lock() {
+        guard.insert(key, (w, h, rgba));
+    }
+    true
+}
+
+/// Preloads the most frequently used Breeze UI icons (paths + pre-rasterized RGBA
+/// buffers) into shared process memory before `fork()`.
+pub fn preload_common_icons() -> usize {
+    const MONO_ICONS: &[(&str, &[u32])] = &[
+        ("go-previous", &[18, 20, 22]),
+        ("go-next", &[18, 20]),
+        ("go-up", &[18, 20]),
+        ("go-home", &[20, 22]),
+        ("window-close", &[16, 18, 20]),
+        ("application-menu", &[20, 22]),
+        ("edit-find", &[16, 18, 20]),
+        ("edit-delete", &[18, 20]),
+        ("edit-copy", &[18, 20]),
+        ("edit-undo", &[20]),
+        ("edit-redo", &[20]),
+        ("list-add", &[16, 20]),
+        ("list-remove", &[16, 20]),
+        ("view-refresh", &[18, 20]),
+        ("document-open", &[20]),
+        ("document-save", &[20]),
+        ("document-new", &[20]),
+        ("configure", &[20, 22]),
+        ("dialog-warning", &[18]),
+        ("dialog-information", &[18]),
+        ("checkmark", &[16]),
+        ("folder-new", &[20]),
+        ("call-start", &[22]),
+        ("call-stop", &[22]),
+        ("mail-send", &[20]),
+        ("media-playback-start", &[20]),
+        ("media-playback-pause", &[20]),
+        ("audio-volume-high", &[20]),
+        ("network-wireless", &[20]),
+        ("battery", &[20]),
+    ];
+    const COLOR_ICONS: &[(&str, u32)] = &[
+        ("folder", 32),
+        ("text-x-generic", 32),
+        ("image-x-generic", 32),
+        ("application-x-archive", 32),
+        ("utilities-terminal", 24),
+        ("preferences-system", 24),
+    ];
+
+    let mut count = 0usize;
+    for (name, sizes) in MONO_ICONS {
+        for &px in *sizes {
+            if preload_icon_rgba(name, px, Some("#ffffff")) {
+                count += 1;
+            }
+        }
+    }
+    for (name, px) in COLOR_ICONS {
+        if preload_icon_rgba(name, *px, None) {
+            count += 1;
+        }
+    }
+    count
+}

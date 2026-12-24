@@ -1384,15 +1384,21 @@ fn resolve_and_cache_spec(storage_id: &str) -> Option<plasma_mobile::standalone:
 }
 
 /// Called on icon pointer-down: resolves the desktop entry into RAM cache and
-/// prewarms the app binary into kernel page cache (via `rustma-zygote` when
-/// enabled, or `posix_fadvise` directly) before the finger even lifts.
+/// prewarms external app binaries into kernel page cache (`posix_fadvise`)
+/// before the finger even lifts. Apps hosted inside `rustma-zygote` are already
+/// warm in Copy-On-Write RAM when Zygote is active.
 pub(crate) fn prewarm_desktop_entry(storage_id: &str) {
-    if storage_id.is_empty() {
+    if storage_id.is_empty() || !plasma_mobile::zygote::prewarm_on_press_enabled() {
         return;
     }
     let storage_id = storage_id.to_owned();
     std::thread::spawn(move || {
         if let Some(spec) = resolve_and_cache_spec(&storage_id) {
+            if plasma_mobile::zygote::zygote_enabled()
+                && plasma_mobile::zygote::is_zygote_app(&spec.program)
+            {
+                return;
+            }
             let p = Path::new(&spec.program);
             if p.is_file() {
                 plasma_mobile::zygote::prewarm_path(p);
@@ -1431,22 +1437,26 @@ pub(crate) fn launch_desktop_entry(storage_id: &str) {
             guard.insert(key, now);
         }
 
-        // Fast path: use cached DesktopLaunchSpec and spawn directly via rustma-zygote
-        // (or direct exec) without paying the `gio launch` subprocess overhead.
+        // Fast path 1: True COW Zygote + USAP fork-without-exec for the 22
+        // Rustma Slint apps (transmits fresh Wayland/D-Bus/locale session env).
         if let Some(spec) = resolve_and_cache_spec(&storage_id) {
-            if !spec.terminal && spec.working_dir.is_none() && Path::new(&spec.program).is_file() {
-                if plasma_mobile::zygote::launch_via_zygote(&spec.program, &spec.args).is_some() {
+            if !spec.terminal && spec.working_dir.is_none() {
+                if plasma_mobile::zygote::spawn_cow(&spec.program, &spec.args).is_some() {
                     return;
                 }
-                if std::process::Command::new(&spec.program)
-                    .args(&spec.args)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn()
-                    .is_ok()
-                {
-                    return;
+                // Fast path 2: direct spawn in active session environment without
+                // `gio launch` subprocess overhead (used for external apps or when Zygote is off).
+                if Path::new(&spec.program).is_file() {
+                    if std::process::Command::new(&spec.program)
+                        .args(&spec.args)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                        .is_ok()
+                    {
+                        return;
+                    }
                 }
             }
         }

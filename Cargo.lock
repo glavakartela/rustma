@@ -3406,6 +3406,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "okteta-rs"
+version = "0.1.0"
+dependencies = [
+ "rustma-extra-common",
+ "rustma-kit",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4282,6 +4294,38 @@ dependencies = [
  "serde",
  "serde_json",
  "slint",
+]
+
+[[package]]
+name = "rustma-zygote"
+version = "0.1.0"
+dependencies = [
+ "ark-rs",
+ "dolphin-rs",
+ "files-rs",
+ "haruna-rs",
+ "kcalc-rs",
+ "kclock-rs",
+ "kdeconnect-rs",
+ "koko-rs",
+ "krecorder-rs",
+ "kweather-rs",
+ "kwrite-rs",
+ "libc",
+ "marknote-rs",
+ "okteta-rs",
+ "partitionmanager-rs",
+ "plasma-dialer-rs",
+ "plasma-phonebook-rs",
+ "plasma-settings",
+ "qmlkonsole-rs",
+ "rustma-editor",
+ "rustma-kit",
+ "serde",
+ "serde_json",
+ "spacebar-rs",
+ "spectacle-rs",
+ "sysmon-rs",
 ]
 
 [[package]]

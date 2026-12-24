@@ -59,6 +59,7 @@ APP_BINS=(
     rustma-kwrite
     rustma-spectacle
     rustma-haruna
+    rustma-okteta
 )
 
 if [[ "$SHELL_ONLY" -eq 1 ]]; then
@@ -206,6 +207,7 @@ write_app_desktop org.rustma.partitionmanager "RustDisks"       "Partition Manag
 write_app_desktop org.rustma.kwrite           "RustWrite"       "Text Editor"            "kwrite"                 "rustma-kwrite"           "%U" "Utility;TextEditor;" "text/plain;"
 write_app_desktop org.rustma.spectacle        "RustShot"        "Screenshot Utility"     "spectacle"              "rustma-spectacle"        ""   "Graphics;Utility;"
 write_app_desktop org.rustma.haruna           "RustPlay"        "Media Player"           "haruna"                 "rustma-haruna"           "%U" "AudioVideo;Player;" "video/mp4;audio/mpeg;"
+write_app_desktop org.rustma.okteta           "RustHex"         "Hex Editor"             "okteta"                 "rustma-okteta"           "%U" "Development;Utility;" "application/octet-stream;"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
