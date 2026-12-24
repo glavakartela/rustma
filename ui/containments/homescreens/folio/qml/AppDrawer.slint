@@ -42,18 +42,23 @@ export component AppDrawer inherits Rectangle {
 
     out property <length> max-scroll:
         max(0px, root.content-h + root.view-bottom-margin - root.view-h);
+    private property <length> grid-w: min(max(0px, root.container-w - 2 * root.side), 1140px);
+    private property <length> grid-side: (root.container-w - root.grid-w) / 2;
     out property <length> cell-w:
-        floor((root.container-w - 2 * root.side) / 1px / root.columns) * 1px;
+        floor(root.grid-w / 1px / root.columns) * 1px;
     out property <length> drawer-icon-size:
         min(root.icon-size, max(32px, root.cell-w - 24px));
     out property <length> cell-h:
-        max(root.drawer-icon-size + root.label-height + 24px, root.cell-w * 1.16);
+        min(
+            max(root.drawer-icon-size + root.label-height + 24px, root.cell-w * 1.16),
+            root.drawer-icon-size + root.label-height + 42px,
+        );
     out property <int> columns:
-        root.container-w >= 320px
-            ? (root.container-w > 700px
-                ? clamp(round(root.container-w / 130px), 5, 10)
-                : min(max(round(root.container-w / 72px), 5), 8))
-            : max(root.base-columns, 4);
+        root.grid-w >= 540px
+            ? clamp(floor(root.grid-w / 110px), 5, 10)
+            : (root.container-w >= 320px
+                ? min(max(round(root.container-w / 72px), 5), 8)
+                : max(root.base-columns, 4));
 
     callback search-edited(text: string);
     callback search-tapped();
@@ -184,7 +189,7 @@ export component AppDrawer inherits Rectangle {
                             root.grid-top-margin + floor(i / root.columns) * root.cell-h
                             - root.scroll + root.cell-h / 2;
 
-                        x: root.side + mod(i, root.columns) * root.cell-w;
+                        x: root.grid-side + mod(i, root.columns) * root.cell-w;
                         y: self.cy - root.cell-h / 2;
                         width: root.cell-w;
                         height: root.cell-h;
@@ -608,7 +613,7 @@ export component AppDrawer inherits Rectangle {
                         root.exp-top-margin + floor(i / root.columns) * root.cell-h
                         - root.scroll + root.cell-h / 2;
 
-                    x: root.side + mod(i, root.columns) * root.cell-w;
+                    x: root.grid-side + mod(i, root.columns) * root.cell-w;
                     y: self.cy - root.cell-h / 2;
                     width: root.cell-w;
                     height: root.cell-h;
