@@ -79,12 +79,12 @@ impl PlacedEntry {
     }
 }
 
-/// Normalizes folder span to one of the 3 supported sizes: `1x1`, `2x1`, `2x2`.
+/// Normalizes folder span to one of the 4 supported sizes: `1x1`, `2x1`, `1x2`, `2x2`.
 pub fn normalize_folder_span(span_cols: i32, span_rows: i32) -> (i32, i32) {
     match (span_cols.clamp(1, 2), span_rows.clamp(1, 2)) {
         (2, 2) => (2, 2),
         (2, 1) => (2, 1),
-        (1, 2) => (2, 2), // promote tall 1x2 to 2x2
+        (1, 2) => (1, 2),
         _ => (1, 1),
     }
 }
@@ -476,7 +476,13 @@ mod tests {
         assert!(!layout.placed[0].overlaps(&layout.placed[1]));
         assert_eq!((layout.placed[1].page, layout.placed[1].row, layout.placed[1].column), (0, 0, 2));
 
-        // Resize to 2x2: f.desktop (1,0) and g.desktop (1,1) collide and must move cleanly
+        // Resize to 1x2: f.desktop (1,0) collides and must move away cleanly
+        assert!(layout.resize_folder(0, 1, 2, 4, 6));
+        assert_eq!((layout.placed[0].span_cols, layout.placed[0].span_rows), (1, 2));
+        assert_eq!(layout.cell_occupied(0, 0, 0), Some(0));
+        assert_eq!(layout.cell_occupied(0, 1, 0), Some(0));
+
+        // Resize to 2x2: colliding neighbors must move cleanly
         assert!(layout.resize_folder(0, 2, 2, 4, 6));
         assert_eq!((layout.placed[0].span_cols, layout.placed[0].span_rows), (2, 2));
         for i in 0..layout.placed.len() {

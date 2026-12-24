@@ -234,10 +234,14 @@ export component FolioHomeScreen inherits Rectangle {
     private property <length> pages-y: root.top-margin;
     private property <length> pages-w: max(0px, root.width - root.left-margin - root.right-margin);
     private property <length> pages-h: max(0px, root.fav-y - Theme.large-spacing - root.pages-y);
-    private property <length> content-w: round(min(root.pages-w / 1px * 0.95, 840)) * 1px;
-    private property <length> content-h: round(root.pages-h / 1px * 0.95) * 1px;
-    private property <length> cell-w: round(root.content-w / 1px / root.columns) * 1px;
-    private property <length> cell-h: round(root.content-h / 1px / root.rows) * 1px;
+    private property <length> max-cell-w: max(root.delegate-icon-size + 52px, root.delegate-icon-size * 2.1);
+    private property <length> max-cell-h: max(root.delegate-icon-size + root.label-height + 48px, root.delegate-icon-size * 2.35);
+    private property <length> raw-content-w: round(root.pages-w / 1px * 0.95) * 1px;
+    private property <length> raw-content-h: round(root.pages-h / 1px * 0.95) * 1px;
+    private property <length> cell-w: round(min(root.raw-content-w / 1px / root.columns, root.max-cell-w / 1px)) * 1px;
+    private property <length> cell-h: round(min(root.raw-content-h / 1px / root.rows, root.max-cell-h / 1px)) * 1px;
+    private property <length> content-w: root.cell-w * root.columns;
+    private property <length> content-h: root.cell-h * root.rows;
     private property <length> grid-x: root.pages-x + (root.pages-w - root.content-w) / 2;
     private property <length> grid-y: root.pages-y + (root.pages-h - root.content-h) / 2;
     private property <length> fav-center: root.left-margin + (root.width - root.left-margin - root.right-margin) / 2;
@@ -1551,16 +1555,16 @@ export component FolioHomeScreen inherits Rectangle {
             }
         }
 
-        // Folder Size segmented control ("Folder Size: 1×1 · 2×1 · 2×2") in opened Folder header
+        // Folder Size segmented control ("Folder Size: 1×1 · 2×1 · 1×2 · 2×2") in opened Folder header
         if root.open-folder >= 0 && root.open-folder < root.placed.length && !root.lock-layout : folder-size-bar := Rectangle {
             private property <int> cur-sc: clamp(root.placed[root.open-folder].span-cols, 1, 2);
             private property <int> cur-sr: clamp(root.placed[root.open-folder].span-rows, 1, 2);
 
-            x: (parent.width - 216px) / 2;
+            x: (parent.width - 260px) / 2;
             y: root.folder-y - 42px;
-            width: 216px;
+            width: 260px;
             height: 30px;
-            border-radius: 15px;
+            border-radius: Theme.corner-radius;
             background: Theme.card-bg.transparentize(0.14);
             border-width: 1px;
             border-color: Theme.border;
@@ -1585,11 +1589,12 @@ export component FolioHomeScreen inherits Rectangle {
                 for sz in [
                     { label: "1×1", sc: 1, sr: 1 },
                     { label: "2×1", sc: 2, sr: 1 },
+                    { label: "1×2", sc: 1, sr: 2 },
                     { label: "2×2", sc: 2, sr: 2 },
                 ] : Rectangle {
                     private property <bool> active: folder-size-bar.cur-sc == sz.sc && folder-size-bar.cur-sr == sz.sr;
                     horizontal-stretch: 1;
-                    border-radius: 12px;
+                    border-radius: Theme.corner-radius;
                     background: self.active
                         ? Theme.accent
                         : (sz-ta.pressed ? Theme.accent.transparentize(0.75) : transparent);
@@ -1926,6 +1931,7 @@ export component FolioHomeScreen inherits Rectangle {
             for sz in [
                 { label: "1×1", sc: 1, sr: 1 },
                 { label: "2×1", sc: 2, sr: 1 },
+                { label: "1×2", sc: 1, sr: 2 },
                 { label: "2×2", sc: 2, sr: 2 },
             ] : Rectangle {
                 private property <bool> active:

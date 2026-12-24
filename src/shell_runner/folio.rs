@@ -964,11 +964,23 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                 span_rows: 1,
                 ..Default::default()
             });
-            // Fill rows 2..5 with crisp normal app icons to showcase the full 4x6 grid
+            // Tall 1x2 Folder at (row 2..4, col 3) with 5 apps
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Work".into(),
+                apps: ids[4.min(ids.len())..9.min(ids.len())].to_vec(),
+                page: 0,
+                row: 2,
+                column: 3,
+                span_cols: 1,
+                span_rows: 2,
+                ..Default::default()
+            });
+            // Fill remaining rows 2..5 with crisp normal app icons to showcase the full 4x6 grid
             let mut cursor = 13usize;
             for &(r, c) in &[
-                (2, 1), (2, 2), (2, 3),
-                (3, 0), (3, 1), (3, 2), (3, 3),
+                (2, 1), (2, 2),
+                (3, 0), (3, 1), (3, 2),
                 (4, 0), (4, 1), (4, 2), (4, 3),
                 (5, 0), (5, 1), (5, 2), (5, 3),
             ] {
