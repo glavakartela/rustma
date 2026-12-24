@@ -1,0 +1,1072 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+export struct SessionItem {
+    id: string,
+    name: string,
+    kind-label: string,
+    comment: string,
+}
+
+component IconActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label: "";
+    in property <bool> active: false;
+    in property <bool> compact: false;
+    in property <bool> show-label: true;
+    in property <color> tint: #eff0f1;
+    callback clicked();
+
+    min-width: compact ? 0px : 112px;
+    height: compact ? 52px : 44px;
+    border-radius: 10px;
+    background: active
+        ? #3daee938
+        : (touch.pressed ? #ffffff24 : (touch.has-hover ? #ffffff18 : #1d2128cc));
+    border-width: 1px;
+    border-color: active ? #3daee9 : #ffffff1f;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if compact && show-label : VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        padding-left: 6px;
+        padding-right: 6px;
+
+        HorizontalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 18px;
+                height: 18px;
+                image-fit: contain;
+                colorize: root.active ? #3daee9 : root.tint;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? #ffffff : #d5dce4;
+            font-size: 11px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    if !compact || !show-label : HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: 14px;
+        padding-right: 14px;
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon;
+                width: 18px;
+                height: 18px;
+                image-fit: contain;
+                colorize: root.active ? #3daee9 : root.tint;
+            }
+        }
+
+        if show-label && label != "" : Text {
+            text: root.label;
+            color: root.active ? #ffffff : #eff0f1;
+            font-size: 13px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component KeypadButton inherits Rectangle {
+    in property <string> label: "";
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> primary: false;
+    callback clicked();
+
+    height: 52px;
+    border-radius: 10px;
+    background: primary
+        ? (touch.pressed ? #2980b9 : (touch.has-hover ? #4dbcf5 : #3daee9))
+        : (touch.pressed ? #ffffff28 : (touch.has-hover ? #ffffff1a : #262c36e6));
+    border-width: 1px;
+    border-color: primary ? #5bc2f5 : #ffffff1c;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if !has-icon : Text {
+        text: root.label;
+        color: #ffffff;
+        font-size: 20px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if has-icon : Image {
+        source: root.icon;
+        width: 22px;
+        height: 22px;
+        image-fit: contain;
+        colorize: #ffffff;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component LoginWindow inherits Window {
+    title: "Plasma Login Manager";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 320px;
+    min-height: 560px;
+    background: #14171c;
+
+    // System status
+    in property <string> hostname: "localhost";
+    in property <string> time-text: "00:00";
+    in property <string> date-text: "";
+    in property <string> battery-text: "";
+    in property <bool> has-battery: false;
+    in property <bool> test-mode: false;
+
+    // Background wallpaper
+    in property <image> wallpaper;
+    in property <bool> has-wallpaper: false;
+
+    // Selected user
+    in property <string> username: "user";
+    in property <string> user-display-name: "User";
+    in property <image> user-avatar;
+    in property <bool> has-user-avatar: false;
+    in property <int> user-count: 1;
+
+    // Auth state
+    in-out property <string> password: "";
+    in-out property <bool> password-visible: false;
+    in property <bool> authenticating: false;
+    in-out property <string> error-text: "";
+    in property <string> status-text: "";
+
+    // Overlays and controls
+    in-out property <bool> keypad-visible: false;
+    in-out property <bool> session-picker-open: false;
+    in property <[SessionItem]> sessions: [];
+    in property <int> selected-session-index: 0;
+    in property <string> selected-session-label: "Plasma Mobile (Rust) · Wayland";
+
+    // Breeze SVG icons rasterized via rustma_kit::icons
+    in property <image> icon-shutdown;
+    in property <image> icon-reboot;
+    in property <image> icon-suspend;
+    in property <image> icon-keyboard;
+    in property <image> icon-eye-visible;
+    in property <image> icon-eye-hidden;
+    in property <image> icon-next;
+    in property <image> icon-prev;
+    in property <image> icon-user;
+    in property <image> icon-session;
+    in property <image> icon-battery;
+    in property <image> icon-network;
+    in property <image> icon-error;
+    in property <image> icon-backspace;
+    in property <image> icon-enter;
+    in property <image> icon-close;
+    in property <image> icon-check;
+
+    callback submit-login();
+    callback prev-user();
+    callback next-user();
+    callback select-session(int);
+    callback keypad-digit(string);
+    callback keypad-backspace();
+    callback power-sleep();
+    callback power-restart();
+    callback power-shutdown();
+
+    private property <bool> compact: root.width < 640px;
+    private property <length> panel-width: min(360px, root.width - 32px);
+    private property <length> avatar-size: compact ? (keypad-visible ? 68px : 88px) : 104px;
+
+    // Wallpaper background layer
+    if has-wallpaper : Image {
+        width: 100%;
+        height: 100%;
+        source: root.wallpaper;
+        image-fit: cover;
+    }
+
+    // Dark scrim gradient overlay for Breeze Dark contrast over any wallpaper
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: @linear-gradient(180deg, #14171cc8 0%, #14171c99 42%, #14171ce8 100%);
+    }
+
+    // Subtle top accent glow when no wallpaper is present
+    if !has-wallpaper : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: @linear-gradient(155deg, #1d2938 0%, #14171c 58%, #101318 100%);
+    }
+
+    // Main screen layout: top status bar, centered login card, bottom action bar
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        padding: 0px;
+        spacing: 0px;
+
+        // Top status bar
+        Rectangle {
+            height: 44px;
+            background: #14171c80;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 10px;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    Text {
+                        text: root.hostname;
+                        color: #eff0f1;
+                        font-size: 13px;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+
+                    if root.test-mode : Rectangle {
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: #3daee930;
+                        border-width: 1px;
+                        border-color: #3daee9;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            Text {
+                                text: "Test Mode";
+                                color: #a8defa;
+                                font-size: 11px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: end;
+
+                    Image {
+                        source: root.icon-network;
+                        width: 16px;
+                        height: 16px;
+                        image-fit: contain;
+                        colorize: #d5dce4;
+                        y: (parent.height - self.height) / 2;
+                    }
+
+                    if root.has-battery : HorizontalLayout {
+                        spacing: 4px;
+                        Image {
+                            source: root.icon-battery;
+                            width: 16px;
+                            height: 16px;
+                            image-fit: contain;
+                            colorize: #d5dce4;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: root.battery-text;
+                            color: #d5dce4;
+                            font-size: 12px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: root.time-text;
+                        color: #eff0f1;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Bottom hairline separator
+            Rectangle {
+                y: parent.height - 1px;
+                width: 100%;
+                height: 1px;
+                background: #ffffff14;
+            }
+        }
+
+        // Center login region
+        Rectangle {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                alignment: center;
+                spacing: compact && keypad-visible ? 10px : 18px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+
+                // Large clock and date header
+                VerticalLayout {
+                    spacing: 2px;
+                    alignment: center;
+
+                    Text {
+                        text: root.time-text;
+                        color: #ffffff;
+                        font-size: compact ? (keypad-visible ? 42px : 58px) : 72px;
+                        font-weight: 300;
+                        horizontal-alignment: center;
+                    }
+
+                    Text {
+                        text: root.date-text;
+                        color: #d5dce4;
+                        font-size: compact ? 14px : 17px;
+                        font-weight: 400;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // Centered login panel column
+                HorizontalLayout {
+                    alignment: center;
+
+                    VerticalLayout {
+                        width: root.panel-width;
+                        spacing: compact && keypad-visible ? 10px : 14px;
+
+                        // User avatar and optional prev/next arrows
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 18px;
+
+                            if root.user-count > 1 : Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                y: (root.avatar-size - self.height) / 2;
+                                border-radius: 20px;
+                                background: prev-touch.pressed ? #ffffff28 : (prev-touch.has-hover ? #ffffff18 : #1d2128cc);
+                                border-width: 1px;
+                                border-color: #ffffff24;
+
+                                prev-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.prev-user(); }
+                                }
+
+                                Image {
+                                    source: root.icon-prev;
+                                    width: 20px;
+                                    height: 20px;
+                                    image-fit: contain;
+                                    colorize: #eff0f1;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+
+                            Rectangle {
+                                width: root.avatar-size;
+                                height: root.avatar-size;
+                                border-radius: root.avatar-size / 2;
+                                clip: true;
+                                background: #1d2128e6;
+                                border-width: 2px;
+                                border-color: #ffffff44;
+
+                                if root.has-user-avatar : Image {
+                                    width: 100%;
+                                    height: 100%;
+                                    source: root.user-avatar;
+                                    image-fit: cover;
+                                }
+
+                                if !root.has-user-avatar : Image {
+                                    source: root.icon-user;
+                                    width: root.avatar-size * 0.52;
+                                    height: root.avatar-size * 0.52;
+                                    image-fit: contain;
+                                    colorize: #cfd6de;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+
+                            if root.user-count > 1 : Rectangle {
+                                width: 40px;
+                                height: 40px;
+                                y: (root.avatar-size - self.height) / 2;
+                                border-radius: 20px;
+                                background: next-touch.pressed ? #ffffff28 : (next-touch.has-hover ? #ffffff18 : #1d2128cc);
+                                border-width: 1px;
+                                border-color: #ffffff24;
+
+                                next-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.next-user(); }
+                                }
+
+                                Image {
+                                    source: root.icon-next;
+                                    width: 20px;
+                                    height: 20px;
+                                    image-fit: contain;
+                                    colorize: #eff0f1;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                            }
+                        }
+
+                        // Display name and @username
+                        VerticalLayout {
+                            spacing: 2px;
+
+                            Text {
+                                text: root.user-display-name;
+                                color: #eff0f1;
+                                font-size: compact ? 19px : 22px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+
+                            Text {
+                                text: "@" + root.username;
+                                color: #a0aab5;
+                                font-size: 13px;
+                                font-weight: 400;
+                                horizontal-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        // Password input field + eye toggle + submit button
+                        Rectangle {
+                            height: 48px;
+                            border-radius: 10px;
+                            background: #1d2128eb;
+                            border-width: password-input.has-focus ? 2px : 1px;
+                            border-color: root.error-text != ""
+                                ? #da4453
+                                : (password-input.has-focus ? #3daee9 : #ffffff2e);
+
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 4px;
+                                spacing: 4px;
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    clip: true;
+
+                                    if root.password == "" : Text {
+                                        text: root.authenticating ? "Signing in..." : "Password";
+                                        color: #828e9b;
+                                        font-size: 15px;
+                                        vertical-alignment: center;
+                                        width: 100%;
+                                        height: 100%;
+                                    }
+
+                                    password-input := TextInput {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.password;
+                                        enabled: !root.authenticating;
+                                        read-only: root.authenticating;
+                                        single-line: true;
+                                        font-size: 15px;
+                                        color: #eff0f1;
+                                        selection-background-color: #3daee9;
+                                        selection-foreground-color: #ffffff;
+                                        vertical-alignment: center;
+                                        input-type: root.password-visible ? InputType.text : InputType.password;
+                                        edited => { root.error-text = ""; }
+                                        accepted => { root.submit-login(); }
+                                    }
+                                }
+
+                                // Show / hide password button
+                                Rectangle {
+                                    width: 40px;
+                                    height: 40px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: eye-touch.pressed ? #ffffff22 : (eye-touch.has-hover ? #ffffff14 : transparent);
+
+                                    eye-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.password-visible = !root.password-visible; }
+                                    }
+
+                                    Image {
+                                        source: root.password-visible ? root.icon-eye-hidden : root.icon-eye-visible;
+                                        width: 20px;
+                                        height: 20px;
+                                        image-fit: contain;
+                                        colorize: #cfd6de;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+
+                                // Submit login button
+                                Rectangle {
+                                    width: 42px;
+                                    height: 40px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 8px;
+                                    background: root.authenticating
+                                        ? #3daee980
+                                        : (submit-touch.pressed ? #2980b9 : (submit-touch.has-hover ? #4dbcf5 : #3daee9));
+
+                                    submit-touch := TouchArea {
+                                        enabled: !root.authenticating;
+                                        mouse-cursor: pointer;
+                                        clicked => { root.submit-login(); }
+                                    }
+
+                                    Image {
+                                        source: root.icon-next;
+                                        width: 20px;
+                                        height: 20px;
+                                        image-fit: contain;
+                                        colorize: #ffffff;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline red error banner
+                        if root.error-text != "" : Rectangle {
+                            border-radius: 10px;
+                            background: #4a1c22eb;
+                            border-width: 1px;
+                            border-color: #da4453;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 9px;
+                                padding-bottom: 9px;
+                                spacing: 10px;
+
+                                Image {
+                                    source: root.icon-error;
+                                    width: 18px;
+                                    height: 18px;
+                                    image-fit: contain;
+                                    colorize: #ff9aa5;
+                                    y: (parent.height - self.height) / 2;
+                                }
+
+                                Text {
+                                    text: root.error-text;
+                                    color: #ffd6da;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // Inline status / test-mode feedback banner
+                        if root.status-text != "" && root.error-text == "" : Rectangle {
+                            border-radius: 10px;
+                            background: #1b3a2be6;
+                            border-width: 1px;
+                            border-color: #27ae60;
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: root.status-text;
+                                    color: #d8f7e5;
+                                    font-size: 13px;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+
+                        // Collapsible touch PIN keypad (52px touch targets)
+                        if root.keypad-visible : Rectangle {
+                            border-radius: 14px;
+                            background: #1d2128eb;
+                            border-width: 1px;
+                            border-color: #ffffff20;
+
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 8px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    KeypadButton { horizontal-stretch: 1; label: "1"; clicked => { root.keypad-digit("1"); } }
+                                    KeypadButton { horizontal-stretch: 1; label: "2"; clicked => { root.keypad-digit("2"); } }
+                                    KeypadButton { horizontal-stretch: 1; label: "3"; clicked => { root.keypad-digit("3"); } }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    KeypadButton { horizontal-stretch: 1; label: "4"; clicked => { root.keypad-digit("4"); } }
+                                    KeypadButton { horizontal-stretch: 1; label: "5"; clicked => { root.keypad-digit("5"); } }
+                                    KeypadButton { horizontal-stretch: 1; label: "6"; clicked => { root.keypad-digit("6"); } }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    KeypadButton { horizontal-stretch: 1; label: "7"; clicked => { root.keypad-digit("7"); } }
+                                    KeypadButton { horizontal-stretch: 1; label: "8"; clicked => { root.keypad-digit("8"); } }
+                                    KeypadButton { horizontal-stretch: 1; label: "9"; clicked => { root.keypad-digit("9"); } }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    KeypadButton {
+                                        horizontal-stretch: 1;
+                                        has-icon: true;
+                                        icon: root.icon-backspace;
+                                        clicked => { root.keypad-backspace(); }
+                                    }
+                                    KeypadButton {
+                                        horizontal-stretch: 1;
+                                        label: "0";
+                                        clicked => { root.keypad-digit("0"); }
+                                    }
+                                    KeypadButton {
+                                        horizontal-stretch: 1;
+                                        has-icon: true;
+                                        primary: true;
+                                        icon: root.icon-enter;
+                                        clicked => { root.submit-login(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom action bar: desktop single-row layout
+        if !compact : Rectangle {
+            height: 68px;
+            background: #14171ca0;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 1px;
+                background: #ffffff14;
+            }
+
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 12px;
+                alignment: space-between;
+
+                // Session selector pill
+                Rectangle {
+                    height: 44px;
+                    border-radius: 22px;
+                    background: session-touch-d.pressed ? #ffffff24 : (session-touch-d.has-hover ? #ffffff18 : #1d2128d8);
+                    border-width: 1px;
+                    border-color: root.session-picker-open ? #3daee9 : #ffffff24;
+
+                    session-touch-d := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.session-picker-open = !root.session-picker-open; }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 16px;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Image {
+                                source: root.icon-session;
+                                width: 18px;
+                                height: 18px;
+                                image-fit: contain;
+                                colorize: #3daee9;
+                            }
+                        }
+
+                        Text {
+                            text: root.selected-session-label;
+                            color: #eff0f1;
+                            font-size: 13px;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Right controls: PIN keypad toggle + power actions
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    IconActionButton {
+                        icon: root.icon-keyboard;
+                        label: "Keypad";
+                        active: root.keypad-visible;
+                        clicked => { root.keypad-visible = !root.keypad-visible; }
+                    }
+
+                    IconActionButton {
+                        icon: root.icon-suspend;
+                        label: "Sleep";
+                        clicked => { root.power-sleep(); }
+                    }
+
+                    IconActionButton {
+                        icon: root.icon-reboot;
+                        label: "Restart";
+                        clicked => { root.power-restart(); }
+                    }
+
+                    IconActionButton {
+                        icon: root.icon-shutdown;
+                        label: "Shut Down";
+                        tint: #ff8e99;
+                        clicked => { root.power-shutdown(); }
+                    }
+                }
+            }
+        }
+
+        // Bottom action bar: compact smartphone two-row layout
+        if compact : Rectangle {
+            height: 122px;
+            background: #14171cb8;
+
+            Rectangle {
+                width: 100%;
+                height: 1px;
+                background: #ffffff14;
+            }
+
+            VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 10px;
+                padding-bottom: 14px;
+                spacing: 8px;
+
+                // Row 1: centered session selector pill
+                HorizontalLayout {
+                    alignment: center;
+
+                    Rectangle {
+                        height: 38px;
+                        max-width: root.width - 24px;
+                        border-radius: 19px;
+                        background: session-touch-m.pressed ? #ffffff24 : (session-touch-m.has-hover ? #ffffff18 : #1d2128e0);
+                        border-width: 1px;
+                        border-color: root.session-picker-open ? #3daee9 : #ffffff24;
+
+                        session-touch-m := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.session-picker-open = !root.session-picker-open; }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 16px;
+                            spacing: 8px;
+
+                            Image {
+                                source: root.icon-session;
+                                width: 16px;
+                                height: 16px;
+                                image-fit: contain;
+                                colorize: #3daee9;
+                                y: (parent.height - self.height) / 2;
+                            }
+
+                            Text {
+                                text: root.selected-session-label;
+                                color: #eff0f1;
+                                font-size: 13px;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                // Row 2: Keypad + Sleep + Restart + Shut Down
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    IconActionButton {
+                        horizontal-stretch: 1;
+                        compact: true;
+                        icon: root.icon-keyboard;
+                        label: "Keypad";
+                        active: root.keypad-visible;
+                        clicked => { root.keypad-visible = !root.keypad-visible; }
+                    }
+
+                    IconActionButton {
+                        horizontal-stretch: 1;
+                        compact: true;
+                        icon: root.icon-suspend;
+                        label: "Sleep";
+                        clicked => { root.power-sleep(); }
+                    }
+
+                    IconActionButton {
+                        horizontal-stretch: 1;
+                        compact: true;
+                        icon: root.icon-reboot;
+                        label: "Restart";
+                        clicked => { root.power-restart(); }
+                    }
+
+                    IconActionButton {
+                        horizontal-stretch: 1;
+                        compact: true;
+                        icon: root.icon-shutdown;
+                        label: "Shut Down";
+                        tint: #ff8e99;
+                        clicked => { root.power-shutdown(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal desktop session picker overlay
+    if root.session-picker-open : Rectangle {
+        width: 100%;
+        height: 100%;
+        background: #0c0e12b8;
+
+        TouchArea {
+            clicked => { root.session-picker-open = false; }
+        }
+
+        Rectangle {
+            width: min(380px, root.width - 32px);
+            height: dialog-layout.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            border-radius: 14px;
+            background: #1d2128;
+            border-width: 1px;
+            border-color: #ffffff2a;
+
+            // Absorb clicks inside the dialog card
+            TouchArea {}
+
+            dialog-layout := VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    alignment: space-between;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Image {
+                            source: root.icon-session;
+                            width: 18px;
+                            height: 18px;
+                            image-fit: contain;
+                            colorize: #3daee9;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: "Desktop Session";
+                            color: #eff0f1;
+                            font-size: 16px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 8px;
+                        background: close-touch.pressed ? #ffffff24 : (close-touch.has-hover ? #ffffff14 : transparent);
+
+                        close-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.session-picker-open = false; }
+                        }
+
+                        Image {
+                            source: root.icon-close;
+                            width: 16px;
+                            height: 16px;
+                            image-fit: contain;
+                            colorize: #cfd6de;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: #ffffff18;
+                }
+
+                Flickable {
+                    height: min(session-list.preferred-height, root.height - 180px);
+                    content-height: session-list.preferred-height;
+
+                    session-list := VerticalLayout {
+                        width: parent.width;
+                        spacing: 6px;
+
+                        for session[idx] in root.sessions : Rectangle {
+                        min-height: 52px;
+                        border-radius: 10px;
+                        background: idx == root.selected-session-index
+                            ? #3daee92b
+                            : (item-touch.pressed ? #ffffff1e : (item-touch.has-hover ? #ffffff12 : #14171c99));
+                        border-width: 1px;
+                        border-color: idx == root.selected-session-index ? #3daee9 : #ffffff16;
+
+                        item-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.select-session(idx);
+                                root.session-picker-open = false;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            spacing: 10px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                alignment: center;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+
+                                    Text {
+                                        text: session.name;
+                                        color: #eff0f1;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+
+                                    Rectangle {
+                                        height: 20px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 5px;
+                                        background: #ffffff18;
+
+                                        HorizontalLayout {
+                                            padding-left: 6px;
+                                            padding-right: 6px;
+                                            Text {
+                                                text: session.kind-label;
+                                                color: #b7c2ce;
+                                                font-size: 11px;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if session.comment != "" : Text {
+                                    text: session.comment;
+                                    color: #96a1ad;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if idx == root.selected-session-index : Image {
+                                source: root.icon-check;
+                                width: 18px;
+                                height: 18px;
+                                image-fit: contain;
+                                colorize: #3daee9;
+                                y: (parent.height - self.height) / 2;
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        }
+    }
+}

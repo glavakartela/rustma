@@ -4285,6 +4285,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustma-login-manager"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "image",
+ "libc",
+ "rustma-kit",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "zbus 4.4.0",
+]
+
+[[package]]
 name = "rustma-utils-common"
 version = "0.1.0"
 dependencies = [

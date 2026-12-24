@@ -1,0 +1,30 @@
+# greetd configuration for rustma-login-manager (KDE Plasma Login Manager port)
+#
+# Install to: /etc/greetd/config.toml
+# Enable service: sudo systemctl enable --now greetd.service
+#
+# Ensure the greeter user exists (on Arch Linux / EndeavourOS the greetd package
+# creates the `greeter` user automatically; adjust `user` if your distro uses
+# `_greetd` or `sddm`).
+#
+# Session discovery paths scanned by rustma-login-manager:
+#   - /usr/share/wayland-sessions
+#   - /usr/local/share/wayland-sessions
+#   - ~/.local/share/wayland-sessions
+#   - /usr/share/xsessions
+
+[terminal]
+# Run the greeter on virtual terminal 1.
+vt = 1
+
+[default_session]
+# Primary KDE Plasma Wayland compositor hosting the Rust + Slint login greeter.
+# `--exit-with-session` cleanly tears down KWin as soon as rustma-login-manager
+# finishes authenticating and hands the VT off to the user's selected session.
+command = "kwin_wayland --exit-with-session rustma-login-manager"
+
+# Lightweight single-window Wayland kiosk fallback (uncomment if KWin is absent):
+# command = "cage -s -- rustma-login-manager"
+
+# Unprivileged system user that runs the greeter session.
+user = "greeter"

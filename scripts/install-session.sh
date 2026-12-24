@@ -34,6 +34,7 @@ SHELL_BINS=(
     plasma-mobile-initial-start
     plasma-mobile-envmanager
     rustma-zygote
+    rustma-login-manager
 )
 
 APP_BINS=(

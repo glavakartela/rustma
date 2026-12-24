@@ -4,6 +4,7 @@ members = [
     ".",
     "crates/rustma-kit",
     "crates/rustma-zygote",
+    "crates/rustma-login-manager",
     "plasma-settings-rs",
     "apps-comm/crates/rustma-common",
     "apps-comm/crates/kcalc-rs",
