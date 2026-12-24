@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+[package]
+name = "spectacle-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+
+[[bin]]
+name = "rustma-spectacle"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+zbus.workspace = true
+libc.workspace = true
+png.workspace = true
+rustma-extra-common.workspace = true
+rustma-kit.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

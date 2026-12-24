@@ -1,0 +1,692 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// Haruna: Native Rust + Slint KDE Video & Audio Player Frontend
+import { Theme } from "Theme.slint";
+export { Theme }
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    InlineMessage,
+    PlaceholderMessage,
+} from "Kirigami.slint";
+
+export struct TrackRow {
+    title: string,
+    subtitle: string,
+    format-badge: string,
+    is-video: bool,
+    playing: bool,
+}
+
+component BreezeSliderBar inherits Rectangle {
+    in property <float> value: 0.0; // 0.0 .. 1.0
+    in property <color> fill-color: Theme.highlight;
+    callback value-selected(float);
+
+    height: 20px;
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.input-bg;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            height: parent.height;
+            width: parent.width * max(0.0, min(1.0, root.value));
+            background: root.fill-color;
+        }
+    }
+
+    Rectangle {
+        width: 12px;
+        height: 12px;
+        y: (parent.height - self.height) / 2;
+        x: max(0px, min(parent.width - self.width, parent.width * max(0.0, min(1.0, root.value)) - self.width / 2));
+        border-radius: 6px;
+        background: Theme.card-bg;
+        border-width: 2px;
+        border-color: root.fill-color;
+    }
+
+    ta := TouchArea {
+        clicked => {
+            if (self.width > 1px) {
+                root.value-selected(max(0.0, min(1.0, self.mouse-x / self.width)));
+            }
+        }
+        moved => {
+            if (self.pressed && self.width > 1px) {
+                root.value-selected(max(0.0, min(1.0, self.mouse-x / self.width)));
+            }
+        }
+    }
+}
+
+export component Main inherits Window {
+    title: "Haruna";
+    preferred-width: 780px;
+    preferred-height: 600px;
+    min-width: 340px;
+    min-height: 460px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    // Breeze Icons
+    in property <image> icon-video;
+    in property <image> icon-audio;
+    in property <image> icon-play;
+    in property <image> icon-pause;
+    in property <image> icon-prev;
+    in property <image> icon-next;
+    in property <image> icon-loop;
+    in property <image> icon-vol-high;
+    in property <image> icon-vol-muted;
+    in property <image> icon-open;
+    in property <image> icon-refresh;
+    in property <image> icon-search;
+    in property <image> icon-close;
+    in property <image> icon-warning;
+
+    // Backend & Library Info
+    in property <bool> mpv-available: true;
+    in property <string> backend-status: "mpv JSON IPC ready";
+    in property <string> library-count-text: "0 media file(s)";
+
+    // Now Playing State
+    in property <bool> has-track: false;
+    in property <string> now-title: "No track selected";
+    in property <string> now-meta: "";
+    in property <bool> now-is-video: true;
+    in property <bool> is-paused: true;
+    in property <string> elapsed-text: "00:00";
+    in property <string> duration-text: "00:00";
+    in property <float> seek-progress: 0.0;
+    in property <float> volume-pct: 0.85;
+    in property <string> volume-text: "85%";
+    in property <bool> is-muted: false;
+    in-out property <int> speed-index: 1; // 0=0.5x, 1=1.0x, 2=1.25x, 3=1.5x, 4=2.0x
+    in property <bool> loop-enabled: false;
+
+    // Playlist State
+    in-out property <int> filter-kind: 0; // 0=All, 1=Video, 2=Audio
+    in-out property <string> search-query: "";
+    in property <[TrackRow]> tracks: [];
+
+    // Status Banner
+    in-out property <bool> banner-shown: false;
+    in property <int> banner-type: 0;
+    in property <string> banner-text: "";
+
+    // Open File Dialog
+    in-out property <bool> open-dialog-visible: false;
+    in-out property <string> open-path-input: "";
+
+    // Callbacks
+    callback select-track(int);
+    callback toggle-play-pause();
+    callback prev-track();
+    callback next-track();
+    callback seek-to-ratio(float);
+    callback seek-delta(int);
+    callback set-volume-ratio(float);
+    callback toggle-mute();
+    callback select-speed(int);
+    callback toggle-loop();
+    callback set-filter-kind(int);
+    callback search-changed(string);
+    callback rescan-library();
+    callback open-media-path(string);
+    callback dismiss-banner();
+
+    VerticalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Top Breeze Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 8px;
+                spacing: 6px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+
+                    Text {
+                        text: "Haruna";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.library-count-text + "  |  " + root.backend-status;
+                        color: root.mpv-available ? Theme.disabled-text : Theme.warning;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                BreezeButton {
+                    height: 30px;
+                    y: (parent.height - self.height) / 2;
+                    text: "Open File";
+                    icon: root.icon-open;
+                    font-size: 12px;
+                    clicked => {
+                        root.open-path-input = "~/Videos/";
+                        root.open-dialog-visible = true;
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.icon-refresh;
+                    icon-size: 18px;
+                    clicked => { root.rescan-library(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Inline Status / Missing mpv Warning Banner
+        InlineMessage {
+            text: root.banner-text;
+            icon: root.icon-warning;
+            message-type: root.banner-type;
+            shown: root.banner-shown;
+            dismissed => { root.dismiss-banner(); }
+        }
+
+        // Now Playing Card & Transport Controls
+        Rectangle {
+            background: Theme.window-bg;
+
+            VerticalLayout {
+                padding: 10px;
+                spacing: 0px;
+
+                FormCard {
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        // Track Header Row
+                        HorizontalLayout {
+                            spacing: 10px;
+
+                            Rectangle {
+                                width: 42px;
+                                height: 42px;
+                                border-radius: Theme.corner-radius;
+                                background: Theme.highlight-soft;
+                                border-width: 1px;
+                                border-color: Theme.highlight.transparentize(0.5);
+
+                                Image {
+                                    x: 11px;
+                                    y: 11px;
+                                    width: 20px;
+                                    height: 20px;
+                                    source: root.now-is-video ? root.icon-video : root.icon-audio;
+                                    colorize: Theme.highlight;
+                                }
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: root.now-title;
+                                    color: Theme.text;
+                                    font-size: 14.5px;
+                                    font-weight: 600;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: root.now-meta;
+                                    color: Theme.secondary-text;
+                                    font-size: 11.5px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if root.loop-enabled : Rectangle {
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: Theme.highlight-soft;
+                                border-width: 1px;
+                                border-color: Theme.highlight;
+
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    Text {
+                                        text: "LOOP";
+                                        color: Theme.highlight;
+                                        font-size: 10px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Seek Bar with Elapsed & Total Time
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            Text {
+                                text: root.elapsed-text;
+                                color: Theme.text;
+                                font-family: "monospace";
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                            }
+
+                            BreezeSliderBar {
+                                horizontal-stretch: 1;
+                                value: root.seek-progress;
+                                fill-color: Theme.highlight;
+                                value-selected(r) => { root.seek-to-ratio(r); }
+                            }
+
+                            Text {
+                                text: root.duration-text;
+                                color: Theme.secondary-text;
+                                font-family: "monospace";
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Transport Buttons Row
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: center;
+
+                            BreezeButton {
+                                height: 32px;
+                                icon: root.icon-prev;
+                                clicked => { root.prev-track(); }
+                            }
+
+                            BreezeButton {
+                                height: 32px;
+                                text: "-10s";
+                                font-size: 11.5px;
+                                clicked => { root.seek-delta(-10); }
+                            }
+
+                            BreezeButton {
+                                height: 34px;
+                                min-width: 96px;
+                                text: root.is-paused ? "Play" : "Pause";
+                                icon: root.is-paused ? root.icon-play : root.icon-pause;
+                                primary: true;
+                                clicked => { root.toggle-play-pause(); }
+                            }
+
+                            BreezeButton {
+                                height: 32px;
+                                text: "+10s";
+                                font-size: 11.5px;
+                                clicked => { root.seek-delta(10); }
+                            }
+
+                            BreezeButton {
+                                height: 32px;
+                                icon: root.icon-next;
+                                clicked => { root.next-track(); }
+                            }
+
+                            BreezeToolButton {
+                                width: 32px;
+                                height: 32px;
+                                icon: root.icon-loop;
+                                icon-size: 17px;
+                                active: root.loop-enabled;
+                                clicked => { root.toggle-loop(); }
+                            }
+                        }
+
+                        // Speed & Volume Row
+                        HorizontalLayout {
+                            spacing: 8px;
+
+                            HorizontalLayout {
+                                spacing: 4px;
+
+                                BreezeButton {
+                                    height: 26px;
+                                    text: "0.5x";
+                                    font-size: 11px;
+                                    active: root.speed-index == 0;
+                                    clicked => { root.select-speed(0); }
+                                }
+                                BreezeButton {
+                                    height: 26px;
+                                    text: "1.0x";
+                                    font-size: 11px;
+                                    active: root.speed-index == 1;
+                                    clicked => { root.select-speed(1); }
+                                }
+                                BreezeButton {
+                                    height: 26px;
+                                    text: "1.25x";
+                                    font-size: 11px;
+                                    active: root.speed-index == 2;
+                                    clicked => { root.select-speed(2); }
+                                }
+                                BreezeButton {
+                                    height: 26px;
+                                    text: "1.5x";
+                                    font-size: 11px;
+                                    active: root.speed-index == 3;
+                                    clicked => { root.select-speed(3); }
+                                }
+                                BreezeButton {
+                                    height: 26px;
+                                    text: "2.0x";
+                                    font-size: 11px;
+                                    active: root.speed-index == 4;
+                                    clicked => { root.select-speed(4); }
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 8px;
+                            }
+
+                            BreezeToolButton {
+                                width: 28px;
+                                height: 28px;
+                                icon: root.is-muted ? root.icon-vol-muted : root.icon-vol-high;
+                                icon-size: 16px;
+                                active: root.is-muted;
+                                clicked => { root.toggle-mute(); }
+                            }
+
+                            BreezeSliderBar {
+                                width: 96px;
+                                y: (parent.height - self.height) / 2;
+                                value: root.is-muted ? 0.0 : root.volume-pct;
+                                fill-color: root.is-muted ? Theme.disabled-text : Theme.positive;
+                                value-selected(r) => { root.set-volume-ratio(r); }
+                            }
+
+                            Text {
+                                text: root.volume-text;
+                                color: Theme.secondary-text;
+                                font-size: 11px;
+                                width: 42px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Playlist Filter & Search Strip
+        Rectangle {
+            height: 46px;
+            background: Theme.card-bg;
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 6px;
+
+                BreezeButton {
+                    height: 32px;
+                    text: "All";
+                    font-size: 12px;
+                    active: root.filter-kind == 0;
+                    clicked => {
+                        root.filter-kind = 0;
+                        root.set-filter-kind(0);
+                    }
+                }
+
+                BreezeButton {
+                    height: 32px;
+                    text: "Video";
+                    font-size: 12px;
+                    active: root.filter-kind == 1;
+                    clicked => {
+                        root.filter-kind = 1;
+                        root.set-filter-kind(1);
+                    }
+                }
+
+                BreezeButton {
+                    height: 32px;
+                    text: "Audio";
+                    font-size: 12px;
+                    active: root.filter-kind == 2;
+                    clicked => {
+                        root.filter-kind = 2;
+                        root.set-filter-kind(2);
+                    }
+                }
+
+                BreezeInputBox {
+                    horizontal-stretch: 1;
+                    height: 32px;
+                    text <=> root.search-query;
+                    placeholder: "Filter playlist...";
+                    leading-icon: root.icon-search;
+                    edited(q) => { root.search-changed(q); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Playlist Track View
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.view-bg;
+
+            if root.tracks.length == 0 : PlaceholderMessage {
+                width: parent.width;
+                height: parent.height;
+                icon: root.icon-video;
+                title: "No Media Files Found";
+                subtitle: "Place video or audio files in ~/Videos or ~/Music, or open a file directly.";
+                action-text: "Open File";
+                action-icon: root.icon-open;
+                action-clicked => {
+                    root.open-path-input = "~/Videos/";
+                    root.open-dialog-visible = true;
+                }
+            }
+
+            if root.tracks.length > 0 : Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: track-col.preferred-height;
+
+                track-col := VerticalLayout {
+                    width: parent.width;
+                    spacing: 0px;
+
+                    for track[idx] in root.tracks : Rectangle {
+                        height: 50px;
+                        background: track.playing ? Theme.highlight-soft
+                            : tr-ta.pressed ? Theme.button-pressed
+                            : tr-ta.has-hover ? Theme.button-hover
+                            : Math.mod(idx, 2) == 1 ? Theme.card-bg.transparentize(0.55)
+                            : transparent;
+
+                        tr-ta := TouchArea {
+                            clicked => { root.select-track(idx); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 10px;
+
+                            Image {
+                                width: 20px;
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                                source: track.is-video ? root.icon-video : root.icon-audio;
+                                colorize: track.playing ? Theme.highlight : Theme.secondary-text;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: track.title;
+                                    color: track.playing ? Theme.highlight : Theme.text;
+                                    font-size: 13px;
+                                    font-weight: track.playing ? 600 : 400;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: track.subtitle;
+                                    color: Theme.disabled-text;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            Rectangle {
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: Theme.button-bg;
+                                border-width: 1px;
+                                border-color: track.playing ? Theme.highlight : Theme.border;
+
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    Text {
+                                        text: track.format-badge;
+                                        color: track.playing ? Theme.highlight : Theme.secondary-text;
+                                        font-size: 10px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.separator.transparentize(0.5);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Open Media File Path Dialog
+    if root.open-dialog-visible : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+
+        TouchArea { clicked => { root.open-dialog-visible = false; } }
+
+        FormCard {
+            width: min(parent.width - 28px, 460px);
+            height: 152px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.window-bg;
+
+            TouchArea {}
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                Text {
+                    text: "Open Media File";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+
+                BreezeInputBox {
+                    text <=> root.open-path-input;
+                    placeholder: "~/Videos/movie.mp4 or ~/Music/track.flac";
+                    accepted(p) => { root.open-media-path(p); }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => { root.open-dialog-visible = false; }
+                    }
+
+                    BreezeButton {
+                        text: "Play";
+                        primary: true;
+                        clicked => { root.open-media-path(root.open-path-input); }
+                    }
+                }
+            }
+        }
+    }
+}

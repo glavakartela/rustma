@@ -22,6 +22,11 @@ members = [
     "apps-extra/crates/ark-rs",
     "apps-extra/crates/dolphin-rs",
     "apps-extra/crates/rustma-editor",
+    "apps-extra/crates/kdeconnect-rs",
+    "apps-extra/crates/partitionmanager-rs",
+    "apps-extra/crates/kwrite-rs",
+    "apps-extra/crates/spectacle-rs",
+    "apps-extra/crates/haruna-rs",
 ]
 
 [workspace.package]
