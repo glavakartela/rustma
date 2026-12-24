@@ -1239,6 +1239,8 @@ pub(crate) struct DesktopMeta {
     pub(crate) generic_name: String,
     pub(crate) comment: String,
     pub(crate) keywords: String,
+    pub(crate) exec_bin: String,
+    pub(crate) startup_wm_class: String,
 }
 
 /// Parses `[Desktop Entry]` metadata and maps FreeDesktop `Categories=` to the
@@ -1285,6 +1287,18 @@ pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
             "GenericName" if meta.generic_name.is_empty() => meta.generic_name = value.to_owned(),
             "Comment" if meta.comment.is_empty() => meta.comment = value.to_owned(),
             "Keywords" if meta.keywords.is_empty() => meta.keywords = value.to_owned(),
+            "StartupWMClass" if meta.startup_wm_class.is_empty() => {
+                meta.startup_wm_class = value.to_owned();
+            }
+            "Exec" if meta.exec_bin.is_empty() => {
+                if let Some((prog, _)) = plasma_mobile::standalone::parse_desktop_exec(value) {
+                    meta.exec_bin = Path::new(&prog)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&prog)
+                        .to_owned();
+                }
+            }
             _ => {}
         }
     }
@@ -1347,6 +1361,21 @@ pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
 pub(crate) fn launch_desktop_entry(storage_id: &str) {
     let storage_id = storage_id.to_owned();
     std::thread::spawn(move || {
+        let meta = desktop_meta_for(&storage_id);
+        let allow_multi = matches!(
+            meta.exec_bin.as_str(),
+            "rustma-qmlkonsole" | "qmlkonsole" | "konsole" | "alacritty" | "kitty"
+        );
+        if !allow_multi {
+            if let Some(win_id) = crate::recents::find_window_for_app(
+                &storage_id,
+                &meta.exec_bin,
+                &meta.startup_wm_class,
+            ) {
+                crate::recents::activate(&win_id);
+                return;
+            }
+        }
         if let Some(desktop_file) = find_desktop_file(&storage_id) {
             if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
                 eprintln!("Could not launch {storage_id}: {error}");
@@ -1387,7 +1416,8 @@ pub(crate) fn load_icon_px(icon: &str, px: u32) -> slint::Image {
     // Always pick high-detail icon source (>= 48px design) and downscale cleanly to `px`.
     let lookup_px = px.max(48);
     resolve_icon(icon, lookup_px)
-        .or_else(|| resolve_icon("applications-system", lookup_px))
+        .or_else(|| resolve_icon("application-x-executable", lookup_px))
+        .or_else(|| resolve_icon("system-run", lookup_px))
         .and_then(|path| {
             svgicon::png_for(&path, px)
                 .and_then(|png| slint::Image::load_from_path(&png).ok())

@@ -30,6 +30,7 @@ pub const APP_CONTEXTS: &[&str] = &[
     "preferences",
     "actions",
     "status",
+    "mimetypes",
 ];
 
 #[derive(Clone)]

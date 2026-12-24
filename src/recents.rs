@@ -46,6 +46,83 @@ pub struct WindowInfo {
     pub minimized: bool,
 }
 
+fn thumb_wake_tx() -> &'static Mutex<Option<Sender<()>>> {
+    static TX: OnceLock<Mutex<Option<Sender<()>>>> = OnceLock::new();
+    TX.get_or_init(|| Mutex::new(None))
+}
+
+fn trigger_thumb_refresh() {
+    if let Ok(guard) = thumb_wake_tx().lock() {
+        if let Some(tx) = guard.as_ref() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+fn normalize_app_token(raw: &str) -> String {
+    let lower = raw
+        .trim()
+        .trim_end_matches(".desktop")
+        .to_ascii_lowercase();
+    let tail = lower.rsplit('.').next().unwrap_or(&lower);
+    tail.strip_prefix("rustma-")
+        .or_else(|| tail.strip_prefix("plasma-"))
+        .unwrap_or(tail)
+        .to_owned()
+}
+
+/// Checks if a KWin window belongs to the given desktop entry / executable.
+pub fn window_matches_app(
+    w: &WindowInfo,
+    storage_id: &str,
+    exec_bin: &str,
+    startup_wm_class: &str,
+) -> bool {
+    let sid_base = storage_id.trim_end_matches(".desktop");
+    let win_fields = [w.app.trim_end_matches(".desktop"), w.resource_class.as_str()];
+    for wf in win_fields {
+        if wf.is_empty() {
+            continue;
+        }
+        if !sid_base.is_empty() && wf.eq_ignore_ascii_case(sid_base) {
+            return true;
+        }
+        if !exec_bin.is_empty() && wf.eq_ignore_ascii_case(exec_bin) {
+            return true;
+        }
+        if !startup_wm_class.is_empty() && wf.eq_ignore_ascii_case(startup_wm_class) {
+            return true;
+        }
+        let wf_norm = normalize_app_token(wf);
+        if !wf_norm.is_empty() {
+            if !sid_base.is_empty() && wf_norm == normalize_app_token(sid_base) {
+                return true;
+            }
+            if !exec_bin.is_empty() && wf_norm == normalize_app_token(exec_bin) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Returns the KWin internalId of an already-open window matching the given app.
+pub fn find_window_for_app(
+    storage_id: &str,
+    exec_bin: &str,
+    startup_wm_class: &str,
+) -> Option<String> {
+    let list = latest().lock().ok()?;
+    list.iter()
+        .find(|w| window_matches_app(w, storage_id, exec_bin, startup_wm_class))
+        .map(|w| w.id.clone())
+}
+
+/// Returns the KWin internalId of an already-open Rustma Settings window.
+pub fn find_settings_window() -> Option<String> {
+    find_window_for_app("org.rustma.settings.desktop", "plasma-settings", "plasma-settings")
+}
+
 /// Last window list pushed by the KWin script.
 fn latest() -> &'static Mutex<Vec<WindowInfo>> {
     static LATEST: OnceLock<Mutex<Vec<WindowInfo>>> = OnceLock::new();
@@ -352,6 +429,7 @@ impl Service {
                 let _ = tx.send(windows);
             }
         }
+        trigger_thumb_refresh();
         notify_wake();
     }
 }
@@ -864,10 +942,23 @@ pub fn start_with_wake(wake: WakeCallback) -> Recents {
     }
 
     // Keep a fresh thumbnail of whatever application is in front (async, off UI thread).
-    thread::spawn(|| {
+    // Wakes promptly (~350ms after KWin fits a newly opened/activated window) so previews
+    // are always full-screen and sharp, with a slow 2.5s periodic refresh while visible.
+    let (tw_tx, tw_rx) = mpsc::channel::<()>();
+    if let Ok(mut slot) = thumb_wake_tx().lock() {
+        *slot = Some(tw_tx);
+    }
+    thread::spawn(move || {
         ensure_desktop_entry();
         loop {
-            thread::sleep(Duration::from_millis(2500));
+            match tw_rx.recv_timeout(Duration::from_millis(2500)) {
+                Ok(()) => {
+                    // Wait briefly for KWin's fit() policy and the app's first frame to settle.
+                    thread::sleep(Duration::from_millis(380));
+                    while tw_rx.try_recv().is_ok() {}
+                }
+                Err(_) => {}
+            }
             let visible: Vec<String> = latest()
                 .lock()
                 .map(|l| {
@@ -1112,4 +1203,48 @@ pub fn toggle_virtual_keyboard() {
             vk_set_property(&conn, "active", next);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_rustma_settings_and_apps_by_exec_and_class() {
+        let settings = WindowInfo {
+            id: "1".into(),
+            title: "Settings".into(),
+            app: String::new(),
+            resource_class: "plasma-settings".into(),
+            active: true,
+            minimized: false,
+        };
+        assert!(window_matches_app(
+            &settings,
+            "org.rustma.settings.desktop",
+            "plasma-settings",
+            ""
+        ));
+        assert!(!window_matches_app(
+            &settings,
+            "org.rustma.kcalc.desktop",
+            "rustma-kcalc",
+            ""
+        ));
+
+        let calc = WindowInfo {
+            id: "2".into(),
+            title: "RustCalc".into(),
+            app: "rustma-kcalc".into(),
+            resource_class: "rustma-kcalc".into(),
+            active: false,
+            minimized: true,
+        };
+        assert!(window_matches_app(
+            &calc,
+            "org.rustma.kcalc.desktop",
+            "rustma-kcalc",
+            ""
+        ));
+    }
 }

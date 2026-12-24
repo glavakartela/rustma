@@ -711,7 +711,16 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             });
         }
     }));
-    let recents_apps = applications.clone();
+    let recents_apps: Vec<(folio_ui::FolioApp, String, String)> = apps_with_meta
+        .iter()
+        .map(|(app, meta)| {
+            (
+                app.clone(),
+                meta.exec_bin.clone(),
+                meta.startup_wm_class.clone(),
+            )
+        })
+        .collect();
     let recents_weak = window.as_weak();
     let mut recents_order: Vec<String> = Vec::new();
     let recents_model = Rc::new(VecModel::<folio_ui::RecentWindow>::default());
@@ -793,42 +802,45 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .filter_map(|id| list.iter().find(|w| &w.id == id))
             .map(|w| {
-                let candidates = [w.app.clone(), w.resource_class.to_lowercase()];
-                let found = candidates.iter().find_map(|name| {
-                    if name.is_empty() {
-                        return None;
-                    }
-                    let id = format!("{}.desktop", name.trim_end_matches(".desktop"));
-                    recents_apps
-                        .iter()
-                        .find(|app| app.storage_id.as_str().eq_ignore_ascii_case(&id))
-                });
+                let found = recents_apps
+                    .iter()
+                    .find(|(app, exec_bin, wm_class)| {
+                        recents::window_matches_app(
+                            w,
+                            app.storage_id.as_str(),
+                            exec_bin,
+                            wm_class,
+                        )
+                    })
+                    .map(|(app, _, _)| app);
                 let icon = match found {
                     Some(app) => app.icon.clone(),
                     None => {
-                        let name = if w.app.is_empty() { &w.resource_class } else { &w.app };
-                        load_icon(name)
+                        let raw = if w.app.is_empty() {
+                            w.resource_class.as_str()
+                        } else {
+                            w.app.as_str()
+                        };
+                        let lower = raw.to_ascii_lowercase();
+                        if lower.contains("settings") {
+                            load_icon("preferences-system")
+                        } else {
+                            load_icon(raw)
+                        }
                     }
                 };
-                let thumb_info = recents::thumbnail(&w.id).map(|(width, height, rgba)| {
+                let thumb = recents::thumbnail(&w.id).map(|(width, height, rgba)| {
                     let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
                     let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
-                    let aspect = if width > 0 && height > 0 {
-                        width as f32 / height as f32
-                    } else {
-                        0.0
-                    };
-                    let image = slint::Image::from_rgba8(
+                    slint::Image::from_rgba8(
                         slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                             &rgba, width, height,
                         ),
-                    );
-                    (image, aspect)
+                    )
                 });
                 folio_ui::RecentWindow {
-                    has_thumbnail: thumb_info.is_some(),
-                    thumb_aspect: thumb_info.as_ref().map(|(_, a)| *a).unwrap_or(0.0),
-                    thumbnail: thumb_info.map(|(img, _)| img).unwrap_or_default(),
+                    has_thumbnail: thumb.is_some(),
+                    thumbnail: thumb.unwrap_or_default(),
                     id: w.id.clone().into(),
                     title: w.title.clone().into(),
                     name: found
@@ -1127,6 +1139,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         let weak = window.as_weak();
         let state_dbg = state.clone();
         let cats_dbg = categories_vec.clone();
+        let apps_dbg = searchable.clone();
         slint::Timer::single_shot(Duration::from_millis(250), move || {
             let Some(w) = weak.upgrade() else { return };
             match mode.as_str() {
@@ -1245,6 +1258,81 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                 "search-calc" => w.invoke_debug_open_search("24 * 7".into()),
                 "settings" => w.invoke_debug_open_settings(),
                 "settings-dialog" => w.invoke_debug_open_settings_dialog(),
+                "recents" => {
+                    let mock_win = |id: &str, title: &str, cls: &str, bg: [u8; 3], accent: [u8; 3]| {
+                        let fake = recents::WindowInfo {
+                            id: id.into(),
+                            title: title.into(),
+                            app: String::new(),
+                            resource_class: cls.into(),
+                            active: false,
+                            minimized: false,
+                        };
+                        let found = apps_dbg
+                            .iter()
+                            .find(|(app, meta)| {
+                                recents::window_matches_app(
+                                    &fake,
+                                    app.storage_id.as_str(),
+                                    &meta.exec_bin,
+                                    &meta.startup_wm_class,
+                                )
+                            })
+                            .map(|(app, _)| app);
+                        let (tw, th) = if w.window().size().width > w.window().size().height {
+                            (640u32, 360u32)
+                        } else {
+                            (360u32, 740u32)
+                        };
+                        let mut rgba = vec![0u8; (tw * th * 4) as usize];
+                        for y in 0..th {
+                            for x in 0..tw {
+                                let i = ((y * tw + x) * 4) as usize;
+                                let is_header = y < 38;
+                                let is_side = tw > th && x < 170;
+                                let c = if is_header {
+                                    accent
+                                } else if is_side {
+                                    [
+                                        bg[0].saturating_add(12),
+                                        bg[1].saturating_add(12),
+                                        bg[2].saturating_add(14),
+                                    ]
+                                } else {
+                                    bg
+                                };
+                                rgba[i] = c[0];
+                                rgba[i + 1] = c[1];
+                                rgba[i + 2] = c[2];
+                                rgba[i + 3] = 255;
+                            }
+                        }
+                        let thumb = slint::Image::from_rgba8(
+                            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                &rgba, tw, th,
+                            ),
+                        );
+                        folio_ui::RecentWindow {
+                            id: id.into(),
+                            title: title.into(),
+                            name: found
+                                .map(|a| a.name.clone())
+                                .unwrap_or_else(|| title.into()),
+                            icon: found
+                                .map(|a| a.icon.clone())
+                                .unwrap_or_else(|| load_icon("preferences-system")),
+                            thumbnail: thumb,
+                            has_thumbnail: true,
+                        }
+                    };
+                    let mock = Rc::new(VecModel::from(vec![
+                        mock_win("mock-1", "Rustma Settings", "plasma-settings", [32, 35, 40], [45, 52, 62]),
+                        mock_win("mock-2", "Rustsole", "rustma-qmlkonsole", [20, 22, 26], [35, 39, 46]),
+                        mock_win("mock-3", "RustDisks", "rustma-partitionmanager", [28, 32, 38], [41, 128, 185]),
+                    ]));
+                    w.set_recent_windows(ModelRc::from(mock));
+                    w.invoke_open_recents();
+                }
                 _ => {}
             }
         });
