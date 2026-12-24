@@ -810,14 +810,25 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                         load_icon(name)
                     }
                 };
-                let thumb = recents::thumbnail(&w.id).map(|(width, height, rgba)| {
+                let thumb_info = recents::thumbnail(&w.id).map(|(width, height, rgba)| {
                     let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
                     let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height))
+                    let aspect = if width > 0 && height > 0 {
+                        width as f32 / height as f32
+                    } else {
+                        0.0
+                    };
+                    let image = slint::Image::from_rgba8(
+                        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                            &rgba, width, height,
+                        ),
+                    );
+                    (image, aspect)
                 });
                 folio_ui::RecentWindow {
-                    has_thumbnail: thumb.is_some(),
-                    thumbnail: thumb.unwrap_or_default(),
+                    has_thumbnail: thumb_info.is_some(),
+                    thumb_aspect: thumb_info.as_ref().map(|(_, a)| *a).unwrap_or(0.0),
+                    thumbnail: thumb_info.map(|(img, _)| img).unwrap_or_default(),
                     id: w.id.clone().into(),
                     title: w.title.clone().into(),
                     name: found

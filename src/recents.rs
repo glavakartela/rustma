@@ -169,8 +169,9 @@ fn capture_window(id: &str) -> Option<Thumb> {
     Some(capture_window_finish(width, height, rgba))
 }
 
-const THUMB_MAX_EDGE: u32 = 480;
-const THUMB_MAX_ENTRIES: usize = 16;
+const THUMB_MAX_EDGE: u32 = 960;
+const THUMB_MAX_EDGE_LOW_MEM: u32 = 480;
+const THUMB_MAX_ENTRIES: usize = 8;
 
 fn downscale_thumb_rgba(width: u32, height: u32, rgba: Vec<u8>, max_edge: u32) -> (u32, u32, Vec<u8>) {
     let long = width.max(height);
@@ -181,13 +182,31 @@ fn downscale_thumb_rgba(width: u32, height: u32, rgba: Vec<u8>, max_edge: u32) -
     let nw = ((width as f32 * scale).round() as u32).max(1);
     let nh = ((height as f32 * scale).round() as u32).max(1);
     let mut out = vec![0u8; (nw * nh * 4) as usize];
-    for ny in 0..nh {
-        let sy = ((ny as u64 * height as u64) / nh as u64).min(height as u64 - 1) as usize;
-        for nx in 0..nw {
-            let sx = ((nx as u64 * width as u64) / nw as u64).min(width as u64 - 1) as usize;
-            let src = (sy * width as usize + sx) * 4;
-            let dst = (ny as usize * nw as usize + nx as usize) * 4;
-            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+    let sw = width as usize;
+    let sh = height as usize;
+    let x_ratio = width as f32 / nw as f32;
+    let y_ratio = height as f32 / nh as f32;
+    for ny in 0..nh as usize {
+        let fy = (ny as f32 + 0.5) * y_ratio - 0.5;
+        let y0 = (fy.floor().max(0.0) as usize).min(sh - 1);
+        let y1 = (y0 + 1).min(sh - 1);
+        let wy = (fy - y0 as f32).clamp(0.0, 1.0);
+        for nx in 0..nw as usize {
+            let fx = (nx as f32 + 0.5) * x_ratio - 0.5;
+            let x0 = (fx.floor().max(0.0) as usize).min(sw - 1);
+            let x1 = (x0 + 1).min(sw - 1);
+            let wx = (fx - x0 as f32).clamp(0.0, 1.0);
+
+            let i00 = (y0 * sw + x0) * 4;
+            let i10 = (y0 * sw + x1) * 4;
+            let i01 = (y1 * sw + x0) * 4;
+            let i11 = (y1 * sw + x1) * 4;
+            let dst = (ny * nw as usize + nx) * 4;
+            for c in 0..4 {
+                let top = rgba[i00 + c] as f32 * (1.0 - wx) + rgba[i10 + c] as f32 * wx;
+                let bot = rgba[i01 + c] as f32 * (1.0 - wx) + rgba[i11 + c] as f32 * wx;
+                out[dst + c] = (top * (1.0 - wy) + bot * wy).round().clamp(0.0, 255.0) as u8;
+            }
         }
     }
     (nw, nh, out)
@@ -201,7 +220,14 @@ fn trim_heap_after_free() {
 }
 
 fn capture_window_finish(width: u32, height: u32, rgba: Vec<u8>) -> Thumb {
-    let (w, h, scaled) = downscale_thumb_rgba(width, height, rgba, THUMB_MAX_EDGE);
+    let low_mem = std::env::var_os("PLASMA_MOBILE_LOW_MEMORY").is_some()
+        || plasma_mobile::appconfig::read_bool("General", "LowMemory", false);
+    let max_edge = if low_mem {
+        THUMB_MAX_EDGE_LOW_MEM
+    } else {
+        THUMB_MAX_EDGE
+    };
+    let (w, h, scaled) = downscale_thumb_rgba(width, height, rgba, max_edge);
     Thumb {
         width: w,
         height: h,

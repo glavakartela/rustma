@@ -29,12 +29,20 @@ export component RecentsView inherits Rectangle {
     private property <bool> closing-to-app: false;
     private property <bool> dismissing-all: false;
     private property <int> count: root.windows.length;
-    // Plasma Mobile's carousel: cap card width on wide screens so cards stay proportional.
-    private property <length> header-h: 44px;
-    private property <length> card-w: min(root.width * 0.6, root.height * 0.44);
-    private property <length> card-h: root.header-h + min(root.height * 0.6, self.card-w * 1.65);
-    private property <length> gap: 18px;
-    private property <length> card-y: max(36px, (root.height - root.card-h) / 2 - 24px);
+    private property <bool> is-landscape: root.width > root.height;
+    private property <float> screen-aspect: max(0.4, min(2.5, (root.width / 1px) / max(1.0, root.height / 1px)));
+    // Keep cards proportional to the real screen (slightly zoomed out) in both
+    // landscape and portrait so each preview shows the full window without cropping.
+    private property <length> header-h: root.is-landscape ? 38px : 44px;
+    private property <float> preview-scale: 0.64;
+    private property <length> max-preview-w: root.width * root.preview-scale;
+    private property <length> max-preview-h: min(root.height * root.preview-scale, max(120px, root.height - root.header-h - 140px));
+    private property <length> preview-w: min(root.max-preview-w, root.max-preview-h * root.screen-aspect);
+    private property <length> preview-h: root.preview-w / root.screen-aspect;
+    private property <length> card-w: root.preview-w;
+    private property <length> card-h: root.header-h + root.preview-h;
+    private property <length> gap: root.is-landscape ? 36px : 18px;
+    private property <length> card-y: max(28px, (root.height - root.card-h - 64px) / 2);
 
     animate pos {
         duration: root.live ? 0ms : 340ms;
@@ -145,20 +153,28 @@ export component RecentsView inherits Rectangle {
         private property <float> vx: 0;
         private property <float> vy: 0;
 
+        private property <float> win-aspect: win.thumb-aspect > 0.05
+            ? clamp(win.thumb-aspect, 0.4, 2.5)
+            : root.screen-aspect;
+        private property <length> win-preview-w: min(root.max-preview-w, root.max-preview-h * self.win-aspect);
+        private property <length> win-preview-h: self.win-preview-w / self.win-aspect;
+        private property <length> base-w: self.win-preview-w;
+        private property <length> base-h: root.header-h + self.win-preview-h;
+
         private property <float> dist: min(1.5, abs(i - root.pos));
         private property <float> open-scale: root.closing-to-app
-            ? (1.0 + (1.0 - root.progress) * 0.14)
+            ? (1.0 + (1.0 - root.progress) * 0.28)
             : (0.88 + 0.12 * root.progress);
         private property <float> depth-scale: 1.0 - min(0.08, self.dist * 0.06);
         private property <float> press-scale: card-ta.pressed && self.axis == 0 ? 0.97 : 1.0;
         private property <float> dismiss-scale: (self.dismissing || root.dismissing-all) ? 0.78 : 1.0;
         private property <float> dismiss-opacity: (self.dismissing || root.dismissing-all) ? 0.0 : 1.0;
         private property <float> eff-scale: self.open-scale * self.depth-scale * self.press-scale * self.dismiss-scale;
-        private property <length> eff-w: root.card-w * self.eff-scale;
-        private property <length> eff-h: root.card-h * self.eff-scale;
+        private property <length> eff-w: self.base-w * self.eff-scale;
+        private property <length> eff-h: self.base-h * self.eff-scale;
 
         x: (root.width - self.eff-w) / 2 + (i - root.pos) * (root.card-w + root.gap);
-        y: root.card-y + (root.card-h - self.eff-h) / 2 + self.eff-lift + (root.closing-to-app ? 0px : (1.0 - root.progress) * root.height * 0.16);
+        y: root.card-y + (root.card-h - self.eff-h) / 2 + self.eff-lift + (root.closing-to-app ? 0px : (1.0 - root.progress) * root.height * 0.14);
         width: self.eff-w;
         height: self.eff-h;
         background: transparent;
@@ -211,7 +227,7 @@ export component RecentsView inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 source: win.thumbnail;
-                image-fit: cover;
+                image-fit: contain;
             }
             if !win.has-thumbnail : Image {
                 x: (parent.width - self.width) / 2;
