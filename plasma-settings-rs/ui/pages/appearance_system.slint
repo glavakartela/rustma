@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import {
-    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    Theme, NativeSettings, FastFlickable, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
     InfoRow, ToggleRow, ChoiceRow, CheckMark
 } from "../common.slint";
 
 // ========================================================================= Icons
 
-export component IconsPage inherits Flickable {
+export component IconsPage inherits FastFlickable {
     content-height: ic-col.preferred-height + 36px;
 
     ic-col := VerticalLayout {
@@ -72,7 +72,7 @@ export component IconsPage inherits Flickable {
 
 // ========================================================================= Fonts
 
-export component FontsPage inherits Flickable {
+export component FontsPage inherits FastFlickable {
     content-height: fn-col.preferred-height + 36px;
 
     private property <[string]> families: [
@@ -153,7 +153,7 @@ export component FontsPage inherits Flickable {
 
 // ========================================================================= Animations
 
-export component AnimationsPage inherits Flickable {
+export component AnimationsPage inherits FastFlickable {
     content-height: an-col.preferred-height + 36px;
 
     an-col := VerticalLayout {
@@ -182,7 +182,7 @@ export component AnimationsPage inherits Flickable {
 
 // ========================================================================= Default Applications
 
-export component DefaultAppsPage inherits Flickable {
+export component DefaultAppsPage inherits FastFlickable {
     content-height: da-col.preferred-height + 36px;
 
     da-col := VerticalLayout {
@@ -290,7 +290,7 @@ export component DefaultAppsPage inherits Flickable {
 
 // ========================================================================= Users
 
-export component UsersPage inherits Flickable {
+export component UsersPage inherits FastFlickable {
     content-height: usr-col.preferred-height + 36px;
 
     usr-col := VerticalLayout {
@@ -353,7 +353,7 @@ export component UsersPage inherits Flickable {
 
 // ========================================================================= Autostart
 
-export component AutostartPage inherits Flickable {
+export component AutostartPage inherits FastFlickable {
     content-height: as-col.preferred-height + 36px;
 
     as-col := VerticalLayout {
@@ -395,7 +395,7 @@ export component AutostartPage inherits Flickable {
 
 // ========================================================================= Feedback & Accounts
 
-export component FeedbackAccountsPage inherits Flickable {
+export component FeedbackAccountsPage inherits FastFlickable {
     content-height: fb-col.preferred-height + 36px;
 
     fb-col := VerticalLayout {

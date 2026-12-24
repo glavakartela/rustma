@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import {
-    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    Theme, NativeSettings, FastFlickable, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
     InfoRow, ToggleRow, ChoiceRow, TextFieldRow, ActionButton, CheckMark, RadioIndicator
 } from "../common.slint";
 
 // ========================================================================= Virtual Keyboard & Input
 
-export component KeyboardInputPage inherits Flickable {
+export component KeyboardInputPage inherits FastFlickable {
     content-height: kb-col.preferred-height + 36px;
 
     kb-col := VerticalLayout {
@@ -177,7 +177,7 @@ export component KeyboardInputPage inherits Flickable {
 
 // ========================================================================= Notifications
 
-export component NotificationsPage inherits Flickable {
+export component NotificationsPage inherits FastFlickable {
     content-height: nf-col.preferred-height + 36px;
 
     nf-col := VerticalLayout {
@@ -223,7 +223,7 @@ export component NotificationsPage inherits Flickable {
 
 // ========================================================================= Screen Locking
 
-export component ScreenLockerPage inherits Flickable {
+export component ScreenLockerPage inherits FastFlickable {
     content-height: lk-col.preferred-height + 36px;
 
     lk-col := VerticalLayout {
@@ -260,7 +260,7 @@ export component ScreenLockerPage inherits Flickable {
 
 // ========================================================================= Time, Date & Region
 
-export component RegionTimePage inherits Flickable {
+export component RegionTimePage inherits FastFlickable {
     content-height: rt-col.preferred-height + 36px;
 
     rt-col := VerticalLayout {
@@ -543,7 +543,7 @@ component GridStepperRow inherits Rectangle {
     }
 }
 
-export component HomescreenPage inherits Flickable {
+export component HomescreenPage inherits FastFlickable {
     content-height: hs-col.preferred-height + 36px;
 
     private property <[int]> row-slots: [0, 1, 2, 3, 4, 5, 6, 7];

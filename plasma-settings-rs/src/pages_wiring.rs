@@ -7,7 +7,8 @@ use crate::backends::{audio, bluetooth, display, input_notif, network, power, sy
 use crate::{native, svgicon, sysinfo, theme, themes};
 use crate::{
     ApnRow, AudioSinkRow, AutostartRow, BtDevRow, IconThemeRow, KbLayoutRow, KdeSchemeItem,
-    LanguageRow, Main, NativeSettings, Settings, Theme, ThemeCardItem, WifiNetRow, WiredDevRow,
+    LanguageRow, Main, NativeSettings, Settings, Theme, ThemeCardItem, WarmAppRow, WifiNetRow,
+    WiredDevRow,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -41,6 +42,7 @@ pub fn module_id_to_detail(id: &str) -> Option<i32> {
         "kcm_autostart" => 28,
         "kcm_feedback" | "kcm_kaccounts" => 29,
         "kcm_mobile_homescreen" | "native:homescreen" => 30,
+        "native:zygote" | "kcm_zygote" => 31,
         _ => return None,
     })
 }
@@ -638,8 +640,45 @@ pub fn load_detail_page(window: &Main, kind: i32) {
             let st = system_extra::folio_grid_state();
             apply_folio_grid(window, st);
         }
+        31 => {
+            // App Preloader (Zygote)
+            load_zygote_page(window, None);
+        }
         _ => {}
     }
+}
+
+fn load_zygote_page(window: &Main, status_msg: Option<String>) {
+    let ns = window.global::<NativeSettings>();
+    let enabled = native::preloader_option("ZygoteEnabled", true);
+    let usap = native::preloader_option("ZygoteUsap", true);
+    let on_press = native::preloader_option("PrewarmOnPress", true);
+    let at_boot = native::preloader_option("WarmAtBoot", true);
+    let live = native::query_zygote_status();
+    let metrics = native::preloader_status_text();
+    ns.set_zygote_running(live.running);
+    ns.set_zygote_metrics(metrics.clone().into());
+    if let Some(msg) = status_msg {
+        ns.set_zygote_status(msg.into());
+    } else {
+        ns.set_zygote_status("".into());
+    }
+    ns.set_zygote_enabled(enabled);
+    ns.set_zygote_usap(usap);
+    ns.set_zygote_prewarm_press(on_press);
+    ns.set_zygote_warm_boot(at_boot);
+    let rows: Vec<WarmAppRow> = native::preloader_warm_apps()
+        .into_iter()
+        .map(|(id, label, on)| WarmAppRow {
+            id: id.into(),
+            label: label.into(),
+            enabled: on,
+        })
+        .collect();
+    ns.set_zygote_warm_apps(ModelRc::from(Rc::new(VecModel::from(rows))));
+    let settings = window.global::<Settings>();
+    settings.set_zygote(if enabled { 1 } else { 0 });
+    settings.set_zygote_status(metrics.into());
 }
 
 thread_local! {
@@ -1629,6 +1668,56 @@ pub fn wire_all(window: &Main, on_theme_switched: ThemeSwitchedCallback) -> slin
                         .into(),
                     );
                 }
+            }
+        });
+    }
+
+    // ---- True COW Zygote + USAP & external app prewarmer
+    {
+        let weak = window.as_weak();
+        ns.on_zygote_set_option(move |opt, on| {
+            let msg = match opt.as_str() {
+                "enabled" => native::set_zygote_enabled(on),
+                "usap" => native::set_zygote_usap(on),
+                "prewarm-press" => {
+                    native::set_preloader_option("PrewarmOnPress", on);
+                    "Saved icon-press prewarm setting".into()
+                }
+                "warm-boot" => {
+                    native::set_preloader_option("WarmAtBoot", on);
+                    "Saved login prewarm setting".into()
+                }
+                _ => return,
+            };
+            if let Some(w) = weak.upgrade() {
+                load_zygote_page(&w, Some(msg));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        ns.on_zygote_toggle_app(move |app_id, on| {
+            let _ = native::preloader_set_warm_app(app_id.as_str(), on);
+            if let Some(w) = weak.upgrade() {
+                load_zygote_page(&w, Some(format!("Updated prewarm list for {app_id}")));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        ns.on_zygote_rewarm(move || {
+            let msg = native::preloader_rewarm_now();
+            if let Some(w) = weak.upgrade() {
+                load_zygote_page(&w, Some(msg));
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        ns.on_zygote_restart(move || {
+            let msg = native::restart_zygote();
+            if let Some(w) = weak.upgrade() {
+                load_zygote_page(&w, Some(msg));
             }
         });
     }

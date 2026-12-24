@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-import { Theme, NativeSettings } from "../common.slint";
+import { Theme, NativeSettings, FastFlickable, SysCard, Divider, SectionTitle, ToggleRow, ActionButton, StatusBanner } from "../common.slint";
 
 // Authentic KDE Plasma 6 Kirigami FormHeader
 component FormHeader inherits Rectangle {
@@ -151,7 +151,7 @@ component BreezeButton inherits Rectangle {
     }
 }
 
-export component AboutSystemPage inherits Flickable {
+export component AboutSystemPage inherits FastFlickable {
     content-height: sys-col.preferred-height + 24px;
 
     sys-col := VerticalLayout {
@@ -282,6 +282,125 @@ export component AboutSystemPage inherits Flickable {
             BreezeButton {
                 label: "Copy Details";
                 clicked => { NativeSettings.copy-system-info(); }
+            }
+        }
+    }
+}
+
+export component ZygotePage inherits FastFlickable {
+    content-height: z-body.preferred-height;
+    interactive: true;
+
+    z-body := VerticalLayout {
+        width: parent.width;
+        padding: 16px;
+        spacing: 12px;
+
+        SysCard {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 3px;
+                        Text {
+                            text: "True COW Zygote + USAP";
+                            color: Theme.text;
+                            font-size: 16px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: NativeSettings.zygote-metrics != ""
+                                ? NativeSettings.zygote-metrics
+                                : "Forks Rustma apps without exec() to share Slint, Fontconfig and Breeze icons in Copy-On-Write RAM.";
+                            color: NativeSettings.zygote-running ? Theme.highlight : Theme.subtle;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 10px;
+                        height: 10px;
+                        border-radius: 5px;
+                        background: NativeSettings.zygote-running ? Theme.positive : Theme.subtle;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    padding-top: 4px;
+
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        label: "Restart Zygote";
+                        primary: true;
+                        clicked => { NativeSettings.zygote-restart(); }
+                    }
+
+                    ActionButton {
+                        horizontal-stretch: 1;
+                        label: "Prewarm External";
+                        clicked => { NativeSettings.zygote-rewarm(); }
+                    }
+                }
+            }
+        }
+
+        StatusBanner {
+            text: NativeSettings.zygote-status;
+            accent: true;
+        }
+
+        SectionTitle { text: "COW ZYGOTE DAEMON"; }
+        SysCard {
+            ToggleRow {
+                title: "Enable COW Zygote (fork without exec)";
+                subtitle: "Shares Slint, Fontconfig and Breeze icon cache across all 22 Rustma apps via kernel Copy-On-Write";
+                checked <=> NativeSettings.zygote-enabled;
+                toggled(on) => { NativeSettings.zygote-set-option("enabled", on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "USAP Warm Standby Slot";
+                subtitle: "Keeps 1 idle pre-forked process ready for sub-millisecond app launch handoff (Android 10+ style)";
+                checked <=> NativeSettings.zygote-usap;
+                toggled(on) => { NativeSettings.zygote-set-option("usap", on); }
+            }
+        }
+
+        SectionTitle { text: "EXTERNAL APP PREWARM"; }
+        SysCard {
+            ToggleRow {
+                title: "Prewarm on Icon Press";
+                subtitle: "Advise kernel (posix_fadvise) to page in external apps like RustFish when you touch their icon";
+                checked <=> NativeSettings.zygote-prewarm-press;
+                toggled(on) => { NativeSettings.zygote-set-option("prewarm-press", on); }
+            }
+            Divider {}
+            ToggleRow {
+                title: "Warm Selected Apps at Login";
+                subtitle: "One-shot background page-cache warm after startup (reclaimed automatically if RAM is needed)";
+                checked <=> NativeSettings.zygote-warm-boot;
+                toggled(on) => { NativeSettings.zygote-set-option("warm-boot", on); }
+            }
+        }
+
+        SectionTitle { text: "APPS FOR LOGIN PAGE-CACHE WARM"; }
+        SysCard {
+            for app[i] in NativeSettings.zygote-warm-apps : VerticalLayout {
+                if i > 0 : Divider {}
+                ToggleRow {
+                    title: app.label;
+                    subtitle: app.id;
+                    checked: app.enabled;
+                    toggled(on) => { NativeSettings.zygote-toggle-app(app.id, on); }
+                }
             }
         }
     }

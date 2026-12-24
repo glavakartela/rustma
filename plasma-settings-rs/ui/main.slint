@@ -10,8 +10,8 @@
 // (gridUnit 18, smallSpacing 4, largeSpacing 8, smallMedium icons 22).
 
 import {
-    Theme, NativeSettings, SysCard, Divider, SectionTitle, ChoiceRow, ToggleRow, InfoRow,
-    WifiNetRow, WiredDevRow, ApnRow, BtDevRow, AudioSinkRow, IconThemeRow, LanguageRow, AutostartRow, KbLayoutRow,
+    Theme, NativeSettings, FastFlickable, SysCard, Divider, SectionTitle, ChoiceRow, ToggleRow, InfoRow,
+    WifiNetRow, WiredDevRow, ApnRow, BtDevRow, AudioSinkRow, IconThemeRow, LanguageRow, WarmAppRow, AutostartRow, KbLayoutRow,
     ThemeCardItem, KdeSchemeItem
 } from "common.slint";
 import { WifiPage, HotspotPage, WiredPage, CellularPage } from "pages/network.slint";
@@ -19,12 +19,12 @@ import { BluetoothPage, AudioPage, DisplayPage, NightColorPage, PowerPage } from
 import { KeyboardInputPage, NotificationsPage, ScreenLockerPage, RegionTimePage, HomescreenPage } from "pages/preferences.slint";
 import { IconsPage, FontsPage, AnimationsPage, DefaultAppsPage, UsersPage, AutostartPage, FeedbackAccountsPage } from "pages/appearance_system.slint";
 import { AppearancePage } from "pages/appearance.slint";
-import { AboutSystemPage } from "pages/system.slint";
+import { AboutSystemPage, ZygotePage } from "pages/system.slint";
 import { VirtualKeyboard } from "VirtualKeyboard.slint";
 
 export {
     Theme, NativeSettings,
-    WifiNetRow, WiredDevRow, ApnRow, BtDevRow, AudioSinkRow, IconThemeRow, LanguageRow, AutostartRow, KbLayoutRow,
+    WifiNetRow, WiredDevRow, ApnRow, BtDevRow, AudioSinkRow, IconThemeRow, LanguageRow, WarmAppRow, AutostartRow, KbLayoutRow,
     ThemeCardItem, KdeSchemeItem
 }
 
@@ -177,7 +177,7 @@ component SectionHeader inherits Rectangle {
     }
 }
 
-component CategoryList inherits Flickable {
+component CategoryList inherits FastFlickable {
     in property <[Row]> rows;
     in property <bool> play: false;
     callback picked(string);
@@ -461,7 +461,7 @@ component Card inherits SysCard {
     in property <int> order: 0;
 }
 
-component ShellPage inherits Flickable {
+component ShellPage inherits FastFlickable {
     content-height: shell-page.preferred-height + 32px;
 
     shell-page := VerticalLayout {
@@ -508,8 +508,8 @@ component ShellPage inherits Flickable {
         Card {
             order: 2;
             ChoiceRow {
-                title: "App Preloader (Zygote)";
-                subtitle: Settings.zygote-status != "" ? Settings.zygote-status : "Preloads shared UI libraries and warms app binaries for faster startup on slower devices.";
+                title: "COW Zygote Preloader";
+                subtitle: Settings.zygote-status != "" ? Settings.zygote-status : "Forks Rustma apps without exec() to share Slint and Fontconfig RAM via Copy-On-Write.";
                 options: ["Off", "On"];
                 selected <=> Settings.zygote;
                 chosen(i) => { Settings.choice("zygote", i); }
@@ -611,7 +611,7 @@ component ShellPage inherits Flickable {
     }
 }
 
-component AboutPage inherits Flickable {
+component AboutPage inherits FastFlickable {
     content-height: about-col.preferred-height + 32px;
 
     about-col := VerticalLayout {
@@ -687,7 +687,7 @@ component AboutPage inherits Flickable {
     }
 }
 
-component AboutKdePage inherits Flickable {
+component AboutKdePage inherits FastFlickable {
     content-height: kde-col.preferred-height + 32px;
 
     kde-col := VerticalLayout {
@@ -796,6 +796,7 @@ component DetailContent inherits Rectangle {
     if root.kind == 28 : AutostartPage {}
     if root.kind == 29 : FeedbackAccountsPage {}
     if root.kind == 30 : HomescreenPage {}
+    if root.kind == 31 : ZygotePage {}
 }
 
 // ---------------------------------------------------------------- window
@@ -891,6 +892,7 @@ export component Main inherits Window {
         if (k == 28) { return "Autostart"; }
         if (k == 29) { return "Feedback & Accounts"; }
         if (k == 30) { return "Homescreen"; }
+        if (k == 31) { return "App Preloader"; }
         return "Settings";
     }
     private property <string> detail-title: root.title-for-detail(root.detail);

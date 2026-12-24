@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import {
-    Theme, NativeSettings, ThemeCardItem, KdeSchemeItem, SysCard, Divider, RowDivider,
+    Theme, NativeSettings, FastFlickable, ThemeCardItem, KdeSchemeItem, SysCard, Divider, RowDivider,
     SectionTitle, StatusBanner, ToggleRow, TextFieldRow, ActionButton, SmallButton, CheckMark
 } from "../common.slint";
 
@@ -49,7 +49,7 @@ component ModeBadge inherits Rectangle {
     }
 }
 
-export component AppearancePage inherits Flickable {
+export component AppearancePage inherits FastFlickable {
     content-height: app-col.preferred-height + 36px;
 
     app-col := VerticalLayout {

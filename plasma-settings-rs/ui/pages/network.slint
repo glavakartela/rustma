@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import {
-    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    Theme, NativeSettings, FastFlickable, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
     InfoRow, ToggleRow, ActionButton, SmallButton, TextFieldRow
 } from "../common.slint";
 
 // ========================================================================= Wi-Fi
 
-export component WifiPage inherits Flickable {
+export component WifiPage inherits FastFlickable {
     content-height: wifi-col.preferred-height + 36px;
 
     wifi-col := VerticalLayout {
@@ -219,7 +219,7 @@ export component WifiPage inherits Flickable {
 
 // ========================================================================= Wi-Fi Hotspot
 
-export component HotspotPage inherits Flickable {
+export component HotspotPage inherits FastFlickable {
     content-height: hs-col.preferred-height + 36px;
 
     hs-col := VerticalLayout {
@@ -276,7 +276,7 @@ export component HotspotPage inherits Flickable {
 
 // ========================================================================= Wired / Ethernet
 
-export component WiredPage inherits Flickable {
+export component WiredPage inherits FastFlickable {
     content-height: wired-col.preferred-height + 36px;
 
     wired-col := VerticalLayout {
@@ -318,7 +318,7 @@ export component WiredPage inherits Flickable {
 
 // ========================================================================= Cellular / Mobile Data
 
-export component CellularPage inherits Flickable {
+export component CellularPage inherits FastFlickable {
     content-height: cell-col.preferred-height + 36px;
 
     cell-col := VerticalLayout {

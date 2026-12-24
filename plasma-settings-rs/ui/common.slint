@@ -95,6 +95,12 @@ export struct AudioSinkRow {
     is-default: bool,
 }
 
+export struct WarmAppRow {
+    id: string,
+    label: string,
+    enabled: bool,
+}
+
 export struct LanguageRow {
     code: string,
     label: string,
@@ -412,9 +418,52 @@ export global NativeSettings {
     in property <string> sys-uptime: "";
     in property <string> sys-copy-status: "";
     callback copy-system-info();
+
+    // ---- App Preloader / COW Zygote (detail 31: native:zygote)
+    in property <bool> zygote-running: false;
+    in property <string> zygote-status: "";
+    in property <string> zygote-metrics: "";
+    in-out property <bool> zygote-enabled: true;
+    in-out property <bool> zygote-usap: true;
+    in-out property <bool> zygote-prewarm-press: true;
+    in-out property <bool> zygote-warm-boot: true;
+    in property <[WarmAppRow]> zygote-warm-apps: [];
+    callback zygote-set-option(string, bool);
+    callback zygote-toggle-app(string, bool);
+    callback zygote-rewarm();
+    callback zygote-restart();
 }
 
 // ========================================================================= Shared Widgets
+
+/// Enhanced Flickable with stronger, responsive mouse-wheel & trackpad scrolling (~2.8x)
+/// while keeping touch flicks and inner button clicks completely intact.
+export component FastFlickable inherits Flickable {
+    animate content-y {
+        duration: 100ms;
+        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+    }
+
+    TouchArea {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: max(parent.height, parent.content-height);
+        scroll-event(ev) => {
+            if (root.content-height > root.height && ev.delta-y != 0px) {
+                root.content-y = clamp(
+                    root.content-y + ev.delta-y * 2.8,
+                    -(root.content-height - root.height),
+                    0px
+                );
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    @children
+}
 
 export component SysCard inherits Rectangle {
     background: Theme.card;

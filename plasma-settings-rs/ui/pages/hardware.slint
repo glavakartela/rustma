@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 import {
-    Theme, NativeSettings, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
+    Theme, NativeSettings, FastFlickable, SysCard, Divider, RowDivider, SectionTitle, StatusBanner,
     InfoRow, ToggleRow, ChoiceRow, SliderRow, ActionButton, SmallButton, CheckMark, RadioIndicator
 } from "../common.slint";
 
 // ========================================================================= Bluetooth
 
-export component BluetoothPage inherits Flickable {
+export component BluetoothPage inherits FastFlickable {
     content-height: bt-col.preferred-height + 36px;
 
     bt-col := VerticalLayout {
@@ -109,7 +109,7 @@ export component BluetoothPage inherits Flickable {
 
 // ========================================================================= Sound / Audio
 
-export component AudioPage inherits Flickable {
+export component AudioPage inherits FastFlickable {
     content-height: aud-col.preferred-height + 36px;
 
     aud-col := VerticalLayout {
@@ -323,7 +323,7 @@ export component AudioPage inherits Flickable {
 
 // ========================================================================= Display & Screen
 
-export component DisplayPage inherits Flickable {
+export component DisplayPage inherits FastFlickable {
     content-height: disp-col.preferred-height + 36px;
 
     disp-col := VerticalLayout {
@@ -420,7 +420,7 @@ export component DisplayPage inherits Flickable {
 
 // ========================================================================= Night Color
 
-export component NightColorPage inherits Flickable {
+export component NightColorPage inherits FastFlickable {
     content-height: nc-col.preferred-height + 36px;
 
     private property <float> warmth: clamp((6500 - NativeSettings.night-temp) / 4800.0, 0.0, 1.0);
@@ -483,7 +483,7 @@ export component NightColorPage inherits Flickable {
 
 // ========================================================================= Battery & Power
 
-export component PowerPage inherits Flickable {
+export component PowerPage inherits FastFlickable {
     content-height: pwr-col.preferred-height + 36px;
 
     pwr-col := VerticalLayout {

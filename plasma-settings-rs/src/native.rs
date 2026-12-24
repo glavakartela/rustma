@@ -11,6 +11,7 @@ pub const SHELL_PAGE: &str = "native:shell";
 pub const HOMESCREEN_PAGE: &str = "kcm_mobile_homescreen";
 pub const THEMES_PAGE: &str = "native:themes";
 pub const ABOUT_SYSTEM_PAGE: &str = "native:system";
+pub const ZYGOTE_PAGE: &str = "native:zygote";
 
 pub struct Choice {
     pub group: &'static str,
@@ -30,7 +31,8 @@ pub const SOFTNESS: Choice = Choice { group: "Assets", key: "softness", values: 
 
 pub const RENDERER: Choice = Choice { group: "General", key: "Renderer", values: &["auto", "gpu", "software"], default: 0 };
 pub const LOW_MEMORY: Choice = Choice { group: "General", key: "LowMemory", values: &["false", "true"], default: 0 };
-pub const ZYGOTE: Choice = Choice { group: "Performance", key: "ZygoteEnabled", values: &["false", "true"], default: 1 };
+pub const ZYGOTE_ENABLED: Choice = Choice { group: "Performance", key: "ZygoteEnabled", values: &["false", "true"], default: 1 };
+pub const PREWARM_PRESS: Choice = Choice { group: "Performance", key: "PrewarmOnPress", values: &["false", "true"], default: 1 };
 pub const WALLPAPER_SIZE: Choice = Choice { group: "Assets", key: "wallpaper_size", values: &["auto", "1920x1080", "1920x1200", "2560x1600", "1080x1920", "1080x2160", "1080x2400", "original"], default: 0 };
 
 pub fn choice_for(key: &str) -> Option<&'static Choice> {
@@ -44,96 +46,268 @@ pub fn choice_for(key: &str) -> Option<&'static Choice> {
         "softness" => &SOFTNESS,
         "renderer" => &RENDERER,
         "low-memory" => &LOW_MEMORY,
-        "zygote" => &ZYGOTE,
+        "zygote" => &ZYGOTE_ENABLED,
+        "prewarm-press" => &PREWARM_PRESS,
         "wallpaper-size" => &WALLPAPER_SIZE,
         _ => return None,
     })
 }
 
+pub const WARM_APP_CATALOG: &[(&str, &str)] = &[
+    ("rustma-angelfish", "RustFish Browser"),
+    ("rustma-zygote", "Rustma COW Zygote"),
+    ("plasma-settings", "Rustma Settings"),
+    ("rustma-qmlkonsole", "Rustsole Terminal"),
+    ("rustma-dolphin", "Rustphin Files"),
+    ("rustma-kcalc", "RustCalc"),
+    ("rustma-dialer", "RustPhone"),
+    ("rustma-spacebar", "RustSMS"),
+    ("rustma-okteta", "RustHex Editor"),
+    ("rustma-kwrite", "RustWrite"),
+    ("rustma-koko", "RustGallery"),
+    ("rustma-kclock", "RustClock"),
+    ("rustma-partitionmanager", "RustDisks"),
+];
+
+#[derive(Debug, Default, Clone)]
+pub struct ZygoteLiveStatus {
+    pub running: bool,
+    pub pid: u64,
+    pub private_dirty_kb: u64,
+    pub shared_clean_kb: u64,
+    pub usap_ready: bool,
+    pub launches: u64,
+    pub avg_spawn_us: u64,
+    pub apps_count: u64,
+    pub icons_preloaded: u64,
+}
+
 fn zygote_socket_path() -> std::path::PathBuf {
-    if let Some(rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-        return std::path::PathBuf::from(rt).join("rustma-zygote.sock");
+    if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
+        if !dir.is_empty() {
+            return std::path::PathBuf::from(dir).join("rustma-zygote.sock");
+        }
     }
     let uid = unsafe { libc::getuid() };
     std::path::PathBuf::from(format!("/tmp/rustma-zygote-{uid}.sock"))
 }
 
-fn send_zygote_cmd(cmd: &str) -> Option<String> {
+fn zygote_cmd(cmd: &str) -> Option<String> {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
     use std::time::Duration;
+
     let mut stream = UnixStream::connect(zygote_socket_path()).ok()?;
-    let timeout = Duration::from_millis(120);
+    let timeout = Duration::from_millis(300);
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
     stream.write_all(cmd.as_bytes()).ok()?;
     stream.write_all(b"\n").ok()?;
     stream.flush().ok()?;
     let mut reader = BufReader::new(stream);
-    let mut reply = String::new();
-    reader.read_line(&mut reply).ok()?;
-    Some(reply.trim().to_owned())
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    let trimmed = line.trim().to_owned();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed)
+    }
 }
 
-fn find_zygote_bin() -> Option<std::path::PathBuf> {
+pub fn query_zygote_status() -> ZygoteLiveStatus {
+    let Some(reply) = zygote_cmd("PING") else {
+        return ZygoteLiveStatus::default();
+    };
+    let Some(json_str) = reply.strip_prefix("PONG ") else {
+        return ZygoteLiveStatus::default();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return ZygoteLiveStatus::default();
+    };
+    ZygoteLiveStatus {
+        running: true,
+        pid: v["pid"].as_u64().unwrap_or(0),
+        private_dirty_kb: v["private_dirty_kb"].as_u64().unwrap_or(0),
+        shared_clean_kb: v["shared_clean_kb"].as_u64().unwrap_or(0),
+        usap_ready: v["usap_ready"].as_bool().unwrap_or(false),
+        launches: v["launches"].as_u64().unwrap_or(0),
+        avg_spawn_us: v["avg_spawn_us"].as_u64().unwrap_or(0),
+        apps_count: v["apps_count"].as_u64().unwrap_or(22),
+        icons_preloaded: v["icons_preloaded"].as_u64().unwrap_or(0),
+    }
+}
+
+fn prewarm_file(path: &std::path::Path) -> bool {
+    use std::os::unix::io::AsRawFd;
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let fd = file.as_raw_fd();
+    unsafe { libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_WILLNEED) == 0 }
+}
+
+pub fn preloader_status_text() -> String {
+    let st = query_zygote_status();
+    if st.running {
+        let priv_mb = st.private_dirty_kb as f64 / 1024.0;
+        let cow_mb = st.shared_clean_kb as f64 / 1024.0;
+        let usap = if st.usap_ready { "USAP ready" } else { "USAP off" };
+        if st.launches > 0 {
+            format!(
+                "Running (PID {}) · {} apps · Private {:.1} MB · COW {:.1} MB · {} · {} launches ({} us avg)",
+                st.pid, st.apps_count, priv_mb, cow_mb, usap, st.launches, st.avg_spawn_us
+            )
+        } else {
+            format!(
+                "Running (PID {}) · {} apps · Private {:.1} MB · COW {:.1} MB · {} · {} icons cached",
+                st.pid, st.apps_count, priv_mb, cow_mb, usap, st.icons_preloaded
+            )
+        }
+    } else if preloader_option("ZygoteEnabled", true) {
+        "Enabled (starts automatically inside Rustma shell session)".into()
+    } else {
+        "Disabled (apps launch directly without COW Zygote)".into()
+    }
+}
+
+fn touch_zygote_nonce() {
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    config::write_value("Performance", "ZygoteNonce", &ms.to_string());
+}
+
+pub fn set_zygote_enabled(enabled: bool) -> String {
+    config::write_bool("Performance", "ZygoteEnabled", enabled);
+    if !enabled {
+        let _ = zygote_cmd("SHUTDOWN");
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        "COW Zygote stopped (apps will launch directly)".into()
+    } else {
+        touch_zygote_nonce();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        if query_zygote_status().running {
+            "COW Zygote started by shell".into()
+        } else {
+            "Enabled (starts automatically inside Rustma shell)".into()
+        }
+    }
+}
+
+pub fn set_zygote_usap(enabled: bool) -> String {
+    config::write_bool("Performance", "ZygoteUsap", enabled);
+    let cmd = if enabled { "SET_USAP 1" } else { "SET_USAP 0" };
+    if zygote_cmd(cmd).is_some() {
+        if enabled {
+            "USAP warm standby process armed".into()
+        } else {
+            "USAP warm standby disabled (direct COW fork active)".into()
+        }
+    } else {
+        "Saved USAP setting".into()
+    }
+}
+
+pub fn restart_zygote() -> String {
+    config::write_bool("Performance", "ZygoteEnabled", true);
+    let _ = zygote_cmd("SHUTDOWN");
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    touch_zygote_nonce();
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    let st = query_zygote_status();
+    if st.running {
+        format!("Restarted COW Zygote (PID {})", st.pid)
+    } else {
+        "Requested shell to restart COW Zygote".into()
+    }
+}
+
+pub fn preloader_rewarm_now() -> String {
+    let mut dirs = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let p = dir.join("rustma-zygote");
-            if p.is_file() {
-                return Some(p);
-            }
+            dirs.push(dir.to_path_buf());
         }
     }
     if let Some(home) = std::env::var_os("HOME") {
-        let p = std::path::PathBuf::from(home).join(".local/bin/rustma-zygote");
-        if p.is_file() {
-            return Some(p);
-        }
+        dirs.push(std::path::PathBuf::from(home).join(".local/bin"));
     }
-    for sys in ["/usr/lib/rustma/rustma-zygote", "/usr/bin/rustma-zygote"] {
-        let p = std::path::PathBuf::from(sys);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    None
-}
+    dirs.push(std::path::PathBuf::from("/usr/lib/rustma"));
+    dirs.push(std::path::PathBuf::from("/usr/bin"));
 
-pub fn zygote_status_text() -> String {
-    if let Some(reply) = send_zygote_cmd("PING") {
-        let parts: Vec<&str> = reply.split_whitespace().collect();
-        if parts.len() >= 5 && parts[0] == "PONG" {
-            let rss_kb: u64 = parts[2].parse().unwrap_or(0);
-            let libs = parts[3];
-            let launches = parts[4];
-            let rss_mb = rss_kb as f64 / 1024.0;
-            return format!("Running · {rss_mb:.1} MB RSS · {libs} libs preloaded · {launches} launches");
+    let mut warmed = 0usize;
+    for (bin, _, enabled) in preloader_warm_apps() {
+        if !enabled {
+            continue;
         }
-    }
-    if ZYGOTE.current() == 1 {
-        "Enabled (starts with next session or tap On)".into()
-    } else {
-        "Off — apps launch directly without preloaded daemon".into()
-    }
-}
-
-pub fn apply_zygote_toggle(enabled: bool) -> String {
-    if enabled {
-        if send_zygote_cmd("PING").is_none() {
-            if let Some(bin) = find_zygote_bin() {
-                let _ = std::process::Command::new(bin)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .spawn();
-                std::thread::sleep(std::time::Duration::from_millis(120));
+        for dir in &dirs {
+            let p = dir.join(&bin);
+            if p.is_file() {
+                if prewarm_file(&p) {
+                    warmed += 1;
+                }
+                break;
             }
         }
-    } else {
-        let _ = send_zygote_cmd("SHUTDOWN");
-        std::thread::sleep(std::time::Duration::from_millis(60));
     }
-    zygote_status_text()
+    format!("Prewarmed {warmed} app binaries into kernel page cache")
+}
+
+pub fn preloader_warm_apps() -> Vec<(String, String, bool)> {
+    let selected: std::collections::HashSet<String> = config::read_value("Performance", "WarmApps")
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .filter(|s: &std::collections::HashSet<String>| !s.is_empty())
+        .unwrap_or_else(|| {
+            [
+                "plasma-settings",
+                "rustma-angelfish",
+                "rustma-qmlkonsole",
+                "rustma-dolphin",
+                "rustma-kcalc",
+                "rustma-dialer",
+                "rustma-spacebar",
+                "rustma-okteta",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect()
+        });
+    WARM_APP_CATALOG
+        .iter()
+        .map(|(id, label)| ((*id).to_owned(), (*label).to_owned(), selected.contains(*id)))
+        .collect()
+}
+
+pub fn preloader_set_warm_app(app_id: &str, enabled: bool) -> Vec<(String, String, bool)> {
+    let mut current = preloader_warm_apps();
+    for item in &mut current {
+        if item.0 == app_id {
+            item.2 = enabled;
+        }
+    }
+    let csv: Vec<&str> = current
+        .iter()
+        .filter(|(_, _, on)| *on)
+        .map(|(id, _, _)| id.as_str())
+        .collect();
+    config::write_value("Performance", "WarmApps", &csv.join(","));
+    current
+}
+
+pub fn preloader_option(key: &str, default: bool) -> bool {
+    config::read_bool("Performance", key, default)
+}
+
+pub fn set_preloader_option(key: &str, enabled: bool) {
+    config::write_bool("Performance", key, enabled);
 }
 
 impl Choice {
@@ -215,6 +389,20 @@ pub fn nodes() -> Vec<Node> {
                 "memory", "ram", "память", "озу",
                 "gpu", "graphics", "видеокарта", "гпу",
                 "kernel", "linux", "ядро", "distro", "дистрибутив", "kde", "hardware", "storage", "camera", "webcam", "display",
+            ]),
+            children: Vec::new(),
+            is_root_category: false,
+        },
+        Node {
+            kind: Kind::Native,
+            id: ZYGOTE_PAGE.into(),
+            name: "App Preloader (Zygote)".into(),
+            description: "True COW fork-without-exec + USAP standby for instant launches".into(),
+            icon: "speedometer".into(),
+            weight: 4,
+            keywords: keywords(&[
+                "zygote", "usap", "cow", "fork", "preloader", "preload", "prewarm", "fast", "speed", "performance",
+                "boost", "ускорение", "запуск", "предзагрузка", "быстрый", "зуготе",
             ]),
             children: Vec::new(),
             is_root_category: false,
