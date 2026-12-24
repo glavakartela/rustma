@@ -79,14 +79,10 @@ impl PlacedEntry {
     }
 }
 
-/// Normalizes folder span to one of the 4 supported sizes: `1x1`, `2x1`, `1x2`, `2x2`.
+/// Normalizes folder span to any positive grid rectangle (`1..=12` cols x `1..=12` rows).
+/// Actual upper bounds are clamped to `(grid_cols, grid_rows)` by `resize_folder` and `reflow_for_grid`.
 pub fn normalize_folder_span(span_cols: i32, span_rows: i32) -> (i32, i32) {
-    match (span_cols.clamp(1, 2), span_rows.clamp(1, 2)) {
-        (2, 2) => (2, 2),
-        (2, 1) => (2, 1),
-        (1, 2) => (1, 2),
-        _ => (1, 1),
-    }
+    (span_cols.clamp(1, 12), span_rows.clamp(1, 12))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -481,6 +477,25 @@ mod tests {
         assert_eq!((layout.placed[0].span_cols, layout.placed[0].span_rows), (1, 2));
         assert_eq!(layout.cell_occupied(0, 0, 0), Some(0));
         assert_eq!(layout.cell_occupied(0, 1, 0), Some(0));
+
+        // Resize to 4x2 (half-screen wide folder): all colliding items must reflow cleanly
+        assert!(layout.resize_folder(0, 4, 2, 4, 6));
+        assert_eq!((layout.placed[0].span_cols, layout.placed[0].span_rows), (4, 2));
+        for c in 0..4 {
+            for r in 0..2 {
+                assert_eq!(layout.cell_occupied(0, r, c), Some(0));
+            }
+        }
+        for i in 0..layout.placed.len() {
+            for j in (i + 1)..layout.placed.len() {
+                assert!(
+                    !layout.placed[i].overlaps(&layout.placed[j]),
+                    "entries {i} and {j} overlap after 4x2 resize: {:?} vs {:?}",
+                    layout.placed[i],
+                    layout.placed[j]
+                );
+            }
+        }
 
         // Resize to 2x2: colliding neighbors must move cleanly
         assert!(layout.resize_folder(0, 2, 2, 4, 6));

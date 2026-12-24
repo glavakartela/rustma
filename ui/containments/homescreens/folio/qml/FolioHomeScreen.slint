@@ -211,6 +211,11 @@ export component FolioHomeScreen inherits Rectangle {
     private property <int> drop-fav-index: 0;
     private property <int> edge-dir: 0;
 
+    // Live folder corner-handle resize state (Edit/Settings mode).
+    private property <int> resizing-folder: -1;
+    private property <int> resize-preview-sc: 1;
+    private property <int> resize-preview-sr: 1;
+
     // Context menu state.
     private property <bool> menu-open: false;
     private property <int> menu-kind: 0;
@@ -541,9 +546,9 @@ export component FolioHomeScreen inherits Rectangle {
         root.open-folder = index;
         root.folder-ox = root.grid-x + (root.placed[index].page - root.page-pos) * root.pages-w
             + root.placed[index].column * root.cell-w
-            + clamp(root.placed[index].span-cols, 1, 2) * root.cell-w / 2;
+            + clamp(root.placed[index].span-cols, 1, root.columns) * root.cell-w / 2;
         root.folder-oy = root.grid-y + root.placed[index].row * root.cell-h
-            + clamp(root.placed[index].span-rows, 1, 2) * root.cell-h / 2;
+            + clamp(root.placed[index].span-rows, 1, root.rows) * root.cell-h / 2;
         root.active-folder-name = root.placed[index].folder-name;
         root.folder-page-pos = 0;
         root.folder-page-target = 0;
@@ -1112,7 +1117,7 @@ export component FolioHomeScreen inherits Rectangle {
             transform-scale: root.settings-home-scale;
             transform-origin: { x: parent.width / 2, y: root.height * 0.4 };
 
-            // Translucent page cards visible in Settings mode (HomeScreenPage.qml lines 107-113).
+            // Translucent page cards + empty cell slot outlines visible in Settings/Edit mode.
             if root.settings-progress > 0.01 : Rectangle {
                 width: parent.width;
                 height: parent.height;
@@ -1124,17 +1129,48 @@ export component FolioHomeScreen inherits Rectangle {
                     width: root.content-w;
                     height: root.content-h;
                     border-radius: Theme.large-spacing;
-                    background: #ffffff33;
+                    background: #ffffff1f;
                     opacity: root.settings-progress * max(0.0, 1.0 - abs(p - root.page-pos));
+
+                    // Subtle grid cell outlines matching icon slots (shows where folders can expand)
+                    for slot-i in (root.columns * root.rows) : Rectangle {
+                        private property <length> lbl-blk: root.show-pages-labels ? (Theme.small-spacing + root.label-height) : 0px;
+                        x: mod(slot-i, root.columns) * root.cell-w + (root.cell-w - root.icon-size) / 2;
+                        y: floor(slot-i / root.columns) * root.cell-h + (root.cell-h - (root.icon-size + self.lbl-blk)) / 2;
+                        width: root.icon-size;
+                        height: root.icon-size;
+                        border-radius: Theme.corner-radius;
+                        background: transparent;
+                        border-width: 1.5px;
+                        border-color: #ffffff2e;
+                    }
                 }
+            }
+
+            // Live snap footprint highlight while dragging a folder's bottom-right corner handle.
+            if root.resizing-folder >= 0 && root.resizing-folder < root.placed.length : Rectangle {
+                private property <PlacedItem> ritem: root.placed[root.resizing-folder];
+                private property <length> lbl-blk: root.show-pages-labels ? (Theme.small-spacing + root.label-height) : 0px;
+                x: root.grid-x + (self.ritem.page - root.page-pos) * root.pages-w
+                    + self.ritem.column * root.cell-w + (root.cell-w - root.icon-size) / 2;
+                y: root.grid-y + self.ritem.row * root.cell-h
+                    + (root.cell-h - (root.icon-size + self.lbl-blk)) / 2;
+                width: (root.resize-preview-sc - 1) * root.cell-w + root.icon-size;
+                height: (root.resize-preview-sr - 1) * root.cell-h + root.icon-size;
+                border-radius: Theme.corner-radius;
+                background: Theme.accent.transparentize(0.82);
+                border-width: 2px;
+                border-color: Theme.accent;
+                animate width, height { duration: 120ms; easing: ease-out; }
             }
 
             // Icons & resizable folders on the pages.
             for item[i] in root.placed : page-icon := Rectangle {
                 private property <float> rel: item.page - root.page-pos;
                 private property <float> prog: max(0.0, 1.0 - abs(self.rel));
-                private property <int> eff-sc: item.is-folder ? clamp(item.span-cols, 1, 2) : 1;
-                private property <int> eff-sr: item.is-folder ? clamp(item.span-rows, 1, 2) : 1;
+                private property <int> eff-sc: item.is-folder ? clamp(item.span-cols, 1, root.columns) : 1;
+                private property <int> eff-sr: item.is-folder ? clamp(item.span-rows, 1, root.rows) : 1;
+                private property <bool> is-resizing-me: root.resizing-folder == i;
                 private property <bool> is-hovered-merge:
                     root.dragging && root.drop-kind == 3
                         && root.drop-page == item.page
@@ -1151,12 +1187,13 @@ export component FolioHomeScreen inherits Rectangle {
                 width: self.eff-sc * root.cell-w;
                 height: self.eff-sr * root.cell-h;
                 background: transparent;
-                animate width, height { duration: root.live ? 0ms : 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                animate width, height { duration: (root.live || self.is-resizing-me) ? 0ms : 220ms; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                 transform-scale: root.page-transition-effect == 3 && self.rel > 0
                     ? 0.5 + self.prog * 0.5
                     : 1.0;
                 opacity: (root.dragging && root.drag-kind == 1 && root.drag-index == i) ? 0.0
                     : (item.is-folder && root.open-folder == i ? 1.0 - root.folder-progress : 1.0)
+                    * (root.resizing-folder >= 0 && !self.is-resizing-me ? 0.32 : 1.0)
                     * (root.page-transition-effect == 3 && self.rel > 0
                         ? (self.prog < 0.3 ? 0.0 : (self.prog - 0.3) / 0.7)
                         : self.prog);
@@ -1188,11 +1225,17 @@ export component FolioHomeScreen inherits Rectangle {
                     apps: item.folder-apps;
                     name: item.folder-name;
                     icon-size: root.icon-size;
+                    cell-w: root.cell-w;
+                    cell-h: root.cell-h;
                     label-height: root.label-height;
                     show-label: root.show-pages-labels;
                     span-cols: page-icon.eff-sc;
                     span-rows: page-icon.eff-sr;
+                    max-span-cols: max(1, root.columns - item.column);
+                    max-span-rows: max(1, root.rows - item.row);
                     direct-interactive: !root.in-settings && !root.dragging;
+                    edit-mode: root.settings-progress > 0.2 && !root.lock-layout;
+                    edit-opacity: root.lock-layout ? 0.0 : root.settings-progress;
                     expand-background: page-icon.is-hovered-merge;
                     pressed: page-surface.pressed && root.mode == 1;
 
@@ -1207,6 +1250,19 @@ export component FolioHomeScreen inherits Rectangle {
                     }
                     overflow-tapped => {
                         root.open-folder-at(i);
+                    }
+                    resize-started(sc, sr) => {
+                        root.resizing-folder = i;
+                        root.resize-preview-sc = sc;
+                        root.resize-preview-sr = sr;
+                    }
+                    resize-preview(sc, sr) => {
+                        root.resize-preview-sc = sc;
+                        root.resize-preview-sr = sr;
+                    }
+                    resize-committed(sc, sr) => {
+                        root.resizing-folder = -1;
+                        root.resize-folder(i, sc, sr);
                     }
                 }
             }
@@ -1557,8 +1613,8 @@ export component FolioHomeScreen inherits Rectangle {
 
         // Folder Size segmented control ("Folder Size: 1×1 · 2×1 · 1×2 · 2×2") in opened Folder header
         if root.open-folder >= 0 && root.open-folder < root.placed.length && !root.lock-layout : folder-size-bar := Rectangle {
-            private property <int> cur-sc: clamp(root.placed[root.open-folder].span-cols, 1, 2);
-            private property <int> cur-sr: clamp(root.placed[root.open-folder].span-rows, 1, 2);
+            private property <int> cur-sc: clamp(root.placed[root.open-folder].span-cols, 1, root.columns);
+            private property <int> cur-sr: clamp(root.placed[root.open-folder].span-rows, 1, root.rows);
 
             x: (parent.width - 260px) / 2;
             y: root.folder-y - 42px;
@@ -1935,8 +1991,8 @@ export component FolioHomeScreen inherits Rectangle {
                 { label: "2×2", sc: 2, sr: 2 },
             ] : Rectangle {
                 private property <bool> active:
-                    clamp(root.placed[root.menu-index].span-cols, 1, 2) == sz.sc
-                    && clamp(root.placed[root.menu-index].span-rows, 1, 2) == sz.sr;
+                    clamp(root.placed[root.menu-index].span-cols, 1, root.columns) == sz.sc
+                    && clamp(root.placed[root.menu-index].span-rows, 1, root.rows) == sz.sr;
                 horizontal-stretch: 1;
                 border-radius: 6px;
                 background: self.active

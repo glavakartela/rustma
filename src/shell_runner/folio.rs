@@ -895,9 +895,9 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // Optional in-memory debug layout for screenshot verification of 4x6 grid + 2x2 / 2x1 / 1x1 folders.
-    // ONLY active when PLASMA_MOBILE_DEBUG_LARGE_FOLDERS=1 is explicitly set; NEVER saved to disk!
-    if env::var("PLASMA_MOBILE_DEBUG_LARGE_FOLDERS").ok().as_deref() == Some("1") {
+    // Optional in-memory debug layout for screenshot verification of 4x6 grid + resizable folders.
+    // ONLY active when PLASMA_MOBILE_DEBUG_LARGE_FOLDERS is explicitly set; NEVER saved to disk!
+    if let Ok(dbg_folders) = env::var("PLASMA_MOBILE_DEBUG_LARGE_FOLDERS") {
         let mut st = state.borrow_mut();
         let ids: Vec<String> = st
             .apps
@@ -905,7 +905,47 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             .take(24)
             .map(|a| a.storage_id.to_string())
             .collect();
-        if ids.len() >= 10 {
+        if ids.len() >= 10 && dbg_folders == "4x2" {
+            st.layout.favourites = ids.iter().take(4).cloned().collect();
+            st.layout.placed.clear();
+            // 4x2 half-screen folder across rows 0..2, cols 0..4 with 2 apps (matches user reference)
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Games".into(),
+                apps: ids[0..2.min(ids.len())].to_vec(),
+                page: 0,
+                row: 0,
+                column: 0,
+                span_cols: 4,
+                span_rows: 2,
+                ..Default::default()
+            });
+            // 1x1 folder below at (row 2, col 0) with 2 apps
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Tools".into(),
+                apps: ids[2..4.min(ids.len())].to_vec(),
+                page: 0,
+                row: 2,
+                column: 0,
+                span_cols: 1,
+                span_rows: 1,
+                ..Default::default()
+            });
+            // 3x2 folder at (row 3..5, col 0..3) with 9 apps (shows 5 direct + 2x2 overflow)
+            st.layout.placed.push(PlacedEntry {
+                is_folder: true,
+                name: "Media".into(),
+                apps: ids[0..9.min(ids.len())].to_vec(),
+                page: 0,
+                row: 3,
+                column: 0,
+                span_cols: 3,
+                span_rows: 2,
+                ..Default::default()
+            });
+            st.push_to(&window);
+        } else if ids.len() >= 10 && dbg_folders == "1" {
             st.layout.favourites = ids.iter().take(4).cloned().collect();
             st.layout.placed.clear();
             // 2x2 Large Folder at (row 0..2, col 0..2) with 6 apps (shows 3 large + 2x2 overflow cluster)
