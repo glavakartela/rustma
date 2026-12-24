@@ -533,33 +533,36 @@ function dbg(m) {{ callDBus("{SERVICE}", "{PATH}", "{SERVICE}", "Log", String(m)
 var lastFocus = null;
 function applyGeometry(w, tx, ty, tw, th) {{
     if (!w || w.deleted || w._fitting) return;
-    var now = Date.now();
-    var targetKey = tx + "," + ty + "," + tw + "," + th;
-    if (w._lastFitTarget !== targetKey) {{
-        w._lastFitTarget = targetKey;
-        w._fitTries = 0;
-        w._fitBlockedUntil = 0;
-    }}
-    if (w._fitBlockedUntil && now < w._fitBlockedUntil) {{
-        return;
-    }}
-    if (w._fitBurstStart && (now - w._fitBurstStart) > 1200) {{
-        w._fitBurstCount = 0;
-        w._fitBurstStart = now;
-    }} else if (!w._fitBurstStart) {{
-        w._fitBurstStart = now;
-        w._fitBurstCount = 0;
-    }}
-    if (w._fitLastMs && (now - w._fitLastMs) > 1500) {{
-        w._fitTries = 0;
-    }}
-    w._fitTries = (w._fitTries || 0) + 1;
-    w._fitBurstCount = (w._fitBurstCount || 0) + 1;
-    w._fitLastMs = now;
-    if (w._fitTries > 4 || w._fitBurstCount > 8) {{
-        w._fitBlockedUntil = now + 5000;
-        dbg("fit cooldown " + w.caption + " tries=" + w._fitTries + " burst=" + w._fitBurstCount);
-        return;
+    var isShellChrome = isOverlay(w) || isNav(w) || isKeyboard(w);
+    if (!isShellChrome) {{
+        var now = Date.now();
+        var targetKey = tx + "," + ty + "," + tw + "," + th;
+        if (w._lastFitTarget !== targetKey) {{
+            w._lastFitTarget = targetKey;
+            w._fitTries = 0;
+            w._fitBlockedUntil = 0;
+        }}
+        if (w._fitBlockedUntil && now < w._fitBlockedUntil) {{
+            return;
+        }}
+        if (w._fitBurstStart && (now - w._fitBurstStart) > 1200) {{
+            w._fitBurstCount = 0;
+            w._fitBurstStart = now;
+        }} else if (!w._fitBurstStart) {{
+            w._fitBurstStart = now;
+            w._fitBurstCount = 0;
+        }}
+        if (w._fitLastMs && (now - w._fitLastMs) > 1500) {{
+            w._fitTries = 0;
+        }}
+        w._fitTries = (w._fitTries || 0) + 1;
+        w._fitBurstCount = (w._fitBurstCount || 0) + 1;
+        w._fitLastMs = now;
+        if (w._fitTries > 4 || w._fitBurstCount > 8) {{
+            w._fitBlockedUntil = now + 5000;
+            dbg("fit cooldown " + w.caption + " tries=" + w._fitTries + " burst=" + w._fitBurstCount);
+            return;
+        }}
     }}
     w._fitting = true;
     try {{
@@ -570,7 +573,8 @@ function applyGeometry(w, tx, ty, tw, th) {{
 }}
 function fit(w) {{
     if (!manage || !w || w.deleted || w._fitting) return;
-    if (w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
+    var isShellChrome = isOverlay(w) || isNav(w) || isKeyboard(w);
+    if (!isShellChrome && w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
     if (isInitialStart(w)) {{
         var ia = workspace.clientArea(3, w);
         var ig = w.frameGeometry;
@@ -657,11 +661,15 @@ function setup(w) {{
     w._policySetup = true;
     applyPolicy(w);
     // The window type / size is often only final after the first commits.
-    w.frameGeometryChanged.connect(function () {{
+    function onGeomChanged() {{
         if (!w || w.deleted || w._fitting || w.minimized) return;
-        if (w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
+        var isShellChrome = isOverlay(w) || isNav(w) || isKeyboard(w);
+        if (!isShellChrome && w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
         applyPolicy(w);
-    }});
+    }}
+    w.frameGeometryChanged.connect(onGeomChanged);
+    if (w.bufferGeometryChanged) w.bufferGeometryChanged.connect(onGeomChanged);
+    if (w.clientGeometryChanged) w.clientGeometryChanged.connect(onGeomChanged);
     w.captionChanged.connect(function () {{
         if (!w || w.deleted) return;
         applyPolicy(w);

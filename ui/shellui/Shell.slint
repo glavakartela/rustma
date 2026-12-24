@@ -861,6 +861,7 @@ export component ShellOverlay inherits Rectangle {
     private property <bool> dragging: false;
     private property <bool> pinned-mode: false;
     private property <length> drag-start: 0px;
+    private property <length> drag-origin-y: 0px;
     private property <int> dir: 0;
     // 0 = closed, 1 = pinned, 2 = fully expanded (the resting state after a gesture)
     private property <int> settled: 0;
@@ -880,9 +881,11 @@ export component ShellOverlay inherits Rectangle {
         ? clamp((root.offset - root.pinned-h) / max(1px, root.full-h - root.pinned-h), 0, 1)
         : 1;
     private property <length> panel-h: root.pinned-mode ? min(max(root.offset, root.pinned-h), root.full-h) : root.full-h;
-    private property <length> panel-y: root.pinned-mode
-        ? (root.offset <= root.pinned-h ? root.offset - root.pinned-h : 0px)
-        : root.offset - root.full-h;
+    // Clamp <= 0px so the shade stays anchored flush to the top edge and can never drift down screen.
+    private property <length> panel-y: min(0px,
+        root.pinned-mode
+            ? (root.offset <= root.pinned-h ? root.offset - root.pinned-h : 0px)
+            : root.offset - root.full-h);
     private property <float> progress: clamp(root.offset / max(1px, root.pinned-mode ? root.pinned-h : root.full-h), 0, 1);
     private property <length> notif-y: max(0px, root.panel-y + root.panel-h) + 8px;
 
@@ -935,6 +938,15 @@ export component ShellOverlay inherits Rectangle {
         root.dragging = true;
         root.pinned-mode = pinned;
         root.drag-start = root.offset;
+        root.drag-origin-y = 0px;
+        root.dir = 0;
+    }
+
+    function begin-drag-at(pinned: bool, wy: length) {
+        root.dragging = true;
+        root.pinned-mode = pinned;
+        root.drag-start = root.offset;
+        root.drag-origin-y = wy;
         root.dir = 0;
     }
 
@@ -946,6 +958,10 @@ export component ShellOverlay inherits Rectangle {
             root.dir = -1;
         }
         root.offset = target;
+    }
+
+    function drag-move-to(wy: length) {
+        root.drag-to(wy - root.drag-origin-y);
     }
 
     function end-drag() {
@@ -965,9 +981,7 @@ export component ShellOverlay inherits Rectangle {
                     root.offset = root.pinned-h;
                 }
             } else {
-                if root.offset >= root.pinned-h + 40px {
-                    root.offset = root.pinned-h;
-                } else if root.offset >= root.pinned-h - 30px {
+                if root.offset >= root.pinned-h - 24px {
                     root.offset = root.pinned-h;
                 } else {
                     root.offset = 0px;
@@ -1060,6 +1074,10 @@ export component ShellOverlay inherits Rectangle {
                         } else {
                             root.end-drag();
                         }
+                    }
+                } else if e.kind == PointerEventKind.cancel {
+                    if root.dragging {
+                        root.end-drag();
                     }
                 }
             }
@@ -1180,17 +1198,21 @@ export component ShellOverlay inherits Rectangle {
             opacity: root.chrome-opacity;
         }
 
-        // panel's own drag surface (everything not covered by controls)
+        // panel's own drag surface (window-fixed Y avoids feedback loop while panel.y moves)
         TouchArea {
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down {
-                    root.begin-drag(root.pinned-mode);
-                } else if e.kind == PointerEventKind.up {
-                    root.end-drag();
+                    root.begin-drag-at(root.pinned-mode, panel.y + self.mouse-y);
+                } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    if root.dragging {
+                        root.end-drag();
+                    }
                 }
             }
             moved => {
-                root.drag-to(self.mouse-y - self.pressed-y);
+                if root.dragging {
+                    root.drag-move-to(panel.y + self.mouse-y);
+                }
             }
         }
 
