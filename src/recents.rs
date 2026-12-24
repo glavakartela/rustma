@@ -226,7 +226,9 @@ fn capture_window(id: &str) -> Option<Thumb> {
     let mut options: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     options.insert("include-cursor", false.into());
     options.insert("include-decoration", false.into());
-    options.insert("native-resolution", false.into());
+    // Use native-resolution=true so KWin 6 never crops windows when display scaling != 1.0
+    // (especially noticeable on tablet/HiDPI layouts); downscale_thumb_rgba scales cleanly.
+    options.insert("native-resolution", true.into());
     let reply = connection.call_method(
         Some(KWIN_DEST),
         "/org/kde/KWin/ScreenShot2",
@@ -660,13 +662,16 @@ var autohide = {autohide};
 var TOP = autohide ? 0 : {top};
 // Bottom strip kept free for the navigation bar (not in docked mode, which uses normal windows).
 var NAV = {nav};
+workspace._rustmaDocked = docked;
+workspace._rustmaTop = TOP;
+workspace._rustmaNav = NAV;
 function dbg(m) {{ callDBus("{SERVICE}", "{PATH}", "{SERVICE}", "Log", String(m)); }}
 {JS_WINDOW_PREDICATES}
 var lastFocus = null;
-function applyGeometry(w, tx, ty, tw, th) {{
+function applyGeometry(w, tx, ty, tw, th, forcePos) {{
     if (!w || w.deleted || w._fitting) return;
     var isShellChrome = isOverlay(w) || isNav(w) || isKeyboard(w);
-    if (!isShellChrome) {{
+    if (!isShellChrome && !forcePos) {{
         var now = Date.now();
         var targetKey = tx + "," + ty + "," + tw + "," + th;
         if (w._lastFitTarget !== targetKey) {{
@@ -690,8 +695,8 @@ function applyGeometry(w, tx, ty, tw, th) {{
         w._fitTries = (w._fitTries || 0) + 1;
         w._fitBurstCount = (w._fitBurstCount || 0) + 1;
         w._fitLastMs = now;
-        if (w._fitTries > 4 || w._fitBurstCount > 8) {{
-            w._fitBlockedUntil = now + 5000;
+        if (w._fitTries > 6 || w._fitBurstCount > 12) {{
+            w._fitBlockedUntil = now + 2000;
             dbg("fit cooldown " + w.caption + " tries=" + w._fitTries + " burst=" + w._fitBurstCount);
             return;
         }}
@@ -705,13 +710,15 @@ function applyGeometry(w, tx, ty, tw, th) {{
 }}
 function fit(w) {{
     if (!manage || !w || w.deleted || w._fitting) return;
+    var curDocked = !!workspace._rustmaDocked;
+    var curTop = workspace._rustmaTop !== undefined ? workspace._rustmaTop : TOP;
+    var curNav = workspace._rustmaNav !== undefined ? workspace._rustmaNav : NAV;
     var isShellChrome = isOverlay(w) || isNav(w) || isKeyboard(w);
-    if (!isShellChrome && w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
     if (isInitialStart(w)) {{
         var ia = workspace.clientArea(3, w);
         var ig = w.frameGeometry;
         if (ig.x !== ia.x || ig.y !== ia.y || ig.width !== ia.width || ig.height !== ia.height) {{
-            applyGeometry(w, ia.x, ia.y, ia.width, ia.height);
+            applyGeometry(w, ia.x, ia.y, ia.width, ia.height, true);
         }}
         return;
     }}
@@ -720,7 +727,7 @@ function fit(w) {{
         var oa = workspace.clientArea(3, w);
         var og = w.frameGeometry;
         if (og.x !== oa.x || og.y !== oa.y || og.width !== oa.width) {{
-            applyGeometry(w, oa.x, oa.y, oa.width, og.height);
+            applyGeometry(w, oa.x, oa.y, oa.width, og.height, true);
         }}
         return;
     }}
@@ -730,7 +737,7 @@ function fit(w) {{
         var kg = w.frameGeometry;
         var ky = ka.y + ka.height - kg.height;
         if (kg.x !== ka.x || kg.y !== ky || kg.width !== ka.width) {{
-            applyGeometry(w, ka.x, ky, ka.width, kg.height);
+            applyGeometry(w, ka.x, ky, ka.width, kg.height, true);
         }}
         return;
     }}
@@ -740,26 +747,33 @@ function fit(w) {{
         var ng = w.frameGeometry;
         var ny = na.y + na.height - ng.height;
         if (ng.x !== na.x || ng.y !== ny || ng.width !== na.width) {{
-            applyGeometry(w, na.x, ny, na.width, ng.height);
+            applyGeometry(w, na.x, ny, na.width, ng.height, true);
         }}
         return;
     }}
     var shell = isShell(w);
-    if (!shell && docked) return;
+    if (!shell && curDocked) return;
     if (!shell && !(w.normalWindow && !w.skipTaskbar)) return;
     var a = workspace.clientArea(2, w);
-    var top = shell ? 0 : TOP;
-    var bottom = shell ? 0 : NAV;
+    var top = shell ? 0 : curTop;
+    var bottom = shell ? 0 : curNav;
     var g = w.frameGeometry;
-    if (g.x !== a.x || g.y !== a.y + top || g.width !== a.width || g.height !== a.height - top - bottom) {{
-        applyGeometry(w, a.x, a.y + top, a.width, a.height - top - bottom);
+    var tx = a.x;
+    var ty = a.y + top;
+    var tw = a.width;
+    var th = a.height - top - bottom;
+    var moved = (g.x !== tx || g.y !== ty);
+    if (!isShellChrome && !moved && w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
+    if (moved || g.width !== tw || g.height !== th) {{
+        applyGeometry(w, tx, ty, tw, th, moved);
         dbg("fit " + w.caption + " -> " + w.frameGeometry.x + "," + w.frameGeometry.y + " " + w.frameGeometry.width + "x" + w.frameGeometry.height);
     }}
 }}
 function applyPolicy(w) {{
     if (!manage || !w || w.deleted) return;
+    var curDocked = !!workspace._rustmaDocked;
     try {{
-        dbg("policy " + w.caption + " normal=" + w.normalWindow + " skip=" + w.skipTaskbar + " shell=" + isShell(w) + " nb=" + w.noBorder);
+        dbg("policy " + w.caption + " normal=" + w.normalWindow + " skip=" + w.skipTaskbar + " shell=" + isShell(w) + " nb=" + w.noBorder + " docked=" + curDocked);
         if (isInitialStart(w)) {{
             if (!w.noBorder) w.noBorder = true;
             if (w.keepAbove) w.keepAbove = false;
@@ -777,7 +791,7 @@ function applyPolicy(w) {{
             if (!w.keepBelow) w.keepBelow = true;
             fit(w);
         }} else if (w.normalWindow && !w.skipTaskbar) {{
-            if (docked) {{
+            if (curDocked) {{
                 if (w.noBorder) w.noBorder = false;
             }} else {{
                 if (!w.noBorder) w.noBorder = true;
@@ -789,19 +803,32 @@ function applyPolicy(w) {{
     }}
 }}
 function setup(w) {{
-    if (!manage || !w || w._policySetup) return;
-    w._policySetup = true;
+    if (!manage || !w) return;
+    w._fitBlockedUntil = 0;
     applyPolicy(w);
+    if (w._policySetup) return;
+    w._policySetup = true;
     // The window type / size is often only final after the first commits.
     function onGeomChanged() {{
         if (!w || w.deleted || w._fitting || w.minimized) return;
-        var isShellChrome = isOverlay(w) || isNav(w) || isKeyboard(w);
-        if (!isShellChrome && w._fitBlockedUntil && Date.now() < w._fitBlockedUntil) return;
         applyPolicy(w);
+    }}
+    function cancelMoveInMobileMode() {{
+        if (!w || w.deleted || w.minimized) return;
+        if (workspace._rustmaDocked) return;
+        if (isExternalApp(w) && w.normalWindow && !w.skipTaskbar) {{
+            try {{ if (w.finishInteractiveMoveResize) w.finishInteractiveMoveResize(); }} catch (e) {{}}
+            w._fitBlockedUntil = 0;
+            applyPolicy(w);
+        }}
     }}
     w.frameGeometryChanged.connect(onGeomChanged);
     if (w.bufferGeometryChanged) w.bufferGeometryChanged.connect(onGeomChanged);
     if (w.clientGeometryChanged) w.clientGeometryChanged.connect(onGeomChanged);
+    if (w.interactiveMoveResizeStarted) w.interactiveMoveResizeStarted.connect(cancelMoveInMobileMode);
+    if (w.interactiveMoveResizeStepped) w.interactiveMoveResizeStepped.connect(cancelMoveInMobileMode);
+    if (w.interactiveMoveResizeFinished) w.interactiveMoveResizeFinished.connect(cancelMoveInMobileMode);
+    if (w.moveResizedChanged) w.moveResizedChanged.connect(cancelMoveInMobileMode);
     w.captionChanged.connect(function () {{
         if (!w || w.deleted) return;
         applyPolicy(w);
