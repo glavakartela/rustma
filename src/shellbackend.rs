@@ -970,14 +970,16 @@ fn find_rust_settings() -> Option<PathBuf> {
 }
 
 pub fn open_settings(module: &str) {
-    if let Some(existing) = crate::recents::find_settings_window() {
+    let existing = crate::recents::find_all_settings_windows();
+    if let Some(first) = existing.first() {
         if module.is_empty() {
-            crate::recents::activate(&existing);
+            crate::recents::activate(first);
             return;
         }
-        // Replace the existing Settings window when jumping to a specific module
-        // so we never stack duplicate Settings cards in Recents.
-        crate::recents::close(&existing);
+        // Replace existing Settings window(s) when jumping to a specific module
+        // so Settings never stacks multiple duplicate windows in Recents.
+        crate::recents::close_many(&existing);
+        thread::sleep(Duration::from_millis(120));
     }
     if let Some(bin) = find_rust_settings() {
         let bin_str = bin.to_string_lossy().into_owned();

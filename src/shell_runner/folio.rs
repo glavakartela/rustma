@@ -6,12 +6,53 @@ use plasma_mobile::calc::{eval_simple_math, format_math_result};
 use plasma_mobile::folio_layout::{load_layout, save_layout, FolioLayout, PlacedEntry};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::env;
+use std::fs;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+fn format_memory_summary() -> String {
+    let Ok(text) = fs::read_to_string("/proc/meminfo") else {
+        return String::new();
+    };
+    let mut total_kb = 0u64;
+    let mut avail_kb = 0u64;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kb = rest
+                .split_whitespace()
+                .next()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+        }
+    }
+    if total_kb == 0 {
+        return String::new();
+    }
+    let total_gb = total_kb as f64 / 1_048_576.0;
+    let avail_gb = avail_kb as f64 / 1_048_576.0;
+    let is_ru = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().any(|k| {
+        env::var(k)
+            .ok()
+            .map(|v| v.to_ascii_lowercase().starts_with("ru"))
+            .unwrap_or(false)
+    });
+    if is_ru {
+        format!("Доступно {avail_gb:.1} ГБ из {total_gb:.1} ГБ")
+    } else {
+        format!("{avail_gb:.1} GB of {total_gb:.1} GB available")
+    }
+}
 
 use super::{
     apply_folio_kb_theme, apply_navbar_editor_config, apply_shell_editor_config, apply_shell_theme,
@@ -723,8 +764,12 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     let recents_weak = window.as_weak();
     let mut recents_order: Vec<String> = Vec::new();
+    let recents_groups: Rc<RefCell<HashMap<String, Vec<String>>>> =
+        Rc::new(RefCell::new(HashMap::new()));
+    let recents_groups_handler = recents_groups.clone();
     let recents_model = Rc::new(VecModel::<folio_ui::RecentWindow>::default());
     window.set_recent_windows(ModelRc::from(recents_model.clone()));
+    window.set_recents_memory_info(format_memory_summary().into());
     let recents_model = recents_model.clone();
     {
         let weak = window.as_weak();
@@ -750,6 +795,7 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             let weak = weak.clone();
             slint::Timer::single_shot(Duration::from_millis(280), move || {
                 if let Some(window) = weak.upgrade() {
+                    window.set_recents_memory_info(format_memory_summary().into());
                     window.invoke_open_recents();
                 }
             });
@@ -781,9 +827,10 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         }
         had_visible_window = any_visible;
 
-        let (true, Some(_window)) = (changed, recents_weak.upgrade()) else {
+        let (true, Some(window_ref)) = (changed, recents_weak.upgrade()) else {
             return;
         };
+        window_ref.set_recents_memory_info(format_memory_summary().into());
         let list = last_list.clone();
 
         // Most recently used first: the active window leads, newcomers follow.
@@ -798,28 +845,63 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
             recents_order.insert(0, active.id.clone());
         }
 
-        let items: Vec<folio_ui::RecentWindow> = recents_order
-            .iter()
-            .filter_map(|id| list.iter().find(|w| &w.id == id))
-            .map(|w| {
-                let found = recents_apps
-                    .iter()
-                    .find(|(app, exec_bin, wm_class)| {
-                        recents::window_matches_app(
-                            w,
-                            app.storage_id.as_str(),
-                            exec_bin,
-                            wm_class,
-                        )
-                    })
-                    .map(|(app, _, _)| app);
+        // Deduplicate by application so opening the same app multiple times never
+        // produces duplicate cards in Recents. Keep the most recent window as the
+        // representative card, and record all KWin IDs in that group so swiping up
+        // closes every window belonging to the app.
+        let mut grouped: Vec<(String, Vec<&recents::WindowInfo>, Option<&folio_ui::FolioApp>)> =
+            Vec::new();
+        for id in &recents_order {
+            let Some(w) = list.iter().find(|win| &win.id == id) else {
+                continue;
+            };
+            let found = recents_apps
+                .iter()
+                .find(|(app, exec_bin, wm_class)| {
+                    recents::window_matches_app(w, app.storage_id.as_str(), exec_bin, wm_class)
+                })
+                .map(|(app, _, _)| app);
+            let app_key = if let Some(app) = found {
+                app.storage_id.as_str().to_ascii_lowercase()
+            } else {
+                let raw = if !w.app.is_empty() {
+                    w.app.as_str()
+                } else if !w.resource_class.is_empty() {
+                    w.resource_class.as_str()
+                } else {
+                    w.title.as_str()
+                };
+                let norm = recents::normalize_app_token(raw);
+                if norm.is_empty() {
+                    w.id.clone()
+                } else {
+                    norm
+                }
+            };
+            if let Some(entry) = grouped.iter_mut().find(|(k, _, _)| k == &app_key) {
+                entry.1.push(w);
+            } else {
+                grouped.push((app_key, vec![w], found));
+            }
+        }
+
+        let mut group_map: HashMap<String, Vec<String>> = HashMap::new();
+        // Reverse order: oldest at index 0 (stacked behind/left), newest at count-1 (front/center).
+        let items: Vec<folio_ui::RecentWindow> = grouped
+            .into_iter()
+            .rev()
+            .map(|(_, wins, found)| {
+                let primary = wins[0];
+                let all_ids: Vec<String> = wins.iter().map(|w| w.id.clone()).collect();
+                group_map.insert(primary.id.clone(), all_ids);
+
                 let icon = match found {
                     Some(app) => app.icon.clone(),
                     None => {
-                        let raw = if w.app.is_empty() {
-                            w.resource_class.as_str()
+                        let raw = if primary.app.is_empty() {
+                            primary.resource_class.as_str()
                         } else {
-                            w.app.as_str()
+                            primary.app.as_str()
                         };
                         let lower = raw.to_ascii_lowercase();
                         if lower.contains("settings") {
@@ -829,27 +911,36 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 };
-                let thumb = recents::thumbnail(&w.id).map(|(width, height, rgba)| {
-                    let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
-                    let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
-                    slint::Image::from_rgba8(
-                        slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                            &rgba, width, height,
-                        ),
-                    )
-                });
+                let thumb = wins.iter().find_map(|w| recents::thumbnail(&w.id)).map(
+                    |(width, height, rgba)| {
+                        let cap = plasma_mobile::appconfig::AssetArea::Recents.px();
+                        let (width, height, rgba) = shrink_rgba(width, height, rgba, cap);
+                        slint::Image::from_rgba8(
+                            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                                &rgba, width, height,
+                            ),
+                        )
+                    },
+                );
                 folio_ui::RecentWindow {
                     has_thumbnail: thumb.is_some(),
                     thumbnail: thumb.unwrap_or_default(),
-                    id: w.id.clone().into(),
-                    title: w.title.clone().into(),
+                    id: primary.id.clone().into(),
+                    title: primary.title.clone().into(),
                     name: found
                         .map(|app| app.name.clone())
-                        .unwrap_or_else(|| w.resource_class.clone().into()),
+                        .unwrap_or_else(|| {
+                            if !primary.title.is_empty() {
+                                primary.title.clone().into()
+                            } else {
+                                primary.resource_class.clone().into()
+                            }
+                        }),
                     icon,
                 }
             })
             .collect();
+        *recents_groups_handler.borrow_mut() = group_map;
         // Update in place: replacing the whole model every few seconds destroyed the
         // cards (and any gesture or close animation running on them).
         let mut i = 0;
@@ -903,7 +994,17 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
         calc_icon = load_icon("accessories-calculator");
     }
     window.on_recent_activate(|id| recents::activate(id.as_str()));
-    window.on_recent_close(|id| recents::close(id.as_str()));
+    {
+        let groups = recents_groups.clone();
+        window.on_recent_close(move |id| {
+            let ids = groups
+                .borrow()
+                .get(id.as_str())
+                .cloned()
+                .unwrap_or_else(|| vec![id.to_string()]);
+            recents::close_many(&ids);
+        });
+    }
     window.on_recent_close_all(recents::close_all);
 
     let searchable = Rc::new(apps_with_meta);
@@ -1326,10 +1427,11 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
                         }
                     };
                     let mock = Rc::new(VecModel::from(vec![
-                        mock_win("mock-1", "Rustma Settings", "plasma-settings", [32, 35, 40], [45, 52, 62]),
-                        mock_win("mock-2", "Rustsole", "rustma-qmlkonsole", [20, 22, 26], [35, 39, 46]),
-                        mock_win("mock-3", "RustDisks", "rustma-partitionmanager", [28, 32, 38], [41, 128, 185]),
+                        mock_win("mock-3", "RustDisks", "rustma-partitionmanager", [26, 30, 36], [41, 128, 185]),
+                        mock_win("mock-2", "Rustsole", "rustma-qmlkonsole", [18, 20, 24], [38, 44, 52]),
+                        mock_win("mock-1", "Rustma Settings", "plasma-settings", [28, 31, 36], [48, 56, 68]),
                     ]));
+                    w.set_recents_memory_info(format_memory_summary().into());
                     w.set_recent_windows(ModelRc::from(mock));
                     w.invoke_open_recents();
                 }

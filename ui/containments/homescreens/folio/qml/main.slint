@@ -130,6 +130,7 @@ export component Main inherits Window {
 
     // Recent apps (open windows, reported by the Rust host via KWin).
     in property <[RecentWindow]> recent-windows: [];
+    in property <string> recents-memory-info: "";
     callback recent-activate(id: string);
     callback recent-close(id: string);
     callback recent-close-all();
@@ -394,12 +395,14 @@ export component Main inherits Window {
         }
     }
 
-    // Recent apps carousel.
+    // Recent apps stacked carousel.
     RecentsView {
         width: parent.width;
         height: parent.height;
         windows: root.recent-windows;
         progress: root.recents-progress;
+        wallpaper-blur: root.wallpaper-blur-image;
+        memory-info: root.recents-memory-info;
         card-radius: root.recents-card-radius;
         icon-close: root.recents-icon-close;
         icon-clear: root.recents-icon-clear;

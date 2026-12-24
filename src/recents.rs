@@ -59,16 +59,20 @@ fn trigger_thumb_refresh() {
     }
 }
 
-fn normalize_app_token(raw: &str) -> String {
+pub fn normalize_app_token(raw: &str) -> String {
     let lower = raw
         .trim()
         .trim_end_matches(".desktop")
-        .to_ascii_lowercase();
+        .to_ascii_lowercase()
+        .replace(['_', ' '], "-");
     let tail = lower.rsplit('.').next().unwrap_or(&lower);
-    tail.strip_prefix("rustma-")
+    let stripped = tail
+        .strip_prefix("rustma-")
+        .or_else(|| tail.strip_prefix("plasma-mobile-"))
         .or_else(|| tail.strip_prefix("plasma-"))
-        .unwrap_or(tail)
-        .to_owned()
+        .or_else(|| tail.strip_prefix("kde-"))
+        .unwrap_or(tail);
+    stripped.to_owned()
 }
 
 /// Checks if a KWin window belongs to the given desktop entry / executable.
@@ -103,6 +107,17 @@ pub fn window_matches_app(
             }
         }
     }
+    // Fallback when a Wayland window does not set desktopFileName/resourceClass
+    // cleanly (e.g. "Settings" / "Rustma Settings").
+    let title_norm = normalize_app_token(&w.title);
+    if !title_norm.is_empty() {
+        if !sid_base.is_empty() && title_norm == normalize_app_token(sid_base) {
+            return true;
+        }
+        if !exec_bin.is_empty() && title_norm == normalize_app_token(exec_bin) {
+            return true;
+        }
+    }
     false
 }
 
@@ -118,9 +133,22 @@ pub fn find_window_for_app(
         .map(|w| w.id.clone())
 }
 
-/// Returns the KWin internalId of an already-open Rustma Settings window.
-pub fn find_settings_window() -> Option<String> {
-    find_window_for_app("org.rustma.settings.desktop", "plasma-settings", "plasma-settings")
+/// Returns KWin internalIds of all open Rustma Settings windows.
+pub fn find_all_settings_windows() -> Vec<String> {
+    let Ok(list) = latest().lock() else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter(|w| {
+            window_matches_app(
+                w,
+                "org.rustma.settings.desktop",
+                "plasma-settings",
+                "plasma-settings",
+            )
+        })
+        .map(|w| w.id.clone())
+        .collect()
 }
 
 /// Last window list pushed by the KWin script.
@@ -1096,21 +1124,39 @@ for (var i = 0; i < wins.length; i++) {{
 }
 
 pub fn close(id: &str) {
+    close_many(&[id.to_owned()]);
+}
+
+/// Closes a set of KWin windows (e.g. all windows grouped under one app card).
+pub fn close_many(ids: &[String]) {
+    if ids.is_empty() {
+        return;
+    }
     let pid = std::process::id();
+    let ids_json = serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned());
     run_action(format!(
         r#"
 var ourPid = {pid};
+var targetIds = {ids_json};
 {JS_WINDOW_PREDICATES}
+function isTarget(w) {{
+    var wid = String(w.internalId);
+    for (var i = 0; i < targetIds.length; i++) {{
+        if (targetIds[i] === wid) return true;
+    }}
+    return false;
+}}
 var wins = workspace.windowList();
-var target = null;
+var targets = [];
 var shell = null;
 for (var i = 0; i < wins.length; i++) {{
     var w = wins[i];
     if (!w) continue;
     if (isShell(w)) shell = w;
-    if (String(w.internalId) === {id}) target = w;
+    if (isTarget(w)) targets.push(w);
 }}
-if (target) {{
+for (var t = 0; t < targets.length; t++) {{
+    var target = targets[t];
     for (var j = 0; j < wins.length; j++) {{
         var c = wins[j];
         if (c && c !== target && c.transientFor === target) {{
@@ -1126,15 +1172,14 @@ if (target) {{
 var anyVisible = false;
 for (var k = 0; k < wins.length; k++) {{
     var u = wins[k];
-    if (u && u !== target && isExternalApp(u) && !u.minimized) {{
+    if (u && !isTarget(u) && isExternalApp(u) && !u.minimized) {{
         anyVisible = true;
     }}
 }}
 if (!anyVisible && shell) {{
     try {{ workspace.activeWindow = shell; }} catch (e) {{}}
 }}
-"#,
-        id = js_string(id)
+"#
     ));
 }
 

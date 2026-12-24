@@ -1359,22 +1359,33 @@ pub(crate) fn desktop_meta_for(storage_id: &str) -> DesktopMeta {
 
 
 pub(crate) fn launch_desktop_entry(storage_id: &str) {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    static RECENT_LAUNCHES: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
+
     let storage_id = storage_id.to_owned();
     std::thread::spawn(move || {
         let meta = desktop_meta_for(&storage_id);
-        let allow_multi = matches!(
-            meta.exec_bin.as_str(),
-            "rustma-qmlkonsole" | "qmlkonsole" | "konsole" | "alacritty" | "kitty"
-        );
-        if !allow_multi {
-            if let Some(win_id) = crate::recents::find_window_for_app(
-                &storage_id,
-                &meta.exec_bin,
-                &meta.startup_wm_class,
-            ) {
-                crate::recents::activate(&win_id);
-                return;
+        if let Some(win_id) = crate::recents::find_window_for_app(
+            &storage_id,
+            &meta.exec_bin,
+            &meta.startup_wm_class,
+        ) {
+            crate::recents::activate(&win_id);
+            return;
+        }
+        // Guard against rapid double-taps spawning duplicate processes before KWin maps the window.
+        let key = storage_id.to_ascii_lowercase();
+        let now = Instant::now();
+        let map = RECENT_LAUNCHES.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut guard) = map.lock() {
+            if let Some(&prev) = guard.get(&key) {
+                if now.duration_since(prev) < Duration::from_millis(1500) {
+                    return;
+                }
             }
+            guard.insert(key, now);
         }
         if let Some(desktop_file) = find_desktop_file(&storage_id) {
             if let Err(error) = plasma_mobile::standalone::launch_desktop_file(&desktop_file) {
