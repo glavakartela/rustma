@@ -100,13 +100,25 @@ if [[ -n "$KB_BIN" && -x "$KB_BIN" ]]; then
     IM_ARGS=(--inputmethod "$KB_BIN")
 fi
 
-# Settings from plasmamobilerc [General]: Renderer=auto|gpu|software and
-# LowMemory=true|false (software rendering in the shell and in KWin).
-read_general() {
-    awk -F= -v key="$1" '/^\[/{g=$0} g=="[General]" && $1==key{print tolower($2); exit}' \
+# Settings from plasmamobilerc [General]: Renderer=auto|gpu|software,
+# LowMemory=true|false, and Language=<locale> (e.g. ru_RU.UTF-8, uk_UA.UTF-8).
+read_general_raw() {
+    awk -F= -v key="$1" '/^\[/{g=$0} g=="[General]" && $1==key{print $2; exit}' \
         "${XDG_CONFIG_HOME:-$HOME/.config}/plasmamobilerc" 2>/dev/null || true
 }
+read_general() {
+    read_general_raw "$1" | tr '[:upper:]' '[:lower:]'
+}
 LOW_MEMORY="$(read_general LowMemory)"
+SESSION_LOCALE="$(read_general_raw Language)"
+if [[ -z "$SESSION_LOCALE" && -f "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-localerc" ]]; then
+    SESSION_LOCALE="$(awk -F= '/^LANG=/{print $2; exit}' "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-localerc" 2>/dev/null || true)"
+fi
+if [[ -n "$SESSION_LOCALE" ]]; then
+    export LANG="$SESSION_LOCALE"
+    export LC_MESSAGES="$SESSION_LOCALE"
+    export LANGUAGE="${SESSION_LOCALE%%.*}"
+fi
 
 # Fewer glibc arenas: several MB less per multithreaded process.
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"

@@ -6,8 +6,8 @@
 use crate::backends::{audio, bluetooth, display, input_notif, network, power, system_extra};
 use crate::{native, svgicon, sysinfo, theme, themes};
 use crate::{
-    ApnRow, AudioSinkRow, AutostartRow, BtDevRow, IconThemeRow, KbLayoutRow, KdeSchemeItem, Main,
-    NativeSettings, Settings, Theme, ThemeCardItem, WifiNetRow, WiredDevRow,
+    ApnRow, AudioSinkRow, AutostartRow, BtDevRow, IconThemeRow, KbLayoutRow, KdeSchemeItem,
+    LanguageRow, Main, NativeSettings, Settings, Theme, ThemeCardItem, WifiNetRow, WiredDevRow,
 };
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -52,6 +52,7 @@ pub type ThemeSwitchedCallback = Rc<dyn Fn(&Main, bool)>;
 struct PageCache {
     display_output: String,
     all_timezones: Vec<String>,
+    all_languages: Vec<system_extra::LanguageItem>,
     browsers: Vec<String>,
     terminals: Vec<String>,
     file_managers: Vec<String>,
@@ -216,6 +217,43 @@ fn apply_keyboard_state(
     ns.set_kb_layouts(ModelRc::from(Rc::new(VecModel::from(all_rows))));
     ns.set_kb_enabled_layouts(ModelRc::from(Rc::new(VecModel::from(enabled_rows))));
     ns.set_vkb_enabled_languages(ModelRc::from(Rc::new(VecModel::from(enabled_lang_indices))));
+}
+
+fn apply_lang_filter(
+    window: &Main,
+    all: &[system_extra::LanguageItem],
+    current_locale: &str,
+    query: &str,
+) {
+    let q = query.trim().to_lowercase();
+    let cur_norm = current_locale.trim().to_ascii_lowercase();
+    let filtered: Vec<LanguageRow> = all
+        .iter()
+        .filter(|l| {
+            q.is_empty()
+                || l.native_name.to_lowercase().contains(&q)
+                || l.english_name.to_lowercase().contains(&q)
+                || l.code.to_lowercase().contains(&q)
+        })
+        .take(60)
+        .map(|l| {
+            let active = l.code.to_ascii_lowercase() == cur_norm;
+            let sub = if l.english_name == l.code {
+                l.code.clone()
+            } else {
+                format!("{} · {}", l.english_name, l.code)
+            };
+            LanguageRow {
+                code: l.code.clone().into(),
+                label: l.native_name.clone().into(),
+                sublabel: sub.into(),
+                active,
+            }
+        })
+        .collect();
+    window
+        .global::<NativeSettings>()
+        .set_lang_list(ModelRc::from(Rc::new(VecModel::from(filtered))));
 }
 
 fn apply_tz_filter(window: &Main, all: &[String], query: &str) {
@@ -518,12 +556,16 @@ pub fn load_detail_page(window: &Main, kind: i32) {
             ns.set_time_24h(st.use_24h);
             ns.set_time_ntp(st.ntp_enabled);
             ns.set_time_zone(st.timezone.into());
-            ns.set_time_locale(st.locale.into());
+            ns.set_time_locale(st.locale.clone().into());
             ns.set_time_status(st.status.into());
+            ns.set_lang_filter("".into());
             ns.set_tz_filter("".into());
+            apply_lang_filter(window, &st.languages, &st.locale, "");
             apply_tz_filter(window, &st.timezones, "");
             CACHE.with(|c| {
-                c.borrow_mut().all_timezones = st.timezones;
+                let mut cache = c.borrow_mut();
+                cache.all_timezones = st.timezones;
+                cache.all_languages = st.languages;
             });
         }
         23 => {
@@ -1230,6 +1272,33 @@ pub fn wire_all(window: &Main, on_theme_switched: ThemeSwitchedCallback) -> slin
             let msg = system_extra::set_ntp(on);
             if let Some(w) = weak.upgrade() {
                 w.global::<NativeSettings>().set_time_status(msg.into());
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        ns.on_time_filter_lang(move |q| {
+            if let Some(w) = weak.upgrade() {
+                let cur = w.global::<NativeSettings>().get_time_locale().to_string();
+                CACHE.with(|c| {
+                    apply_lang_filter(&w, &c.borrow().all_languages, &cur, q.as_str());
+                });
+            }
+        });
+    }
+    {
+        let weak = window.as_weak();
+        ns.on_time_set_lang(move |code| {
+            let code_s = code.to_string();
+            let msg = system_extra::set_system_language(&code_s);
+            if let Some(w) = weak.upgrade() {
+                let ns = w.global::<NativeSettings>();
+                ns.set_time_locale(code_s.clone().into());
+                ns.set_time_status(msg.into());
+                let q = ns.get_lang_filter().to_string();
+                CACHE.with(|c| {
+                    apply_lang_filter(&w, &c.borrow().all_languages, &code_s, &q);
+                });
             }
         });
     }

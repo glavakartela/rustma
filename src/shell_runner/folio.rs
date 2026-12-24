@@ -41,14 +41,31 @@ fn format_memory_summary() -> String {
     }
     let total_gb = total_kb as f64 / 1_048_576.0;
     let avail_gb = avail_kb as f64 / 1_048_576.0;
-    let is_ru = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().any(|k| {
-        env::var(k)
-            .ok()
-            .map(|v| v.to_ascii_lowercase().starts_with("ru"))
-            .unwrap_or(false)
-    });
-    if is_ru {
+    let lang = plasma_mobile::appconfig::read_value("General", "Language")
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            ["LC_ALL", "LC_MESSAGES", "LANG"]
+                .iter()
+                .find_map(|k| env::var(k).ok().filter(|v| !v.trim().is_empty()))
+        })
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if lang.starts_with("ru") {
         format!("Доступно {avail_gb:.1} ГБ из {total_gb:.1} ГБ")
+    } else if lang.starts_with("uk") {
+        format!("Доступно {avail_gb:.1} ГБ із {total_gb:.1} ГБ")
+    } else if lang.starts_with("de") {
+        format!("{avail_gb:.1} GB von {total_gb:.1} GB verfügbar")
+    } else if lang.starts_with("fr") {
+        format!("{avail_gb:.1} Go disponibles sur {total_gb:.1} Go")
+    } else if lang.starts_with("es") {
+        format!("{avail_gb:.1} GB disponibles de {total_gb:.1} GB")
+    } else if lang.starts_with("pl") {
+        format!("Dostępne {avail_gb:.1} GB z {total_gb:.1} GB")
+    } else if lang.starts_with("zh") {
+        format!("可用 {avail_gb:.1} GB / 共 {total_gb:.1} GB")
+    } else if lang.starts_with("ja") {
+        format!("{total_gb:.1} GB 中 {avail_gb:.1} GB 使用可能")
     } else {
         format!("{avail_gb:.1} GB of {total_gb:.1} GB available")
     }

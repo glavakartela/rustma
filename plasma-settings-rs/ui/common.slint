@@ -95,6 +95,13 @@ export struct AudioSinkRow {
     is-default: bool,
 }
 
+export struct LanguageRow {
+    code: string,
+    label: string,
+    sublabel: string,
+    active: bool,
+}
+
 export struct IconThemeRow {
     id: string,
     name: string,
@@ -288,11 +295,15 @@ export global NativeSettings {
     in-out property <bool> time-ntp: true;
     in property <string> time-zone: "";
     in property <string> time-locale: "";
+    in-out property <string> lang-filter: "";
+    in property <[LanguageRow]> lang-list: [];
     in-out property <string> tz-filter: "";
     in property <[string]> tz-list: [];
     in property <string> time-status: "";
     callback time-set-24h(bool);
     callback time-set-ntp(bool);
+    callback time-filter-lang(string);
+    callback time-set-lang(string);
     callback time-filter-tz(string);
     callback time-set-tz(string);
 

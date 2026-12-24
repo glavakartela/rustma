@@ -13,6 +13,13 @@ use std::path::{Path, PathBuf};
 // ========================================================================= Time, Date & Region
 
 #[derive(Clone, Debug)]
+pub struct LanguageItem {
+    pub code: String,
+    pub native_name: String,
+    pub english_name: String,
+}
+
+#[derive(Clone, Debug)]
 pub struct RegionTimeState {
     pub time_text: String,
     pub date_text: String,
@@ -21,7 +28,149 @@ pub struct RegionTimeState {
     pub timezone: String,
     pub locale: String,
     pub timezones: Vec<String>,
+    pub languages: Vec<LanguageItem>,
     pub status: String,
+}
+
+/// Core world languages matching stock KDE Plasma's Region & Language KCM.
+const PLASMA_LANGUAGES: &[(&str, &str, &str)] = &[
+    ("en_US.UTF-8", "English (United States)", "English (US)"),
+    ("en_GB.UTF-8", "English (United Kingdom)", "English (UK)"),
+    ("ru_RU.UTF-8", "Русский", "Russian"),
+    ("uk_UA.UTF-8", "Українська", "Ukrainian"),
+    ("be_BY.UTF-8", "Беларуская", "Belarusian"),
+    ("kk_KZ.UTF-8", "Қазақша", "Kazakh"),
+    ("de_DE.UTF-8", "Deutsch", "German"),
+    ("fr_FR.UTF-8", "Français", "French"),
+    ("es_ES.UTF-8", "Español (España)", "Spanish (Spain)"),
+    ("es_MX.UTF-8", "Español (México)", "Spanish (Mexico)"),
+    ("it_IT.UTF-8", "Italiano", "Italian"),
+    ("pt_BR.UTF-8", "Português (Brasil)", "Portuguese (Brazil)"),
+    ("pt_PT.UTF-8", "Português (Portugal)", "Portuguese (Portugal)"),
+    ("pl_PL.UTF-8", "Polski", "Polish"),
+    ("cs_CZ.UTF-8", "Čeština", "Czech"),
+    ("sk_SK.UTF-8", "Slovenčina", "Slovak"),
+    ("nl_NL.UTF-8", "Nederlands", "Dutch"),
+    ("sv_SE.UTF-8", "Svenska", "Swedish"),
+    ("nb_NO.UTF-8", "Norsk bokmål", "Norwegian Bokmål"),
+    ("da_DK.UTF-8", "Dansk", "Danish"),
+    ("fi_FI.UTF-8", "Suomi", "Finnish"),
+    ("tr_TR.UTF-8", "Türkçe", "Turkish"),
+    ("el_GR.UTF-8", "Ελληνικά", "Greek"),
+    ("hu_HU.UTF-8", "Magyar", "Hungarian"),
+    ("ro_RO.UTF-8", "Română", "Romanian"),
+    ("bg_BG.UTF-8", "Български", "Bulgarian"),
+    ("hr_HR.UTF-8", "Hrvatski", "Croatian"),
+    ("sr_RS.UTF-8", "Српски", "Serbian"),
+    ("sl_SI.UTF-8", "Slovenščina", "Slovenian"),
+    ("lt_LT.UTF-8", "Lietuvių", "Lithuanian"),
+    ("lv_LV.UTF-8", "Latviešu", "Latvian"),
+    ("et_EE.UTF-8", "Eesti", "Estonian"),
+    ("ar_EG.UTF-8", "العربية", "Arabic"),
+    ("he_IL.UTF-8", "עברית", "Hebrew"),
+    ("fa_IR.UTF-8", "فارسی", "Persian"),
+    ("hi_IN.UTF-8", "हिन्दी", "Hindi"),
+    ("zh_CN.UTF-8", "中文 (简体)", "Chinese (Simplified)"),
+    ("zh_TW.UTF-8", "中文 (繁體)", "Chinese (Traditional)"),
+    ("ja_JP.UTF-8", "日本語", "Japanese"),
+    ("ko_KR.UTF-8", "한국어", "Korean"),
+    ("vi_VN.UTF-8", "Tiếng Việt", "Vietnamese"),
+    ("th_TH.UTF-8", "ไทย", "Thai"),
+    ("id_ID.UTF-8", "Bahasa Indonesia", "Indonesian"),
+    ("ms_MY.UTF-8", "Bahasa Melayu", "Malay"),
+    ("ka_GE.UTF-8", "ქართული", "Georgian"),
+    ("hy_AM.UTF-8", "Հայերեն", "Armenian"),
+    ("az_AZ.UTF-8", "Azərbaycan", "Azerbaijani"),
+    ("uz_UZ.UTF-8", "Oʻzbekcha", "Uzbek"),
+    ("ca_ES.UTF-8", "Català", "Catalan"),
+    ("eu_ES.UTF-8", "Euskara", "Basque"),
+    ("gl_ES.UTF-8", "Galego", "Galician"),
+    ("is_IS.UTF-8", "Íslenska", "Icelandic"),
+    ("ga_IE.UTF-8", "Gaeilge", "Irish"),
+    ("cy_GB.UTF-8", "Cymraeg", "Welsh"),
+];
+
+pub fn list_languages() -> Vec<LanguageItem> {
+    let mut list: Vec<LanguageItem> = PLASMA_LANGUAGES
+        .iter()
+        .map(|(code, native, english)| LanguageItem {
+            code: (*code).to_owned(),
+            native_name: (*native).to_owned(),
+            english_name: (*english).to_owned(),
+        })
+        .collect();
+    let mut seen: HashSet<String> = list
+        .iter()
+        .map(|item| item.code.to_ascii_lowercase())
+        .collect();
+
+    // Append any additional UTF-8 locales available on the system (/usr/share/i18n/SUPPORTED).
+    if let Ok(text) = fs::read_to_string("/usr/share/i18n/SUPPORTED") {
+        for line in text.lines() {
+            let Some(loc) = line.split_whitespace().next() else {
+                continue;
+            };
+            if !loc.ends_with(".UTF-8") || loc.contains('@') {
+                continue;
+            }
+            if seen.insert(loc.to_ascii_lowercase()) {
+                let short = loc.trim_end_matches(".UTF-8");
+                list.push(LanguageItem {
+                    code: loc.to_owned(),
+                    native_name: short.to_owned(),
+                    english_name: loc.to_owned(),
+                });
+            }
+        }
+    }
+    list
+}
+
+pub fn current_locale() -> String {
+    if let Some(saved) = config::read_value("General", "Language") {
+        let trimmed = saved.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+    if let Ok(text) = fs::read_to_string(kconfig_path("plasma-localerc")) {
+        for line in text.lines() {
+            if let Some(val) = line.trim().strip_prefix("LANG=") {
+                let trimmed = val.trim();
+                if !trimmed.is_empty() {
+                    return trimmed.to_owned();
+                }
+            }
+        }
+    }
+    env::var("LANG")
+        .or_else(|_| env::var("LC_ALL"))
+        .unwrap_or_else(|_| "en_US.UTF-8".into())
+}
+
+pub fn set_system_language(locale_code: &str) -> String {
+    let locale = locale_code.trim();
+    if locale.is_empty() {
+        return "Invalid locale".into();
+    }
+    config::write_value("General", "Language", locale);
+    let short_lang = locale.split('.').next().unwrap_or(locale);
+    let plasma_localerc = kconfig_path("plasma-localerc");
+    if let Some(parent) = plasma_localerc.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let content = format!(
+        "[Formats]\nLANG={locale}\n\n[Translations]\nLANGUAGE={short_lang}\n"
+    );
+    let _ = fs::write(&plasma_localerc, content);
+
+    if has_tool("localectl") {
+        let (ok, _, _) = run_cmd("localectl", &["set-locale", &format!("LANG={locale}")]);
+        if ok {
+            return format!("Language set to {locale} (applied to system & session)");
+        }
+    }
+    format!("Language saved as {locale} (restart session to apply everywhere)")
 }
 
 fn format_local_time(use_24h: bool) -> (String, String) {
@@ -136,10 +285,9 @@ pub fn region_time_state() -> RegionTimeState {
         }
     }
 
-    let locale = env::var("LANG")
-        .or_else(|_| env::var("LC_ALL"))
-        .unwrap_or_else(|_| "en_US.UTF-8".into());
+    let locale = current_locale();
     let timezones = list_timezones();
+    let languages = list_languages();
 
     RegionTimeState {
         time_text,
@@ -149,6 +297,7 @@ pub fn region_time_state() -> RegionTimeState {
         timezone,
         locale,
         timezones,
+        languages,
         status: String::new(),
     }
 }
@@ -366,9 +515,15 @@ pub struct DefaultAppsState {
 
 fn find_installed_desktops(candidates: &[&str]) -> Vec<String> {
     let mut found = Vec::new();
-    let app_dir = Path::new("/usr/share/applications");
+    let sys_dir = Path::new("/usr/share/applications");
+    let user_dir = env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".local/share/applications"));
     for &c in candidates {
-        if app_dir.join(c).is_file() {
+        let in_user = user_dir
+            .as_ref()
+            .map(|d| d.join(c).is_file())
+            .unwrap_or(false);
+        if in_user || sys_dir.join(c).is_file() {
             found.push(c.to_string());
         }
     }
@@ -380,6 +535,7 @@ fn find_installed_desktops(candidates: &[&str]) -> Vec<String> {
 
 pub fn default_apps_state() -> DefaultAppsState {
     let mut browsers = find_installed_desktops(&[
+        "org.rustma.angelfish.desktop",
         "firefox.desktop",
         "chromium.desktop",
         "google-chrome.desktop",

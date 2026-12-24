@@ -326,6 +326,56 @@ export component RegionTimePage inherits Flickable {
             accent: true;
         }
 
+        SectionTitle { text: "SYSTEM LANGUAGE"; }
+        SysCard {
+            TextFieldRow {
+                label: "Filter Languages";
+                placeholder: "Search English, Русский, Українська, Deutsch…";
+                text <=> NativeSettings.lang-filter;
+                vkb-id: "lang-search";
+                edited(q) => { NativeSettings.time-filter-lang(q); }
+            }
+            Divider {}
+            for lang[i] in NativeSettings.lang-list : Rectangle {
+                height: 50px;
+                background: lang-ta.pressed ? Theme.pressed : (lang-ta.has-hover ? Theme.hover : transparent);
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    alignment: space-between;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: lang.label;
+                            color: lang.active ? Theme.highlight : Theme.text;
+                            font-size: 13.5px;
+                            font-weight: lang.active ? 700 : 500;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: lang.sublabel;
+                            color: Theme.subtle;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        CheckMark {
+                            active: lang.active;
+                        }
+                    }
+                }
+                lang-ta := TouchArea {
+                    clicked => { NativeSettings.time-set-lang(lang.code); }
+                }
+            }
+        }
+
         SectionTitle { text: "TIME ZONE"; }
         SysCard {
             TextFieldRow {
