@@ -4,6 +4,7 @@
 //! Helpers for running Rustma Plasma Mobile as a standalone Wayland desktop
 //! environment without KDE Plasma (`plasma-workspace`) or GLib (`gio`).
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -288,10 +289,76 @@ pub fn parse_desktop_entry_str(contents: &str) -> Option<DesktopLaunchSpec> {
     })
 }
 
-/// Launches a `.desktop` file: tries `gio launch` first when installed, and
-/// falls back directly to parsing and spawning `Exec=` (with field codes
-/// stripped) so applications launch reliably on minimal systems without GLib/gio.
+/// Resolves a desktop entry's `program` when an absolute path no longer exists
+/// (for example after moving a checkout or switching from a debug tree to
+/// `~/.local/bin`): looks up the executable basename next to the current binary,
+/// in `~/.local/bin`, `/usr/lib/rustma`, `/usr/bin`, and `PATH`.
+fn resolve_missing_program(program: &str) -> Option<String> {
+    let p = Path::new(program);
+    if !p.is_absolute() || p.is_file() {
+        return None;
+    }
+    let name = p.file_name()?.to_str()?;
+    let mut candidates = Vec::new();
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(name));
+        }
+    }
+    if let Some(home) = env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join(".local/bin").join(name));
+    }
+    candidates.push(PathBuf::from("/usr/lib/rustma").join(name));
+    candidates.push(PathBuf::from("/usr/local/bin").join(name));
+    candidates.push(PathBuf::from("/usr/bin").join(name));
+    if let Ok(path_var) = env::var("PATH") {
+        for dir in env::split_paths(&path_var) {
+            candidates.push(dir.join(name));
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|c| c.is_file())
+        .map(|c| c.to_string_lossy().into_owned())
+}
+
+/// Launches a `.desktop` file: parses `Exec=` first so stale absolute paths
+/// (e.g. from a moved checkout) still resolve to installed binaries in
+/// `~/.local/bin` or `PATH`, tries `gio launch` when the entry's target exists,
+/// and falls back directly to spawning `Exec=` on minimal systems without GLib.
 pub fn launch_desktop_file(desktop_path: &Path) -> Result<(), String> {
+    let parsed = fs::read_to_string(desktop_path)
+        .ok()
+        .and_then(|c| parse_desktop_entry_str(&c));
+
+    if let Some(mut spec) = parsed {
+        if let Some(resolved) = resolve_missing_program(&spec.program) {
+            spec.program = resolved;
+            return spawn_launch_spec(&spec);
+        }
+        if Path::new(&spec.program).is_absolute() && !Path::new(&spec.program).is_file() {
+            return Err(format!(
+                "executable '{}' not found for {}",
+                spec.program,
+                desktop_path.display()
+            ));
+        }
+        if let Ok(mut child) = Command::new("gio")
+            .arg("launch")
+            .arg(desktop_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(());
+        }
+        return spawn_launch_spec(&spec);
+    }
+
     if let Ok(mut child) = Command::new("gio")
         .arg("launch")
         .arg(desktop_path)
@@ -300,24 +367,20 @@ pub fn launch_desktop_file(desktop_path: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
     {
-        // Spawned gio; detach in a background wait to avoid zombie processes.
         std::thread::spawn(move || {
             let _ = child.wait();
         });
         return Ok(());
     }
 
-    let contents = fs::read_to_string(desktop_path)
-        .map_err(|e| format!("failed to read {}: {e}", desktop_path.display()))?;
-    let spec = parse_desktop_entry_str(&contents)
-        .ok_or_else(|| format!("no valid Exec= in {}", desktop_path.display()))?;
-    spawn_launch_spec(&spec)
+    Err(format!("no valid Exec= in {}", desktop_path.display()))
 }
 
 /// Spawns a parsed `DesktopLaunchSpec` directly without `gio`.
 pub fn spawn_launch_spec(spec: &DesktopLaunchSpec) -> Result<(), String> {
     if spec.terminal {
         for (term, flag) in [
+            ("rustma-qmlkonsole", "-e"),
             ("konsole", "-e"),
             ("foot", "-e"),
             ("kitty", "-e"),
