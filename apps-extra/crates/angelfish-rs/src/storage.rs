@@ -532,16 +532,19 @@ fn looks_like_domain(host: &str) -> bool {
     })
 }
 
-const DEFAULT_TOP_SITES: [(&str, &str); 6] = [
+const DEFAULT_TOP_SITES: [(&str, &str); 8] = [
     ("KDE", "https://kde.org"),
-    ("Plasma Mobile", "https://plasma-mobile.org"),
+    ("Arch Wiki", "https://wiki.archlinux.org"),
+    ("GitHub", "https://github.com"),
+    ("YouTube", "https://www.youtube.com"),
     ("Wikipedia", "https://en.wikipedia.org"),
     ("DuckDuckGo", "https://duckduckgo.com"),
+    ("Plasma Mobile", "https://plasma-mobile.org"),
     ("Rust", "https://www.rust-lang.org"),
-    ("Arch Wiki", "https://wiki.archlinux.org"),
 ];
 
-/// Renders the dark Breeze / Plasma Mobile `about:home` start page HTML.
+/// Renders the `about:home` start page with real website favicons, clean typography,
+/// and responsive mobile/tablet/desktop layout.
 pub fn render_home_page(
     bookmarks: &[Bookmark],
     history: &[HistoryEntry],
@@ -550,56 +553,58 @@ pub fn render_home_page(
 ) -> String {
     let (action, param) = settings.search_engine.form_action_and_param();
     let engine_name = settings.search_engine.display_name();
-    let accent = if is_private { "#9b59b6" } else { "#3daee9" };
+    let accent = if is_private { "#a569bd" } else { "#3daee9" };
     let subtitle = if is_private {
-        "Private Browsing · History and cookies are discarded when this tab closes"
+        "Private tab — history and site data are cleared when closed"
     } else {
-        "Plasma Mobile Web Browser"
+        ""
     };
 
-    let mut bookmark_cards = String::new();
-    for bm in bookmarks.iter().take(12) {
-        bookmark_cards.push_str(&render_tile(&bm.title, &bm.url, accent));
-    }
-
-    let mut top_sites_cards = String::new();
-    if history.is_empty() {
+    let mut pinned_tiles = String::new();
+    if bookmarks.is_empty() {
         for (title, url) in DEFAULT_TOP_SITES {
-            top_sites_cards.push_str(&render_tile(title, url, "#2980b9"));
+            pinned_tiles.push_str(&render_pinned_tile(title, url));
         }
     } else {
-        let mut sorted: Vec<&HistoryEntry> = history.iter().collect();
-        sorted.sort_by(|a, b| {
-            b.visit_count
-                .cmp(&a.visit_count)
-                .then_with(|| b.last_visited.cmp(&a.last_visited))
-        });
-        for item in sorted.into_iter().take(8) {
-            top_sites_cards.push_str(&render_tile(&item.title, &item.url, "#2980b9"));
+        for bm in bookmarks.iter().take(12) {
+            pinned_tiles.push_str(&render_pinned_tile(&bm.title, &bm.url));
         }
     }
 
-    let bookmarks_section = if bookmark_cards.is_empty() {
+    let pinned_heading = if bookmarks.is_empty() {
+        "Pinned"
+    } else {
+        "Pinned & Bookmarks"
+    };
+
+    let mut recent_rows = String::new();
+    if !history.is_empty() {
+        let mut sorted: Vec<&HistoryEntry> = history.iter().collect();
+        sorted.sort_by(|a, b| {
+            b.last_visited
+                .cmp(&a.last_visited)
+                .then_with(|| b.visit_count.cmp(&a.visit_count))
+        });
+        for item in sorted.into_iter().take(8) {
+            recent_rows.push_str(&render_recent_row(&item.title, &item.url));
+        }
+    }
+
+    let recent_section = if recent_rows.is_empty() {
         String::new()
     } else {
         format!(
-            r#"<section class="section">
-  <h2>Bookmarks</h2>
-  <div class="grid">{bookmark_cards}</div>
+            r#"<section class="section" aria-label="Recent sites">
+  <h2 class="section-heading">Recent</h2>
+  <div class="recent-list">{recent_rows}</div>
 </section>"#
         )
     };
 
-    let top_heading = if history.is_empty() {
-        "Quick Links"
+    let subtitle_html = if subtitle.is_empty() {
+        String::new()
     } else {
-        "Top Sites"
-    };
-
-    let adblock_badge = if settings.adblock_enabled {
-        "Shield ON"
-    } else {
-        "Shield OFF"
+        format!(r#"<p class="subtitle">{subtitle}</p>"#)
     };
 
     format!(
@@ -608,208 +613,345 @@ pub fn render_home_page(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>RustFish — New Tab</title>
+<title>RustFish</title>
 <style>
   :root {{
     color-scheme: dark;
-    --bg: #1b1e23;
-    --surface: #232629;
-    --surface-hover: #2c3138;
-    --border: #31363b;
-    --text: #eff0f1;
-    --muted: #9ca3af;
+    --bg: #14171c;
+    --surface: #1d2128;
+    --surface-hover: #252b34;
+    --icon-bg: #262c35;
+    --border: #2c333e;
+    --ink: #eef1f5;
+    --ink-muted: #93a0b0;
     --accent: {accent};
   }}
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
-    font-family: "Noto Sans", system-ui, -apple-system, sans-serif;
+    font-family: "Noto Sans", "Inter", system-ui, -apple-system, sans-serif;
     background: var(--bg);
-    color: var(--text);
+    color: var(--ink);
     min-height: 100vh;
-    padding: 28px 18px 44px;
+    padding: clamp(28px, 6vh, 64px) 20px 48px;
     display: flex;
     justify-content: center;
+    -webkit-font-smoothing: antialiased;
   }}
   .wrap {{
     width: 100%;
-    max-width: 780px;
+    max-width: 760px;
   }}
   .hero {{
-    text-align: center;
-    margin-bottom: 24px;
+    margin-bottom: 28px;
   }}
-  .brand {{
-    display: inline-flex;
+  .brand-row {{
+    display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: 28px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    gap: 12px;
+    margin-bottom: 18px;
   }}
-  .brand-dot {{
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 14px var(--accent);
+  .brand-mark {{
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+  }}
+  .brand-name {{
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--ink);
   }}
   .subtitle {{
-    margin-top: 6px;
-    color: var(--muted);
-    font-size: 13px;
-  }}
-  .status-pills {{
-    margin-top: 10px;
-    display: inline-flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
-  }}
-  .pill {{
-    font-size: 11px;
-    color: var(--muted);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    padding: 3px 10px;
-    border-radius: 999px;
+    margin-top: -10px;
+    margin-bottom: 18px;
+    color: var(--ink-muted);
+    font-size: 13.5px;
+    line-height: 1.45;
   }}
   .search-form {{
     display: flex;
+    align-items: center;
     gap: 8px;
-    margin: 0 auto 28px;
-    max-width: 600px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 5px 6px 5px 16px;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }}
+  .search-form:focus-within {{
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 26%, transparent);
+  }}
+  .search-icon {{
+    width: 18px;
+    height: 18px;
+    color: var(--ink-muted);
+    flex-shrink: 0;
   }}
   .search-input {{
     flex: 1;
     min-width: 0;
-    background: var(--surface);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px 16px;
+    height: 42px;
+    background: transparent;
+    color: var(--ink);
+    border: none;
     font-size: 15px;
     outline: none;
   }}
-  .search-input:focus {{
-    border-color: var(--accent);
+  .search-input::placeholder {{
+    color: var(--ink-muted);
   }}
   .search-btn {{
+    height: 40px;
+    min-width: 44px;
+    padding: 0 18px;
     background: var(--accent);
     color: #ffffff;
     border: none;
-    border-radius: 12px;
-    padding: 0 18px;
+    border-radius: 10px;
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
+    flex-shrink: 0;
+  }}
+  .search-btn:hover {{
+    filter: brightness(1.08);
+  }}
+  .search-btn:focus-visible,
+  .pin-tile:focus-visible,
+  .recent-item:focus-visible {{
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }}
   .section {{
-    margin-bottom: 24px;
+    margin-top: 30px;
   }}
-  .section h2 {{
-    font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-    margin-bottom: 12px;
+  .section-heading {{
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink-muted);
+    margin-bottom: 14px;
   }}
-  .grid {{
+  .pin-grid {{
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 14px 10px;
   }}
-  .tile {{
+  .pin-tile {{
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 10px;
-    padding: 12px;
+    gap: 8px;
+    padding: 8px 4px;
+    border-radius: 12px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background 0.14s ease;
+    min-height: 44px;
+  }}
+  .pin-tile:hover {{
+    background: var(--surface);
+  }}
+  .pin-icon-box {{
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    color: var(--text);
-    text-decoration: none;
-    transition: background 0.15s ease, border-color 0.15s ease;
-    overflow: hidden;
-  }}
-  .tile:hover {{
-    background: var(--surface-hover);
-    border-color: var(--accent);
-  }}
-  .badge {{
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 700;
-    font-size: 15px;
-    color: #fff;
+    overflow: hidden;
     flex-shrink: 0;
+  }}
+  .pin-tile:hover .pin-icon-box {{
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }}
+  .site-logo {{
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    object-fit: contain;
+    display: block;
+  }}
+  .pin-label {{
+    width: 100%;
+    text-align: center;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }}
+  .recent-list {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }}
+  .recent-item {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    min-height: 54px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background 0.14s ease, border-color 0.14s ease;
+    overflow: hidden;
+  }}
+  .recent-item:hover {{
+    background: var(--surface-hover);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }}
+  .recent-icon-box {{
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--icon-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }}
+  .recent-icon-box .site-logo {{
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
   }}
   .meta {{
     min-width: 0;
     flex: 1;
   }}
-  .tile-title {{
-    font-size: 13px;
+  .recent-title {{
+    font-size: 13.5px;
     font-weight: 600;
+    color: var(--ink);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }}
-  .tile-host {{
-    font-size: 11px;
-    color: var(--muted);
+  .recent-host {{
+    font-size: 12px;
+    color: var(--ink-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    margin-top: 1px;
   }}
 </style>
 </head>
 <body>
   <main class="wrap">
     <header class="hero">
-      <div class="brand"><span class="brand-dot"></span>RustFish</div>
-      <p class="subtitle">{subtitle}</p>
-      <div class="status-pills">
-        <span class="pill">Search: {engine_name}</span>
-        <span class="pill">{adblock_badge}</span>
+      <div class="brand-row">
+        <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="{accent}" fill-opacity="0.16"/>
+          <circle cx="18" cy="18" r="10.5" stroke="{accent}" stroke-width="2"/>
+          <ellipse cx="18" cy="18" rx="4.8" ry="10.5" stroke="{accent}" stroke-width="1.6"/>
+          <line x1="7.8" y1="18" x2="28.2" y2="18" stroke="{accent}" stroke-width="1.6"/>
+        </svg>
+        <h1 class="brand-name">RustFish</h1>
       </div>
+      {subtitle_html}
+      <form class="search-form" method="GET" action="{action}" role="search">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="M20 20l-3.8-3.8" stroke-linecap="round"/>
+        </svg>
+        <input class="search-input" type="search" name="{param}" placeholder="Search {engine_name} or enter address" autocomplete="off" aria-label="Search or enter address" autofocus>
+        <button class="search-btn" type="submit">Go</button>
+      </form>
     </header>
-    <form class="search-form" method="GET" action="{action}">
-      <input class="search-input" type="search" name="{param}" placeholder="Search with {engine_name}..." autocomplete="off" autofocus>
-      <button class="search-btn" type="submit">Search</button>
-    </form>
-    {bookmarks_section}
-    <section class="section">
-      <h2>{top_heading}</h2>
-      <div class="grid">{top_sites_cards}</div>
+    <section class="section" aria-label="Pinned sites">
+      <h2 class="section-heading">{pinned_heading}</h2>
+      <div class="pin-grid">{pinned_tiles}</div>
     </section>
+    {recent_section}
   </main>
+  <script>
+    (function() {{
+      var fallbackSvg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393a0b0' stroke-width='1.8'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cellipse cx='12' cy='12' rx='4' ry='9'/%3E%3Cline x1='3' y1='12' x2='21' y2='12'/%3E%3C/svg%3E";
+      var imgs = document.querySelectorAll('img.site-logo');
+      for (var i = 0; i < imgs.length; i++) {{
+        imgs[i].addEventListener('error', function() {{
+          var step = parseInt(this.getAttribute('data-step') || '0', 10);
+          var fb = this.getAttribute('data-fallback');
+          if (step === 0 && fb) {{
+            this.setAttribute('data-step', '1');
+            this.src = fb;
+          }} else {{
+            this.setAttribute('data-step', '2');
+            this.src = fallbackSvg;
+          }}
+        }});
+      }}
+    }})();
+  </script>
 </body>
 </html>"#
     )
 }
 
-fn render_tile(title: &str, url: &str, badge_color: &str) -> String {
+fn favicon_urls_for(url: &str) -> (String, String) {
     let host = extract_host_or_url(url);
-    let initial = title
-        .trim()
-        .chars()
-        .next()
-        .or_else(|| host.chars().next())
-        .unwrap_or('W')
-        .to_ascii_uppercase();
+    let clean_host = host.split('/').next().unwrap_or(&host).trim();
+    if clean_host.is_empty() || !clean_host.contains('.') {
+        return (String::new(), String::new());
+    }
+    let primary = format!("https://icons.duckduckgo.com/ip3/{clean_host}.ico");
+    let fallback = format!("https://{clean_host}/favicon.ico");
+    (primary, fallback)
+}
+
+fn render_pinned_tile(title: &str, url: &str) -> String {
+    let host = extract_host_or_url(url);
     let esc_url = html_escape(url);
-    let esc_title = html_escape(if title.trim().is_empty() { &host } else { title.trim() });
-    let esc_host = html_escape(&host);
+    let label = if title.trim().is_empty() {
+        host.as_str()
+    } else {
+        title.trim()
+    };
+    let esc_title = html_escape(label);
+    let (primary_icon, fallback_icon) = favicon_urls_for(url);
+    let esc_primary = html_escape(&primary_icon);
+    let esc_fallback = html_escape(&fallback_icon);
     format!(
-        r#"<a class="tile" href="{esc_url}">
-  <div class="badge" style="background:{badge_color}">{initial}</div>
+        r#"<a class="pin-tile" href="{esc_url}" title="{esc_title}">
+  <div class="pin-icon-box">
+    <img class="site-logo" src="{esc_primary}" data-fallback="{esc_fallback}" alt="" loading="lazy">
+  </div>
+  <span class="pin-label">{esc_title}</span>
+</a>"#
+    )
+}
+
+fn render_recent_row(title: &str, url: &str) -> String {
+    let host = extract_host_or_url(url);
+    let esc_url = html_escape(url);
+    let label = if title.trim().is_empty() {
+        host.as_str()
+    } else {
+        title.trim()
+    };
+    let esc_title = html_escape(label);
+    let esc_host = html_escape(&host);
+    let (primary_icon, fallback_icon) = favicon_urls_for(url);
+    let esc_primary = html_escape(&primary_icon);
+    let esc_fallback = html_escape(&fallback_icon);
+    format!(
+        r#"<a class="recent-item" href="{esc_url}">
+  <div class="recent-icon-box">
+    <img class="site-logo" src="{esc_primary}" data-fallback="{esc_fallback}" alt="" loading="lazy">
+  </div>
   <div class="meta">
-    <div class="tile-title">{esc_title}</div>
-    <div class="tile-host">{esc_host}</div>
+    <div class="recent-title">{esc_title}</div>
+    <div class="recent-host">{esc_host}</div>
   </div>
 </a>"#
     )
