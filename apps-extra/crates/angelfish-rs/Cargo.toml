@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+[package]
+name = "angelfish-rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors = ["Kulesha Evgeniy <voovdop@gmail.com>"]
+description = "RustFish — native Rust port of KDE Plasma Mobile Angelfish web browser"
+
+[[bin]]
+name = "rustma-angelfish"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true

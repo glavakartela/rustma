@@ -27,6 +27,7 @@ members = [
     "apps-extra/crates/kwrite-rs",
     "apps-extra/crates/spectacle-rs",
     "apps-extra/crates/haruna-rs",
+    "apps-extra/crates/angelfish-rs",
 ]
 
 [workspace.package]
