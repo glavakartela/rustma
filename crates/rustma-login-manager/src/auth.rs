@@ -162,7 +162,7 @@ fn build_session_env(session: &DesktopSession) -> Vec<String> {
     env
 }
 
-/// Performs a full `greetd` authentication and session start handshake on an open stream.
+/// Performs a full Display Manager / `greetd` authentication and session start handshake on an open stream.
 pub fn authenticate_greetd_stream<S: Read + Write>(
     stream: &mut S,
     username: &str,
@@ -529,6 +529,13 @@ pub fn authenticate(
             username: username.to_owned(),
             session_name: session.name.clone(),
         });
+    }
+
+    if let Ok(sock) = std::env::var(crate::daemon::DAEMON_SOCK_ENV) {
+        let trimmed = sock.trim();
+        if !trimmed.is_empty() {
+            return authenticate_greetd(Path::new(trimmed), username, password, session);
+        }
     }
 
     if let Ok(sock) = std::env::var("GREETD_SOCK") {

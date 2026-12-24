@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Rust + Slint port of KDE `plasma-login-manager` for Rustma / greetd.
+//! Standalone Rust + Slint Display Manager and Wayland login greeter for Rustma
+//! (replaces `tinydm`, `sddm`, `greetd`, and KDE `plasma-login-manager`).
 
 mod auth;
+mod config;
+mod daemon;
+mod pam_session;
 mod power;
 mod sessions;
 mod users;
+mod vt;
 
 use auth::AuthOutcome;
 use chrono::Local;
@@ -22,31 +27,77 @@ use users::LoginUser;
 
 slint::include_modules!();
 
-struct CliOptions {
-    test_mode: bool,
-    keypad_open: bool,
+enum RunMode {
+    Greeter {
+        test_mode: bool,
+        keypad_open: bool,
+    },
+    Daemon {
+        config_path: Option<PathBuf>,
+    },
+    SetAutologin {
+        user: Option<String>,
+        session: Option<String>,
+    },
+    Status {
+        config_path: Option<PathBuf>,
+    },
 }
 
-fn parse_cli_args() -> CliOptions {
-    let mut opts = CliOptions {
-        test_mode: false,
-        keypad_open: false,
-    };
-    for arg in std::env::args().skip(1) {
-        match arg.as_str() {
-            "--test-mode" => opts.test_mode = true,
-            "--keypad" => opts.keypad_open = true,
+fn parse_cli_args() -> RunMode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut daemon_mode = false;
+    let mut status_mode = false;
+    let mut test_mode = false;
+    let mut keypad_open = false;
+    let mut config_path: Option<PathBuf> = None;
+
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--daemon" => daemon_mode = true,
+            "--greeter" => {}
+            "--status" => status_mode = true,
+            "--test-mode" => test_mode = true,
+            "--keypad" => keypad_open = true,
+            "--config" => {
+                if let Some(p) = args.get(i + 1) {
+                    config_path = Some(PathBuf::from(p));
+                    i += 1;
+                }
+            }
+            "--set-autologin" => {
+                let user = args.get(i + 1).cloned();
+                let session = args.get(i + 2).cloned();
+                return RunMode::SetAutologin { user, session };
+            }
+            "--clear-autologin" => {
+                return RunMode::SetAutologin {
+                    user: None,
+                    session: None,
+                };
+            }
             "-h" | "--help" => {
                 println!(
-                    "rustma-login-manager - Rust + Slint login greeter for greetd and Plasma Mobile\n\
+                    "rustma-login-manager - Standalone Rust + Slint Display Manager and login greeter\n\
                      \n\
                      USAGE:\n\
-                       rustma-login-manager [OPTIONS]\n\
+                       rustma-login-manager --daemon [--config PATH]\n\
+                       rustma-login-manager [--greeter] [--keypad] [--test-mode]\n\
+                       rustma-login-manager --set-autologin <user> [session-id]\n\
+                       rustma-login-manager --clear-autologin\n\
+                       rustma-login-manager --status [--config PATH]\n\
                      \n\
                      OPTIONS:\n\
-                       --test-mode    Preview mode: accepts 1234 (rejects 'wrong') and mocks power actions\n\
-                       --keypad       Start with the touch PIN keypad expanded\n\
-                       -h, --help     Show this help message"
+                       --daemon           Run as standalone root Display Manager (replaces tinydm/sddm/greetd)\n\
+                       --config PATH      Load configuration from PATH (default /etc/rustma-login.conf)\n\
+                       --greeter          Run Wayland Slint greeter UI (default)\n\
+                       --test-mode        Preview mode: accepts 1234 (rejects 'wrong') and mocks power actions\n\
+                       --keypad           Start with the touch PIN keypad expanded\n\
+                       --set-autologin    Configure tinydm-style autologin drop-in under /etc/rustma-login.conf.d/\n\
+                       --clear-autologin  Disable autologin and return to interactive greeter\n\
+                       --status           Print effective configuration and discovered sessions\n\
+                       -h, --help         Show this help message"
                 );
                 std::process::exit(0);
             }
@@ -54,8 +105,19 @@ fn parse_cli_args() -> CliOptions {
                 eprintln!("rustma-login-manager: ignoring unknown option '{unknown}'");
             }
         }
+        i += 1;
     }
-    opts
+
+    if daemon_mode {
+        RunMode::Daemon { config_path }
+    } else if status_mode {
+        RunMode::Status { config_path }
+    } else {
+        RunMode::Greeter {
+            test_mode,
+            keypad_open,
+        }
+    }
 }
 
 fn load_icon_or_fallback(names: &[&str], px: u32) -> Image {
@@ -223,14 +285,77 @@ fn install_icons(ui: &LoginWindow) {
 }
 
 fn main() {
-    let opts = parse_cli_args();
+    let (test_mode, keypad_open) = match parse_cli_args() {
+        RunMode::Daemon { config_path } => {
+            std::process::exit(daemon::run_daemon(config_path.as_deref()));
+        }
+        RunMode::SetAutologin { user, session } => {
+            let dropin = Path::new(config::DEFAULT_CONFIG_DROPIN_DIR).join("10-autologin.conf");
+            match config::write_autologin_dropin(
+                &dropin,
+                user.as_deref(),
+                session.as_deref(),
+                false,
+            ) {
+                Ok(()) => {
+                    if let Some(u) = user {
+                        println!(
+                            "Autologin enabled for '{u}' (session: {}) in {}",
+                            session.as_deref().unwrap_or("plasma-mobile-rust"),
+                            dropin.display()
+                        );
+                    } else {
+                        println!("Autologin disabled in {}", dropin.display());
+                    }
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    eprintln!("Failed to write {}: {e} (run with sudo)", dropin.display());
+                    std::process::exit(1);
+                }
+            }
+        }
+        RunMode::Status { config_path } => {
+            let cfg = config::LoginConfig::load(config_path.as_deref());
+            let state = config::LoginState::load(&cfg.state_file);
+            let found = sessions::discover_sessions();
+            println!("VT: /dev/tty{}", cfg.vt);
+            println!("Greeter user: {}", cfg.greeter_user);
+            println!("Compositor: {}", cfg.compositor);
+            println!("Default session: {}", cfg.default_session);
+            println!(
+                "Autologin: {}",
+                cfg.autologin_user
+                    .as_deref()
+                    .map(|u| format!(
+                        "{u} ({}, relogin={})",
+                        cfg.autologin_session, cfg.autologin_relogin
+                    ))
+                    .unwrap_or_else(|| "disabled".to_owned())
+            );
+            println!(
+                "Last login state: user={}, session={}",
+                state.last_user.as_deref().unwrap_or("-"),
+                state.last_session.as_deref().unwrap_or("-")
+            );
+            println!("Discovered sessions ({}):", found.len());
+            for s in found {
+                println!("  - {} ({}, {})", s.name, s.id, s.kind.as_label());
+            }
+            std::process::exit(0);
+        }
+        RunMode::Greeter {
+            test_mode,
+            keypad_open,
+        } => (test_mode, keypad_open),
+    };
 
     // Install headless software renderer before creating any Slint window if requested.
     rustma_kit::snapshot::install_headless_if_requested();
 
     let ui = LoginWindow::new().expect("failed to initialize LoginWindow");
-    ui.set_test_mode(opts.test_mode);
-    ui.set_keypad_visible(opts.keypad_open);
+    ui.set_test_mode(test_mode);
+    ui.set_keypad_visible(keypad_open);
     ui.set_hostname(power::read_hostname().into());
 
     install_icons(&ui);
@@ -242,17 +367,32 @@ fn main() {
         ui.set_has_wallpaper(true);
     }
 
-    // Discover users and initialize active selection.
+    let state_path = std::env::var("RUSTMA_LOGIN_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(config::DEFAULT_STATE_PATH));
+    let saved_state = config::LoginState::load(&state_path);
+
+    // Discover users and pre-select last logged-in user if saved.
     let discovered_users = Rc::new(users::discover_users());
-    let current_user_idx = Rc::new(RefCell::new(0usize));
+    let initial_user_idx = saved_state
+        .last_user
+        .as_deref()
+        .and_then(|last| discovered_users.iter().position(|u| u.username == last))
+        .unwrap_or(0);
+    let current_user_idx = Rc::new(RefCell::new(initial_user_idx));
     ui.set_user_count(discovered_users.len() as i32);
-    if let Some(first) = discovered_users.first() {
-        apply_selected_user(&ui, first);
+    if let Some(user) = discovered_users.get(initial_user_idx) {
+        apply_selected_user(&ui, user);
     }
 
-    // Discover desktop sessions and populate Slint model.
+    // Discover desktop sessions and pre-select last chosen session if saved.
     let discovered_sessions = Rc::new(sessions::discover_sessions());
-    let current_session_idx = Rc::new(RefCell::new(0usize));
+    let initial_session_idx = saved_state
+        .last_session
+        .as_deref()
+        .and_then(|last| discovered_sessions.iter().position(|s| s.id == last))
+        .unwrap_or(0);
+    let current_session_idx = Rc::new(RefCell::new(initial_session_idx));
     let session_items: Vec<SessionItem> = discovered_sessions
         .iter()
         .map(|s| SessionItem {
@@ -263,7 +403,7 @@ fn main() {
         })
         .collect();
     ui.set_sessions(ModelRc::new(VecModel::from(session_items)));
-    apply_selected_session(&ui, &discovered_sessions, 0);
+    apply_selected_session(&ui, &discovered_sessions, initial_session_idx);
 
     // User cycling callbacks.
     {
@@ -355,7 +495,7 @@ fn main() {
         let weak = ui.as_weak();
         let sessions_list = discovered_sessions.clone();
         let session_idx_cell = current_session_idx.clone();
-        let test_mode = opts.test_mode;
+        let test_mode_flag = test_mode;
 
         ui.on_submit_login(move || {
             let Some(ui) = weak.upgrade() else { return };
@@ -381,7 +521,7 @@ fn main() {
 
             let reply_weak = ui.as_weak();
             std::thread::spawn(move || {
-                let result = auth::authenticate(&username, &password, &session, test_mode);
+                let result = auth::authenticate(&username, &password, &session, test_mode_flag);
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = reply_weak.upgrade() else {
                         return;
@@ -444,16 +584,16 @@ fn main() {
             });
         }
     };
-    ui.on_power_sleep(wire_power(PowerAction::Sleep, ui.as_weak(), opts.test_mode));
+    ui.on_power_sleep(wire_power(PowerAction::Sleep, ui.as_weak(), test_mode));
     ui.on_power_restart(wire_power(
         PowerAction::Restart,
         ui.as_weak(),
-        opts.test_mode,
+        test_mode,
     ));
     ui.on_power_shutdown(wire_power(
         PowerAction::ShutDown,
         ui.as_weak(),
-        opts.test_mode,
+        test_mode,
     ));
 
     // Live 1-second clock timer (+ 30-second battery poll).

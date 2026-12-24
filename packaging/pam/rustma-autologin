@@ -1,0 +1,8 @@
+#%PAM-1.0
+# Autologin and greeter PAM stack for rustma-login-manager (registers systemd-logind seat)
+
+auth       required     pam_permit.so
+account    include      system-local-login
+password   include      system-local-login
+session    include      system-local-login
+-session   optional     pam_kwallet5.so auto_start
