@@ -19,19 +19,14 @@ pub const MOBILE_USER_AGENT: &str =
 pub const DESKTOP_USER_AGENT: &str =
     "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SearchEngine {
+    #[default]
     DuckDuckGo,
     Google,
     Startpage,
     Qwant,
     Wikipedia,
-}
-
-impl Default for SearchEngine {
-    fn default() -> Self {
-        Self::DuckDuckGo
-    }
 }
 
 impl SearchEngine {

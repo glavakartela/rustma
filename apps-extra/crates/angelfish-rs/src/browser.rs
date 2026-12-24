@@ -808,6 +808,17 @@ unsafe fn create_tab(state_rc: &SharedState, raw_url: &str, is_private: bool, ac
     tab_id
 }
 
+const HOME_BASE_URI: &str = "rustfish://home/";
+const ERROR_BASE_URI: &str = "rustfish://error/";
+
+fn is_internal_home_uri(uri: &str) -> bool {
+    uri == HOME_URL || uri == HOME_BASE_URI || uri == "rustfish://home"
+}
+
+fn is_internal_uri(uri: &str) -> bool {
+    uri.starts_with("rustfish://") || uri.starts_with("about:")
+}
+
 unsafe fn navigate_tab(state_rc: &SharedState, tab_id: u64, raw_input: &str) {
     let action: Option<(*mut WebKitWebView, String, Option<String>)> = {
         let mut st = state_rc.borrow_mut();
@@ -841,7 +852,7 @@ unsafe fn navigate_tab(state_rc: &SharedState, tab_id: u64, raw_input: &str) {
     if let Some((wv, url, maybe_html)) = action {
         if let Some(html) = maybe_html {
             let c_html = to_cstring(&html);
-            let c_base = to_cstring(HOME_URL);
+            let c_base = to_cstring(HOME_BASE_URI);
             webkit_web_view_load_html(wv, c_html.as_ptr(), c_base.as_ptr());
         } else {
             let c_uri = to_cstring(&url);
@@ -2065,21 +2076,28 @@ unsafe extern "C" fn on_webview_load_changed(
 
         if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == ctx.tab_id) {
             is_active = tab.id == active_id;
+            let internal_home = is_internal_home_uri(&uri);
+            let internal_err = uri == ERROR_BASE_URI;
             match load_event {
                 WEBKIT_LOAD_STARTED => {
                     tab.is_loading = true;
                     tab.progress = 0.08;
-                    if !uri.is_empty() && uri != HOME_URL {
+                    if !uri.is_empty() && !internal_home && !internal_err && uri != "about:blank" {
                         tab.is_home = false;
                         tab.url = uri.clone();
                     }
                 }
                 WEBKIT_LOAD_REDIRECTED | WEBKIT_LOAD_COMMITTED => {
-                    if !uri.is_empty() {
-                        tab.is_home = uri == HOME_URL;
-                        tab.url = uri.clone();
-                        if !tab.is_private && !tab.is_home && load_event == WEBKIT_LOAD_COMMITTED {
-                            record_history = Some((uri.clone(), title.clone()));
+                    if !uri.is_empty() && !internal_err {
+                        if internal_home {
+                            tab.is_home = true;
+                            tab.url = HOME_URL.to_string();
+                        } else if uri != "about:blank" {
+                            tab.is_home = false;
+                            tab.url = uri.clone();
+                            if !tab.is_private && load_event == WEBKIT_LOAD_COMMITTED {
+                                record_history = Some((uri.clone(), title.clone()));
+                            }
                         }
                     }
                 }
@@ -2087,13 +2105,18 @@ unsafe extern "C" fn on_webview_load_changed(
                     tab.is_loading = false;
                     tab.loading_home_html = false;
                     tab.progress = 1.0;
-                    if !uri.is_empty() {
-                        tab.is_home = uri == HOME_URL;
-                        tab.url = uri.clone();
+                    if !uri.is_empty() && !internal_err {
+                        if internal_home {
+                            tab.is_home = true;
+                            tab.url = HOME_URL.to_string();
+                        } else if uri != "about:blank" {
+                            tab.is_home = false;
+                            tab.url = uri.clone();
+                        }
                     }
-                    if !title.is_empty() {
+                    if !title.is_empty() && !internal_err {
                         tab.title = title.clone();
-                        if !tab.is_private && !tab.is_home {
+                        if !tab.is_private && !tab.is_home && !is_internal_uri(&tab.url) {
                             record_history = Some((tab.url.clone(), title.clone()));
                         }
                     }
@@ -2156,7 +2179,7 @@ unsafe extern "C" fn on_webview_uri_changed(
 ) {
     let ctx = &*(data as *const TabCallbackCtx);
     let uri = from_c_str(webkit_web_view_get_uri(web_view)).unwrap_or_default();
-    if uri.is_empty() {
+    if uri.is_empty() || uri == ERROR_BASE_URI || uri == "about:blank" {
         return;
     }
     let mut is_active = false;
@@ -2166,8 +2189,13 @@ unsafe extern "C" fn on_webview_uri_changed(
         };
         let active_id = st.active_tab_id;
         if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == ctx.tab_id) {
-            tab.is_home = uri == HOME_URL;
-            tab.url = uri;
+            if is_internal_home_uri(&uri) {
+                tab.is_home = true;
+                tab.url = HOME_URL.to_string();
+            } else {
+                tab.is_home = false;
+                tab.url = uri;
+            }
             is_active = tab.id == active_id;
         }
     }
@@ -2256,23 +2284,23 @@ unsafe extern "C" fn on_webview_decide_policy(
             return G_FALSE;
         };
 
+        // Internal HTML pages (about:home / error page) load via rustfish:// base URIs
+        // directly without re-entering navigate_tab, avoiding any reload loop.
+        if uri == HOME_BASE_URI || uri == ERROR_BASE_URI || uri == "about:blank" {
+            return G_FALSE;
+        }
+
         if uri == HOME_URL {
-            let already_loading_home = {
-                let mut st = ctx.state.borrow_mut();
-                if let Some(tab) = st.tabs.iter_mut().find(|t| t.id == ctx.tab_id) {
-                    if tab.loading_home_html {
-                        tab.loading_home_html = false;
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
-            };
-            if already_loading_home {
-                webkit_policy_decision_use(decision);
-                return G_TRUE;
+            let already_home = ctx
+                .state
+                .borrow()
+                .tabs
+                .iter()
+                .find(|t| t.id == ctx.tab_id)
+                .map(|t| t.loading_home_html)
+                .unwrap_or(false);
+            if already_home {
+                return G_FALSE;
             }
             webkit_policy_decision_ignore(decision);
             let idle = Box::into_raw(Box::new(IdleHomeCtx {
@@ -2284,7 +2312,7 @@ unsafe extern "C" fn on_webview_decide_policy(
         }
 
         let adblock_on = ctx.state.borrow().storage.settings.adblock_enabled;
-        if adblock_on && adblock::is_blocked_url(&uri) {
+        if adblock_on && !is_internal_uri(&uri) && adblock::is_blocked_url(&uri) {
             webkit_policy_decision_ignore(decision);
             return G_TRUE;
         }
@@ -2318,6 +2346,9 @@ unsafe extern "C" fn on_webview_create(
     ptr::null_mut()
 }
 
+const WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED: gint = 102;
+const WEBKIT_PLUGIN_ERROR_WILL_HANDLE_LOAD: gint = 204;
+
 unsafe extern "C" fn on_webview_load_failed(
     web_view: *mut WebKitWebView,
     _load_event: gint,
@@ -2325,10 +2356,19 @@ unsafe extern "C" fn on_webview_load_failed(
     error: *mut GError,
     _data: gpointer,
 ) -> gboolean {
-    if !error.is_null() && (*error).code == WEBKIT_NETWORK_ERROR_CANCELLED {
+    if !error.is_null() {
+        let code = (*error).code;
+        if code == WEBKIT_NETWORK_ERROR_CANCELLED
+            || code == WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED
+            || code == WEBKIT_PLUGIN_ERROR_WILL_HANDLE_LOAD
+        {
+            return G_TRUE;
+        }
+    }
+    let uri = from_c_str(failing_uri).unwrap_or_default();
+    if uri.is_empty() || is_internal_uri(&uri) {
         return G_TRUE;
     }
-    let uri = from_c_str(failing_uri).unwrap_or_else(|| "unknown".to_string());
     let msg = if !error.is_null() {
         from_c_str((*error).message).unwrap_or_else(|| "Network or load error".to_string())
     } else {
@@ -2337,7 +2377,7 @@ unsafe extern "C" fn on_webview_load_failed(
 
     let html = render_error_page(&uri, &msg);
     let c_html = to_cstring(&html);
-    let c_base = to_cstring(&uri);
+    let c_base = to_cstring(ERROR_BASE_URI);
     webkit_web_view_load_html(web_view, c_html.as_ptr(), c_base.as_ptr());
     G_TRUE
 }
