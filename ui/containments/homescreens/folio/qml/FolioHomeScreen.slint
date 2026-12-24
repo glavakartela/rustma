@@ -35,6 +35,7 @@ export component FolioHomeScreen inherits Rectangle {
     in property <length> dock-bottom-offset: 0px;
     in property <float> dock-opacity: 0.20;
     in property <bool> interactive: true;
+    in property <image> wallpaper-blur;
 
     in property <[PlacedItem]> placed: [];
     in property <[FolioApp]> favorites: [];
@@ -1261,6 +1262,11 @@ export component FolioHomeScreen inherits Rectangle {
                     edit-opacity: root.lock-layout ? 0.0 : root.settings-progress;
                     expand-background: page-icon.is-hovered-merge;
                     pressed: page-surface.pressed && root.mode == 1;
+                    wallpaper-blur: root.wallpaper-blur;
+                    bg-img-x: (root.width / 2) * (1.0 - 1.0 / root.settings-home-scale) - page-icon.x;
+                    bg-img-y: (root.height * 0.4) * (1.0 - 1.0 / root.settings-home-scale) - page-icon.y;
+                    bg-img-w: root.width / root.settings-home-scale;
+                    bg-img-h: root.height / root.settings-home-scale;
 
                     direct-app-tapped(app, ax, ay, aw, ah) => {
                         root.launch-from-rect(

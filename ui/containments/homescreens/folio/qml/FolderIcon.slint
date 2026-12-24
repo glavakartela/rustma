@@ -29,6 +29,11 @@ export component FolderIcon inherits Rectangle {
     in property <bool> direct-interactive: true;
     in property <bool> edit-mode: false;
     in property <float> edit-opacity: 0.0;
+    in property <image> wallpaper-blur;
+    in property <length> bg-img-x: 0px;
+    in property <length> bg-img-y: 0px;
+    in property <length> bg-img-w: 0px;
+    in property <length> bg-img-h: 0px;
 
     out property <bool> resizing: root.drag-active;
 
@@ -89,9 +94,9 @@ export component FolderIcon inherits Rectangle {
     private property <int> vis-sr: root.drag-active ? root.live-sr : root.eff-sr;
     private property <bool> is-compact: root.vis-sc == 1 && root.vis-sr == 1;
 
-    private property <length> card-radius: root.is-compact ? 6px : 8px;
-    private property <color> card-fill: Theme.dark ? #14171ca8 : #f4f6f9c4;
-    private property <color> card-border: Theme.dark ? #ffffff2e : #0000001e;
+    private property <length> card-radius: root.is-compact ? 8px : 12px;
+    private property <bool> has-glass-blur: root.wallpaper-blur.width > 0 && root.bg-img-w > 1px && root.bg-img-h > 1px;
+    private property <color> card-border: Theme.dark ? #ffffff66 : #ffffffa8;
     private property <length> label-font: clamp(root.icon-size * 0.21, 10.5px, 13.5px);
 
     content := Rectangle {
@@ -107,20 +112,77 @@ export component FolderIcon inherits Rectangle {
             width: root.card-w;
             height: root.card-h;
             border-radius: root.card-radius;
-            background: root.expand-background ? Theme.accent.transparentize(0.55) : root.card-fill;
-            border-width: 1px;
-            border-color: root.expand-background
-                ? Theme.accent
-                : (root.drag-active ? #ffffffaa : root.card-border);
-            drop-shadow-blur: (!root.is-compact || root.drag-active) ? 12px : 7px;
-            drop-shadow-offset-y: 2px;
-            drop-shadow-color: #00000055;
+            background: transparent;
+            drop-shadow-blur: (!root.is-compact || root.drag-active) ? 14px : 8px;
+            drop-shadow-offset-y: 3px;
+            drop-shadow-color: #00000038;
 
             animate width, height {
                 duration: root.drag-active ? 0ms : 220ms;
                 easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
             }
-            animate background, border-color { duration: 140ms; }
+
+            // Clipped optical frosted-glass backdrop (blurred wallpaper slice + luminous specular glaze)
+            glass-bg := Rectangle {
+                width: parent.width;
+                height: parent.height;
+                border-radius: root.card-radius;
+                clip: true;
+                background: root.expand-background
+                    ? Theme.accent.transparentize(0.60)
+                    : (root.has-glass-blur ? transparent : #ffffff24);
+
+                // Real subtle wallpaper blur aligned pixel-for-pixel behind the folder card
+                if root.has-glass-blur : Image {
+                    x: root.bg-img-x - box.x;
+                    y: root.bg-img-y - box.y;
+                    width: root.bg-img-w;
+                    height: root.bg-img-h;
+                    source: root.wallpaper-blur;
+                    image-fit: cover;
+                    opacity: 0.90;
+                }
+
+                // Luminous diagonal glass sheen (brighter highlight along edges, ultra-clear center)
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    background: root.expand-background
+                        ? Theme.accent.transparentize(0.65)
+                        : @linear-gradient(155deg, #ffffff2c 0%, #ffffff10 40%, #ffffff06 72%, #ffffff20 100%);
+                }
+
+                // Top specular glass rim glint
+                Rectangle {
+                    x: root.card-radius * 0.5;
+                    y: 1px;
+                    width: max(0px, parent.width - root.card-radius);
+                    height: 1px;
+                    background: @linear-gradient(90deg, #ffffff18 0%, #ffffff96 50%, #ffffff18 100%);
+                }
+
+                // Bottom caustic glass rim glint
+                Rectangle {
+                    x: root.card-radius * 0.5;
+                    y: parent.height - 2px;
+                    width: max(0px, parent.width - root.card-radius);
+                    height: 1px;
+                    background: @linear-gradient(90deg, #ffffff10 0%, #ffffff58 50%, #ffffff10 100%);
+                }
+
+                // Crisp translucent glass border
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    border-radius: root.card-radius;
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: root.expand-background
+                        ? Theme.accent
+                        : (root.drag-active ? #ffffffcc : root.card-border);
+                    animate border-color { duration: 140ms; }
+                }
+            }
 
             // ---- 1x1 Classic compact 2x2 mini-icon folder ----
             if root.is-compact : Rectangle {
