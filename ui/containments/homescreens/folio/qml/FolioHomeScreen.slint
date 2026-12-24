@@ -1201,13 +1201,21 @@ export component FolioHomeScreen inherits Rectangle {
                         && root.drop-row >= item.row && root.drop-row < item.row + self.eff-sr
                         && root.drop-col >= item.column && root.drop-col < item.column + self.eff-sc;
 
+                // Smoothly animate cell reflow (column/row moves) without delaying horizontal page swipes.
+                private property <length> anim-col-x: item.column * root.cell-w;
+                private property <length> anim-row-y: item.row * root.cell-h;
+                animate anim-col-x, anim-row-y {
+                    duration: root.live ? 0ms : 260ms;
+                    easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                }
+
                 // Support Slide (0), Fade (2), and Stack (3) page transition effects.
                 x: root.page-transition-effect == 2
-                    ? root.grid-x + item.column * root.cell-w
+                    ? root.grid-x + self.anim-col-x
                     : (root.page-transition-effect == 3
-                        ? root.grid-x + min(0.0, self.rel) * root.pages-w + item.column * root.cell-w
-                        : root.grid-x + self.rel * root.pages-w + item.column * root.cell-w);
-                y: root.grid-y + item.row * root.cell-h;
+                        ? root.grid-x + min(0.0, self.rel) * root.pages-w + self.anim-col-x
+                        : root.grid-x + self.rel * root.pages-w + self.anim-col-x);
+                y: root.grid-y + self.anim-row-y;
                 width: self.eff-sc * root.cell-w;
                 height: self.eff-sr * root.cell-h;
                 background: transparent;

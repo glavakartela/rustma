@@ -184,50 +184,44 @@ export component FolderIcon inherits Rectangle {
                 }
             }
 
-            // ---- 1x1 Classic compact 2x2 mini-icon folder ----
-            if root.is-compact : Rectangle {
-                width: parent.width;
-                height: parent.height;
-                background: transparent;
-                clip: true;
-
-                for preview[j] in root.apps : Image {
-                    private property <length> margin: Theme.small-spacing * 1.5;
-                    private property <length> gap: Theme.small-spacing;
-                    private property <length> pv: max(8px, (min(parent.width, parent.height) - 2 * self.margin - self.gap) / 2);
-                    visible: j < 4;
-                    x: self.margin + mod(j, 2) * (self.pv + self.gap);
-                    y: self.margin + floor(j / 2) * (self.pv + self.gap);
-                    width: self.pv;
-                    height: self.pv;
-                    source: preview.mini-icon.width > 0 ? preview.mini-icon : preview.icon;
-                    image-fit: contain;
-                }
-            }
-
-            // ---- Dynamic N x M expanded folder (2x1, 1x2, 2x2, 3x2, 4x2, 4x3, ...) ----
-            if !root.is-compact : dyn-grid := Rectangle {
+            // ---- Unified persistent icon grid for 1x1 AND all expanded N x M spans ----
+            // Keeping one persistent repeater without `if is-compact` teardown lets icons
+            // glide and scale smoothly across 1x1 <-> 2x1 <-> 2x2 <-> 4x2 with zero flicker.
+            dyn-grid := Rectangle {
                 private property <int> gcols:
-                    root.vis-sr == 1
-                        ? max(4, root.vis-sc + 2)
-                        : (root.vis-sc == 1 ? 1 : root.vis-sc);
+                    root.is-compact
+                        ? 2
+                        : (root.vis-sr == 1
+                            ? max(4, root.vis-sc + 2)
+                            : (root.vis-sc == 1 ? 1 : root.vis-sc));
                 private property <int> grows:
-                    root.vis-sc == 1
-                        ? max(4, root.vis-sr + 2)
-                        : (root.vis-sr == 1 ? 1 : root.vis-sr);
+                    root.is-compact
+                        ? 2
+                        : (root.vis-sc == 1
+                            ? max(4, root.vis-sr + 2)
+                            : (root.vis-sr == 1 ? 1 : root.vis-sr));
                 private property <int> capacity: self.gcols * self.grows;
-                private property <bool> has-overflow: root.apps.length > self.capacity;
+                private property <bool> has-overflow: !root.is-compact && root.apps.length > self.capacity;
                 private property <int> direct-count: self.has-overflow ? self.capacity - 1 : self.capacity;
-                private property <length> pad-x: root.vis-sc == 1 ? 4px : (root.vis-sr == 1 ? 8px : 10px);
-                private property <length> pad-y: root.vis-sr == 1 ? 4px : (root.vis-sc == 1 ? 6px : 10px);
-                private property <length> slot-w: max(16px, (parent.width - 2 * self.pad-x) / self.gcols);
-                private property <length> slot-h: max(16px, (parent.height - 2 * self.pad-y) / self.grows);
+
+                // Layout against the snapped (vis-sc x vis-sr) target dimensions instead of raw
+                // finger pixels so icons smoothly glide on cell boundaries instead of jittering.
+                private property <length> target-w: (root.vis-sc - 1) * root.cell-w + root.icon-size;
+                private property <length> target-h: (root.vis-sr - 1) * root.cell-h + root.icon-size;
+                private property <length> pad-x:
+                    root.is-compact ? Theme.small-spacing * 1.25 : (root.vis-sc == 1 ? 4px : (root.vis-sr == 1 ? 8px : 10px));
+                private property <length> pad-y:
+                    root.is-compact ? Theme.small-spacing * 1.25 : (root.vis-sr == 1 ? 4px : (root.vis-sc == 1 ? 6px : 10px));
+                private property <length> slot-w: max(10px, (self.target-w - 2 * self.pad-x) / self.gcols);
+                private property <length> slot-h: max(10px, (self.target-h - 2 * self.pad-y) / self.grows);
                 private property <length> icon-sz:
-                    clamp(
-                        min(root.icon-size, min(self.slot-w - 8px, self.slot-h - 8px)),
-                        20px,
-                        68px,
-                    );
+                    root.is-compact
+                        ? max(8px, min(self.slot-w, self.slot-h) - 3px)
+                        : clamp(
+                            min(root.icon-size, min(self.slot-w - 8px, self.slot-h - 8px)),
+                            20px,
+                            68px,
+                        );
 
                 width: parent.width;
                 height: parent.height;
@@ -237,23 +231,34 @@ export component FolderIcon inherits Rectangle {
                 for app[j] in root.apps : slot := Rectangle {
                     private property <int> c: mod(j, dyn-grid.gcols);
                     private property <int> r: floor(j / dyn-grid.gcols);
-                    visible: j < dyn-grid.direct-count;
+                    private property <bool> shown: j < dyn-grid.direct-count;
                     x: dyn-grid.pad-x + self.c * dyn-grid.slot-w + (dyn-grid.slot-w - dyn-grid.icon-sz) / 2;
                     y: dyn-grid.pad-y + self.r * dyn-grid.slot-h + (dyn-grid.slot-h - dyn-grid.icon-sz) / 2;
                     width: dyn-grid.icon-sz;
                     height: dyn-grid.icon-sz;
+                    opacity: self.shown ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
                     border-radius: Theme.corner-radius;
                     background: dta.pressed ? #ffffff33 : transparent;
+
+                    animate x, y, width, height {
+                        duration: 240ms;
+                        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                    }
+                    animate opacity {
+                        duration: 180ms;
+                        easing: ease-out;
+                    }
 
                     Image {
                         width: parent.width;
                         height: parent.height;
-                        source: app.icon;
+                        source: (root.is-compact && app.mini-icon.width > 0) ? app.mini-icon : app.icon;
                         image-fit: contain;
                     }
 
                     dta := TouchArea {
-                        enabled: root.direct-interactive && !root.edit-mode && j < dyn-grid.direct-count;
+                        enabled: root.direct-interactive && !root.edit-mode && !root.is-compact && slot.shown;
                         clicked => {
                             root.direct-app-tapped(
                                 app,
@@ -267,7 +272,7 @@ export component FolderIcon inherits Rectangle {
                 }
 
                 // Bottom-right 2x2 mini-icon overflow button when folder has more apps than slots
-                if self.has-overflow : overflow-btn := Rectangle {
+                overflow-btn := Rectangle {
                     private property <length> mpad: dyn-grid.icon-sz >= 36px ? 4px : 3px;
                     private property <length> mgap: dyn-grid.icon-sz >= 36px ? 3px : 2px;
                     private property <length> msz: max(6px, (self.width - 2 * self.mpad - self.mgap) / 2);
@@ -276,10 +281,21 @@ export component FolderIcon inherits Rectangle {
                     y: dyn-grid.pad-y + (dyn-grid.grows - 1) * dyn-grid.slot-h + (dyn-grid.slot-h - dyn-grid.icon-sz) / 2;
                     width: dyn-grid.icon-sz;
                     height: dyn-grid.icon-sz;
+                    opacity: dyn-grid.has-overflow ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
                     border-radius: Theme.corner-radius;
                     background: ov-ta.pressed ? #ffffff44 : #ffffff24;
                     border-width: 1px;
                     border-color: #ffffff28;
+
+                    animate x, y, width, height {
+                        duration: 240ms;
+                        easing: cubic-bezier(0.22, 1.0, 0.36, 1.0);
+                    }
+                    animate opacity {
+                        duration: 180ms;
+                        easing: ease-out;
+                    }
 
                     for mini[k] in root.apps : Image {
                         visible: k >= dyn-grid.direct-count && k < dyn-grid.direct-count + 4;
@@ -292,7 +308,7 @@ export component FolderIcon inherits Rectangle {
                     }
 
                     ov-ta := TouchArea {
-                        enabled: root.direct-interactive && !root.edit-mode;
+                        enabled: root.direct-interactive && !root.edit-mode && dyn-grid.has-overflow;
                         clicked => { root.overflow-tapped(); }
                     }
                 }

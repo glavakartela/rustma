@@ -82,6 +82,9 @@ fn apply_folio_editor_config(
 struct FolioState {
     layout: FolioLayout,
     apps: Vec<folio_ui::FolioApp>,
+    placed_model: Rc<VecModel<folio_ui::PlacedItem>>,
+    favourites_model: Rc<VecModel<folio_ui::FolioApp>>,
+    models_bound: std::cell::Cell<bool>,
 }
 
 impl FolioState {
@@ -127,50 +130,94 @@ impl FolioState {
     }
 
     fn push_to(&self, window: &folio_ui::Main) {
-        let placed: Vec<folio_ui::PlacedItem> = self
-            .layout
-            .placed
-            .iter()
-            .filter_map(|entry| {
-                if entry.is_folder {
-                    let apps: Vec<folio_ui::FolioApp> = entry
-                        .apps
-                        .iter()
-                        .filter_map(|id| self.app(id).cloned())
-                        .collect();
-                    Some(folio_ui::PlacedItem {
-                        is_folder: true,
-                        folder_name: entry.name.clone().into(),
-                        folder_apps: ModelRc::new(VecModel::from(apps)),
-                        page: entry.page,
-                        row: entry.row,
-                        column: entry.column,
-                        span_cols: entry.eff_span_cols(),
-                        span_rows: entry.eff_span_rows(),
-                        ..Default::default()
+        if !self.models_bound.get() {
+            window.set_placed(ModelRc::from(self.placed_model.clone()));
+            window.set_favorite_apps(ModelRc::from(self.favourites_model.clone()));
+            self.models_bound.set(true);
+        }
+
+        let mut placed: Vec<folio_ui::PlacedItem> = Vec::with_capacity(self.layout.placed.len());
+        for (idx, entry) in self.layout.placed.iter().enumerate() {
+            if entry.is_folder {
+                let apps: Vec<folio_ui::FolioApp> = entry
+                    .apps
+                    .iter()
+                    .filter_map(|id| self.app(id).cloned())
+                    .collect();
+                // Reuse existing folder_apps ModelRc when the app list is unchanged so
+                // Slint keeps inner FolderIcon slot delegates alive for smooth resize animations.
+                let folder_apps = self
+                    .placed_model
+                    .row_data(idx)
+                    .filter(|old| {
+                        old.is_folder
+                            && old.folder_apps.row_count() == apps.len()
+                            && (0..apps.len()).all(|j| {
+                                old.folder_apps
+                                    .row_data(j)
+                                    .is_some_and(|a| a.storage_id == apps[j].storage_id)
+                            })
                     })
-                } else {
-                    self.app(&entry.storage_id).map(|app| folio_ui::PlacedItem {
-                        app: app.clone(),
-                        page: entry.page,
-                        row: entry.row,
-                        column: entry.column,
-                        span_cols: 1,
-                        span_rows: 1,
-                        ..Default::default()
-                    })
-                }
-            })
-            .collect();
+                    .map(|old| old.folder_apps)
+                    .unwrap_or_else(|| ModelRc::new(VecModel::from(apps)));
+                placed.push(folio_ui::PlacedItem {
+                    is_folder: true,
+                    folder_name: entry.name.clone().into(),
+                    folder_apps,
+                    page: entry.page,
+                    row: entry.row,
+                    column: entry.column,
+                    span_cols: entry.eff_span_cols(),
+                    span_rows: entry.eff_span_rows(),
+                    ..Default::default()
+                });
+            } else if let Some(app) = self.app(&entry.storage_id) {
+                placed.push(folio_ui::PlacedItem {
+                    app: app.clone(),
+                    page: entry.page,
+                    row: entry.row,
+                    column: entry.column,
+                    span_cols: 1,
+                    span_rows: 1,
+                    ..Default::default()
+                });
+            }
+        }
+
+        // Update VecModel in place so Slint animates moved/resized delegates instead of recreating them.
+        let old_len = self.placed_model.row_count();
+        let new_len = placed.len();
+        for (i, item) in placed.into_iter().enumerate() {
+            if i < old_len {
+                self.placed_model.set_row_data(i, item);
+            } else {
+                self.placed_model.push(item);
+            }
+        }
+        while self.placed_model.row_count() > new_len {
+            self.placed_model.remove(self.placed_model.row_count() - 1);
+        }
+
         let favourites: Vec<folio_ui::FolioApp> = self
             .layout
             .favourites
             .iter()
             .filter_map(|id| self.app(id).cloned())
             .collect();
+        let old_fav = self.favourites_model.row_count();
+        let new_fav = favourites.len();
+        for (i, fav) in favourites.into_iter().enumerate() {
+            if i < old_fav {
+                self.favourites_model.set_row_data(i, fav);
+            } else {
+                self.favourites_model.push(fav);
+            }
+        }
+        while self.favourites_model.row_count() > new_fav {
+            self.favourites_model
+                .remove(self.favourites_model.row_count() - 1);
+        }
 
-        window.set_placed(ModelRc::new(VecModel::from(placed)));
-        window.set_favorite_apps(ModelRc::new(VecModel::from(favourites)));
         window.set_page_count(self.page_count());
     }
 
@@ -256,6 +303,9 @@ pub fn run_folio(fullscreen: bool) -> Result<(), Box<dyn std::error::Error>> {
     let mut state = FolioState {
         layout: load_layout(),
         apps: applications.clone(),
+        placed_model: Rc::new(VecModel::default()),
+        favourites_model: Rc::new(VecModel::default()),
+        models_bound: std::cell::Cell::new(false),
     };
     state.prune();
     let state = Rc::new(RefCell::new(state));
