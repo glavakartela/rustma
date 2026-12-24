@@ -1,0 +1,814 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// KDE Connect - Native Rust + Slint KDE Desktop and Mobile Client
+import { Theme } from "Theme.slint";
+export { Theme }
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    PlaceholderMessage,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "VirtualKeyboard.slint";
+
+export struct DeviceRow {
+    id: string,
+    name: string,
+    device-type: string,
+    status-text: string,
+    battery-text: string,
+    has-battery: bool,
+    battery-charge: int,
+    is-reachable: bool,
+    is-paired: bool,
+    is-pair-requested: bool,
+    is-lan-only: bool,
+    selected: bool,
+    icon: image,
+}
+
+component StatusBadge inherits Rectangle {
+    in property <string> label;
+    in property <color> accent: Theme.highlight;
+
+    height: 20px;
+    border-radius: 4px;
+    background: root.accent.transparentize(0.84);
+    border-width: 1px;
+    border-color: root.accent.transparentize(0.45);
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.label;
+            color: root.accent;
+            font-size: 10.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component DeviceListCard inherits Rectangle {
+    in property <DeviceRow> dev;
+    in property <image> battery-icon;
+    callback clicked();
+
+    height: 66px;
+    border-radius: Theme.corner-radius;
+    background: root.dev.selected ? Theme.highlight-soft
+        : ta.pressed ? Theme.button-pressed
+        : ta.has-hover ? Theme.button-hover
+        : Theme.card-bg;
+    border-width: 1px;
+    border-color: root.dev.selected ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 10px;
+
+        Rectangle {
+            width: 38px;
+            height: 38px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.corner-radius;
+            background: root.dev.is-reachable ? Theme.highlight-soft : Theme.button-bg;
+            border-width: 1px;
+            border-color: root.dev.is-reachable ? Theme.highlight.transparentize(0.4) : Theme.border;
+
+            Image {
+                source: root.dev.icon;
+                width: 22px;
+                height: 22px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                colorize: root.dev.is-reachable ? Theme.highlight : Theme.disabled-text;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.dev.name;
+                    color: Theme.text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                if root.dev.has-battery : HorizontalLayout {
+                    spacing: 3px;
+                    Image {
+                        source: root.battery-icon;
+                        width: 14px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: root.dev.battery-charge <= 15 ? Theme.negative
+                            : root.dev.battery-charge <= 30 ? Theme.warning
+                            : Theme.positive;
+                    }
+                    Text {
+                        text: root.dev.battery-charge + "%";
+                        color: Theme.secondary-text;
+                        font-size: 11px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.dev.device-type + " · " + root.dev.status-text;
+                    color: root.dev.is-reachable ? Theme.secondary-text : Theme.disabled-text;
+                    font-size: 11.5px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                StatusBadge {
+                    label: root.dev.is-lan-only ? "LAN"
+                        : root.dev.is-paired ? (root.dev.is-reachable ? "Connected" : "Paired")
+                        : root.dev.is-pair-requested ? "Pending"
+                        : "Unpaired";
+                    accent: root.dev.is-lan-only ? Theme.warning
+                        : (root.dev.is-paired && root.dev.is-reachable) ? Theme.positive
+                        : root.dev.is-pair-requested ? Theme.warning
+                        : Theme.disabled-text;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Main inherits Window {
+    title: "KDE Connect";
+    preferred-width: 820px;
+    preferred-height: 600px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    private property <bool> is-wide: root.width >= 660px;
+
+    // Icons
+    in property <image> ic-app;
+    in property <image> ic-refresh;
+    in property <image> ic-back;
+    in property <image> ic-phone;
+    in property <image> ic-tablet;
+    in property <image> ic-laptop;
+    in property <image> ic-desktop;
+    in property <image> ic-battery;
+    in property <image> ic-ping;
+    in property <image> ic-ring;
+    in property <image> ic-clipboard;
+    in property <image> ic-share;
+    in property <image> ic-sftp;
+    in property <image> ic-prev;
+    in property <image> ic-play;
+    in property <image> ic-pause;
+    in property <image> ic-next;
+    in property <image> ic-stop;
+    in property <image> ic-warning;
+    in property <image> ic-pair;
+    in property <image> ic-unpair;
+
+    // Global daemon & list state
+    in property <bool> daemon-running: false;
+    in property <bool> refreshing: false;
+    in property <string> local-host-name: "This Device";
+    in property <string> header-subtitle: "Checking KDE Connect daemon...";
+    in property <[DeviceRow]> devices: [];
+
+    // Status banner
+    in property <string> banner-message: "";
+    in property <int> banner-type: 0;
+
+    // Selected device details
+    in property <bool> has-selection: false;
+    in property <string> sel-id: "";
+    in property <string> sel-name: "";
+    in property <string> sel-type: "";
+    in property <image> sel-icon;
+    in property <string> sel-status: "";
+    in property <bool> sel-reachable: false;
+    in property <bool> sel-paired: false;
+    in property <bool> sel-pair-requested: false;
+    in property <bool> sel-pair-requested-by-peer: false;
+    in property <bool> sel-is-lan-only: false;
+    in property <int> sel-battery: -1;
+    in property <bool> sel-battery-charging: false;
+    in property <string> sel-battery-text: "No battery data";
+    in property <string> sel-mpris-player: "Remote Media Player";
+    in property <string> sel-mpris-now-playing: "";
+    in property <bool> sel-mpris-playing: false;
+    in property <string> sel-sftp-text: "";
+
+    // Interactive UI state
+    in-out property <bool> mobile-show-detail: false;
+    in-out property <string> share-input: "";
+    in-out property <bool> keyboard-open: false;
+
+    // Callbacks
+    callback refresh-devices();
+    callback start-daemon();
+    callback select-device(string);
+    callback pair-device();
+    callback unpair-device();
+    callback ping-device();
+    callback ring-device();
+    callback send-clipboard();
+    callback share-target(string);
+    callback media-action(string);
+    callback mount-sftp();
+    callback dismiss-banner();
+    callback kb-key-pressed(string);
+
+    private property <bool> can-use-plugins: root.daemon-running && root.sel-reachable && root.sel-paired && !root.sel-is-lan-only;
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+
+                if (!root.is-wide && root.mobile-show-detail && root.has-selection) : BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-back;
+                    clicked => {
+                        root.mobile-show-detail = false;
+                        root.keyboard-open = false;
+                    }
+                }
+
+                if (root.is-wide || !root.mobile-show-detail || !root.has-selection) : Image {
+                    source: root.ic-app;
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.highlight;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 0px;
+
+                    Text {
+                        text: (!root.is-wide && root.mobile-show-detail && root.has-selection)
+                            ? root.sel-name
+                            : "KDE Connect";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: (!root.is-wide && root.mobile-show-detail && root.has-selection)
+                            ? root.sel-status
+                            : root.header-subtitle;
+                        color: Theme.disabled-text;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                if root.is-wide : StatusBadge {
+                    y: (parent.height - self.height) / 2;
+                    label: root.daemon-running ? ("Host: " + root.local-host-name) : "Daemon Stopped";
+                    accent: root.daemon-running ? Theme.positive : Theme.warning;
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-refresh;
+                    active: root.refreshing;
+                    clicked => { root.refresh-devices(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Daemon Not Running Status Banner with Start Button
+        if !root.daemon-running : Rectangle {
+            height: daemon-row.preferred-height + 16px;
+            background: Theme.window-bg;
+
+            Rectangle {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                border-radius: Theme.corner-radius;
+                background: Theme.card-bg;
+                border-width: 1px;
+                border-color: Theme.warning;
+
+                daemon-row := HorizontalLayout {
+                    padding: 10px;
+                    spacing: 10px;
+
+                    Image {
+                        source: root.ic-warning;
+                        width: 20px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Theme.warning;
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        alignment: center;
+
+                        Text {
+                            text: "KDE Connect daemon (kdeconnectd) is not running";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: "Using LAN UDP port 1716 discovery fallback. Start kdeconnectd for pairing and remote plugins.";
+                            color: Theme.secondary-text;
+                            font-size: 11.5px;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    BreezeButton {
+                        height: 34px;
+                        y: (parent.height - self.height) / 2;
+                        text: "Start kdeconnectd";
+                        primary: true;
+                        clicked => { root.start-daemon(); }
+                    }
+                }
+            }
+        }
+
+        // Action Feedback InlineMessage
+        InlineMessage {
+            text: root.banner-message;
+            icon: root.ic-warning;
+            message-type: root.banner-type;
+            shown: root.banner-message != "";
+            dismissed => { root.dismiss-banner(); }
+        }
+
+        // Main Adaptive Split / Stacked Content Area
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            // Left Sidebar / Mobile Device List
+            if (root.is-wide || !root.mobile-show-detail || !root.has-selection) : Rectangle {
+                preferred-width: root.is-wide ? 280px : 0px;
+                max-width: root.is-wide ? 280px : 10000px;
+                horizontal-stretch: root.is-wide ? 0 : 1;
+                background: Theme.view-bg;
+
+                if root.devices.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.ic-phone;
+                    title: "No devices found";
+                    subtitle: root.daemon-running
+                        ? "Ensure KDE Connect is open on your phone or tablet on the same Wi-Fi network."
+                        : "Start kdeconnectd or press Refresh to broadcast a LAN UDP 1716 discovery packet.";
+                    action-text: "Refresh Devices";
+                    action-icon: root.ic-refresh;
+                    action-clicked => { root.refresh-devices(); }
+                }
+
+                if root.devices.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: dev-list.preferred-height + 16px;
+
+                    dev-list := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "DEVICES (" + root.devices.length + ")";
+                            color: Theme.disabled-text;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                        }
+
+                        for dev in root.devices : DeviceListCard {
+                            dev: dev;
+                            battery-icon: root.ic-battery;
+                            clicked => { root.select-device(dev.id); }
+                        }
+                    }
+                }
+            }
+
+            // Vertical divider in wide split mode
+            if root.is-wide : Rectangle {
+                width: 1px;
+                background: Theme.separator;
+            }
+
+            // Right Detail Panel / Mobile Detail View
+            if (root.is-wide || (root.mobile-show-detail && root.has-selection)) : Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.window-bg;
+
+                if !root.has-selection : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.ic-app;
+                    title: "Select a device";
+                    subtitle: "Choose a paired or nearby device from the list to inspect battery status and run remote actions.";
+                }
+
+                if root.has-selection : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: detail-col.preferred-height + 20px;
+
+                    detail-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 12px;
+                        spacing: 10px;
+
+                        // Device Summary & Pairing Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 12px;
+
+                                    Rectangle {
+                                        width: 46px;
+                                        height: 46px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: Theme.corner-radius;
+                                        background: root.sel-reachable ? Theme.highlight-soft : Theme.button-bg;
+                                        border-width: 1px;
+                                        border-color: root.sel-reachable ? Theme.highlight : Theme.border;
+
+                                        Image {
+                                            source: root.sel-icon;
+                                            width: 26px;
+                                            height: 26px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: root.sel-reachable ? Theme.highlight : Theme.disabled-text;
+                                        }
+                                    }
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 3px;
+
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: root.sel-name;
+                                                color: Theme.text;
+                                                font-size: 16px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            StatusBadge {
+                                                label: root.sel-type;
+                                                accent: Theme.highlight;
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.sel-status;
+                                            color: root.sel-reachable ? Theme.secondary-text : Theme.disabled-text;
+                                            font-size: 12px;
+                                            overflow: elide;
+                                        }
+
+                                        Text {
+                                            text: "ID: " + root.sel-id;
+                                            color: Theme.disabled-text;
+                                            font-family: "monospace";
+                                            font-size: 10.5px;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+
+                                FormSeparator {}
+
+                                // Battery & Pairing Row
+                                HorizontalLayout {
+                                    spacing: 10px;
+
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 4px;
+                                        alignment: center;
+
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Image {
+                                                source: root.ic-battery;
+                                                width: 16px;
+                                                height: 16px;
+                                                y: (parent.height - self.height) / 2;
+                                                colorize: root.sel-battery < 0 ? Theme.disabled-text
+                                                    : root.sel-battery <= 15 ? Theme.negative
+                                                    : root.sel-battery <= 30 ? Theme.warning
+                                                    : Theme.positive;
+                                            }
+                                            Text {
+                                                text: "Battery: " + root.sel-battery-text;
+                                                color: root.sel-battery >= 0 ? Theme.text : Theme.disabled-text;
+                                                font-size: 12.5px;
+                                                font-weight: 500;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            height: 6px;
+                                            border-radius: 3px;
+                                            background: Theme.view-bg;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            clip: true;
+
+                                            Rectangle {
+                                                x: 0px;
+                                                y: 0px;
+                                                height: parent.height;
+                                                width: root.sel-battery >= 0
+                                                    ? parent.width * max(0.0, min(1.0, root.sel-battery / 100.0))
+                                                    : 0px;
+                                                background: root.sel-battery <= 15 ? Theme.negative
+                                                    : root.sel-battery <= 30 ? Theme.warning
+                                                    : Theme.positive;
+                                                animate width { duration: 220ms; }
+                                            }
+                                        }
+                                    }
+
+                                    if !root.sel-paired : BreezeButton {
+                                        height: 34px;
+                                        y: (parent.height - self.height) / 2;
+                                        text: root.sel-pair-requested-by-peer ? "Accept Pair" : "Pair";
+                                        icon: root.ic-pair;
+                                        primary: true;
+                                        enabled: root.sel-reachable;
+                                        clicked => { root.pair-device(); }
+                                    }
+
+                                    if root.sel-paired : BreezeButton {
+                                        height: 34px;
+                                        y: (parent.height - self.height) / 2;
+                                        text: "Unpair";
+                                        icon: root.ic-unpair;
+                                        destructive: true;
+                                        enabled: root.daemon-running && !root.sel-is-lan-only;
+                                        clicked => { root.unpair-device(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick Actions Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                Text {
+                                    text: "Device Actions";
+                                    color: Theme.text;
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Send Ping";
+                                        icon: root.ic-ping;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.ping-device(); }
+                                    }
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Ring Phone";
+                                        icon: root.ic-ring;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.ring-device(); }
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Send Clipboard";
+                                        icon: root.ic-clipboard;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.send-clipboard(); }
+                                    }
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Browse SFTP";
+                                        icon: root.ic-sftp;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.mount-sftp(); }
+                                    }
+                                }
+
+                                if root.sel-sftp-text != "" : Text {
+                                    text: root.sel-sftp-text;
+                                    color: Theme.secondary-text;
+                                    font-family: "monospace";
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+
+                        // Share URL or Local File Path Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+
+                                Text {
+                                    text: "Share URL or File";
+                                    color: Theme.text;
+                                    font-size: 13.5px;
+                                    font-weight: 600;
+                                }
+
+                                Text {
+                                    text: "Enter a web URL (https://...) or local file path (/home/...) to push to this device.";
+                                    color: Theme.disabled-text;
+                                    font-size: 11.5px;
+                                    wrap: word-wrap;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    BreezeInputBox {
+                                        horizontal-stretch: 1;
+                                        text <=> root.share-input;
+                                        placeholder: "https://kde.org or /home/user/file.pdf";
+                                        leading-icon: root.ic-share;
+                                        active: root.keyboard-open;
+                                        tapped => { root.keyboard-open = true; }
+                                        accepted(val) => { root.share-target(val); }
+                                    }
+
+                                    BreezeButton {
+                                        text: "Share";
+                                        icon: root.ic-share;
+                                        primary: true;
+                                        enabled: root.can-use-plugins && root.share-input != "";
+                                        clicked => { root.share-target(root.share-input); }
+                                    }
+                                }
+                            }
+                        }
+
+                        // MPRIS Media Remote Card
+                        FormCard {
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "Media Remote";
+                                        color: Theme.text;
+                                        font-size: 13.5px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                    StatusBadge {
+                                        label: root.sel-mpris-playing ? "Playing" : "Idle";
+                                        accent: root.sel-mpris-playing ? Theme.positive : Theme.disabled-text;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text {
+                                        text: root.sel-mpris-player;
+                                        color: Theme.secondary-text;
+                                        font-size: 12px;
+                                        font-weight: 500;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.sel-mpris-now-playing;
+                                        color: Theme.disabled-text;
+                                        font-size: 11.5px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Prev";
+                                        icon: root.ic-prev;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.media-action("Previous"); }
+                                    }
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: root.sel-mpris-playing ? "Pause" : "Play";
+                                        icon: root.sel-mpris-playing ? root.ic-pause : root.ic-play;
+                                        primary: root.can-use-plugins;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.media-action("PlayPause"); }
+                                    }
+                                    BreezeButton {
+                                        horizontal-stretch: 1;
+                                        text: "Next";
+                                        icon: root.ic-next;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.media-action("Next"); }
+                                    }
+                                    BreezeButton {
+                                        text: "Stop";
+                                        icon: root.ic-stop;
+                                        enabled: root.can-use-plugins;
+                                        clicked => { root.media-action("Stop"); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Embedded VirtualKeyboard for mobile/touch input
+        if root.keyboard-open : VirtualKeyboard {
+            key-pressed(k) => { root.kb-key-pressed(k); }
+            hide-requested => { root.keyboard-open = false; }
+        }
+    }
+}

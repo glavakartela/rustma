@@ -1,0 +1,1067 @@
+// SPDX-FileCopyrightText: 2026 Kulesha Evgeniy <voovdop@gmail.com>
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+// KDE Partition Manager - Native Rust + Slint Linux Block Storage Client
+import { Theme } from "Theme.slint";
+export { Theme }
+import {
+    BreezeButton,
+    BreezeInputBox,
+    BreezeToolButton,
+    FormCard,
+    FormSeparator,
+    InlineMessage,
+    PlaceholderMessage,
+    SwitchIndicator,
+} from "Kirigami.slint";
+import { VirtualKeyboard } from "VirtualKeyboard.slint";
+
+export struct DiskRow {
+    path: string,
+    name: string,
+    model: string,
+    size-text: string,
+    transport: string,
+    removable: bool,
+    read-only: bool,
+    part-count: int,
+    selected: bool,
+    icon: image,
+}
+
+export struct BarSegment {
+    index: int,
+    label: string,
+    fstype: string,
+    size-text: string,
+    start-frac: float,
+    width-frac: float,
+    color: color,
+    selected: bool,
+}
+
+export struct LegendItem {
+    label: string,
+    color: color,
+}
+
+export struct PartitionRow {
+    index: int,
+    path: string,
+    name: string,
+    fstype: string,
+    fs-color: color,
+    label: string,
+    mountpoint: string,
+    is-mounted: bool,
+    is-protected: bool,
+    is-unallocated: bool,
+    part-type: string,
+    size-text: string,
+    uuid: string,
+    has-usage: bool,
+    usage-pct: float,
+    usage-text: string,
+    selected: bool,
+}
+
+component TagBadge inherits Rectangle {
+    in property <string> label;
+    in property <color> accent: Theme.highlight;
+
+    height: 20px;
+    border-radius: 4px;
+    background: root.accent.transparentize(0.84);
+    border-width: 1px;
+    border-color: root.accent.transparentize(0.42);
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        Text {
+            text: root.label;
+            color: root.accent;
+            font-size: 10.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component FsChoiceChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 30px;
+    border-radius: Theme.corner-radius;
+    background: root.selected ? Theme.highlight-soft
+        : ta.pressed ? Theme.button-pressed
+        : Theme.button-bg;
+    border-width: 1px;
+    border-color: root.selected ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.selected ? Theme.highlight : Theme.text;
+            font-size: 12px;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component DiskSelectorCard inherits Rectangle {
+    in property <DiskRow> disk;
+    callback clicked();
+
+    height: 68px;
+    border-radius: Theme.corner-radius;
+    background: root.disk.selected ? Theme.highlight-soft
+        : ta.pressed ? Theme.button-pressed
+        : ta.has-hover ? Theme.button-hover
+        : Theme.card-bg;
+    border-width: 1px;
+    border-color: root.disk.selected ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    HorizontalLayout {
+        padding: 9px;
+        spacing: 9px;
+
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.corner-radius;
+            background: root.disk.selected ? Theme.highlight.transparentize(0.8) : Theme.button-bg;
+            border-width: 1px;
+            border-color: root.disk.selected ? Theme.highlight : Theme.border;
+
+            Image {
+                source: root.disk.icon;
+                width: 20px;
+                height: 20px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                colorize: root.disk.selected ? Theme.highlight : Theme.secondary-text;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.disk.path;
+                    color: Theme.text;
+                    font-family: "monospace";
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: root.disk.size-text;
+                    color: Theme.highlight;
+                    font-size: 12px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 5px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.disk.model;
+                    color: Theme.secondary-text;
+                    font-size: 11px;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                TagBadge {
+                    label: root.disk.transport;
+                    accent: Theme.highlight;
+                }
+                if root.disk.removable : TagBadge {
+                    label: "Removable";
+                    accent: Theme.positive;
+                }
+                if root.disk.read-only : TagBadge {
+                    label: "RO";
+                    accent: Theme.warning;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component PartitionListRow inherits Rectangle {
+    in property <PartitionRow> part;
+    in property <image> lock-icon;
+    callback clicked();
+
+    min-height: 76px;
+    border-radius: Theme.corner-radius;
+    background: root.part.selected ? Theme.highlight-soft
+        : ta.pressed ? Theme.button-pressed
+        : ta.has-hover ? Theme.button-hover
+        : Theme.card-bg;
+    border-width: 1px;
+    border-color: root.part.selected ? Theme.highlight : Theme.border;
+    animate background, border-color { duration: Theme.press-duration; }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+
+        // Top line: FS swatch + path + FS badge + lock + size
+        HorizontalLayout {
+            spacing: 8px;
+
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 2px;
+                background: root.part.fs-color;
+            }
+
+            Text {
+                text: root.part.path;
+                color: Theme.text;
+                font-family: "monospace";
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            TagBadge {
+                y: (parent.height - self.height) / 2;
+                label: root.part.fstype;
+                accent: root.part.fs-color;
+            }
+
+            if root.part.is-protected : HorizontalLayout {
+                spacing: 3px;
+                Image {
+                    source: root.lock-icon;
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.warning;
+                }
+                Text {
+                    text: "System";
+                    color: Theme.warning;
+                    font-size: 10.5px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Text {
+                text: root.part.size-text;
+                color: Theme.text;
+                font-size: 12.5px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+
+        // Middle line: Label, Mountpoint, Partition Type
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                text: "Label: " + root.part.label;
+                color: Theme.secondary-text;
+                font-size: 11.5px;
+                overflow: elide;
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: "Mount: " + root.part.mountpoint;
+                color: root.part.is-mounted ? Theme.positive : Theme.disabled-text;
+                font-family: root.part.is-mounted ? "monospace" : "Noto Sans";
+                font-size: 11.5px;
+                overflow: elide;
+            }
+
+            if root.part.part-type != "" : Text {
+                text: root.part.part-type;
+                color: Theme.disabled-text;
+                font-size: 11px;
+                overflow: elide;
+            }
+        }
+
+        // Usage bar when fsuse% is available
+        if root.part.has-usage : HorizontalLayout {
+            spacing: 8px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                height: 6px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 3px;
+                background: Theme.view-bg;
+                border-width: 1px;
+                border-color: Theme.border;
+                clip: true;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    height: parent.height;
+                    width: parent.width * max(0.0, min(1.0, root.part.usage-pct / 100.0));
+                    background: root.part.usage-pct >= 90 ? Theme.negative
+                        : root.part.usage-pct >= 75 ? Theme.warning
+                        : root.part.fs-color;
+                }
+            }
+
+            Text {
+                text: root.part.usage-text;
+                color: Theme.secondary-text;
+                font-size: 10.5px;
+                vertical-alignment: center;
+            }
+        }
+
+        // UUID row
+        if root.part.uuid != "" : Text {
+            text: "UUID: " + root.part.uuid;
+            color: Theme.disabled-text;
+            font-family: "monospace";
+            font-size: 10.5px;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Main inherits Window {
+    title: "KDE Partition Manager";
+    preferred-width: 960px;
+    preferred-height: 660px;
+    background: Theme.window-bg;
+    default-font-family: "Noto Sans";
+
+    private property <bool> is-wide: root.width >= 760px;
+
+    // Icons
+    in property <image> ic-app;
+    in property <image> ic-disk;
+    in property <image> ic-usb;
+    in property <image> ic-refresh;
+    in property <image> ic-mount;
+    in property <image> ic-unmount;
+    in property <image> ic-check;
+    in property <image> ic-label;
+    in property <image> ic-format;
+    in property <image> ic-lock;
+    in property <image> ic-warning;
+
+    // Header & status
+    in property <string> header-subtitle: "Scanning block devices...";
+    in property <string> banner-message: "";
+    in property <int> banner-type: 0;
+
+    // Disk list & selected disk
+    in property <[DiskRow]> disks: [];
+    in property <bool> has-disk: false;
+    in property <string> sel-disk-path: "";
+    in property <string> sel-disk-model: "";
+    in property <string> sel-disk-size: "";
+    in property <string> sel-disk-transport: "";
+    in property <bool> sel-disk-removable: false;
+    in property <bool> sel-disk-readonly: false;
+
+    // Visual partition bar & legend
+    in property <[BarSegment]> bar-segments: [];
+    in property <[LegendItem]> legend-items: [];
+
+    // Partitions & selected partition action state
+    in property <[PartitionRow]> partitions: [];
+    in property <bool> has-partition: false;
+    in property <string> sel-part-path: "";
+    in property <string> sel-part-fs: "";
+    in property <string> sel-part-label: "";
+    in property <string> sel-part-size: "";
+    in property <string> sel-part-mountpoint: "";
+    in property <bool> sel-part-mounted: false;
+    in property <bool> sel-part-unallocated: false;
+    in property <bool> sel-part-protected: false;
+    in property <string> sel-part-lock-reason: "";
+
+    in property <bool> can-mount: false;
+    in property <bool> can-unmount: false;
+    in property <bool> can-fsck: false;
+    in property <bool> can-label: false;
+    in property <bool> can-format: false;
+
+    // Label dialog state
+    in-out property <bool> label-dialog-open: false;
+    in-out property <string> label-input: "";
+
+    // Format confirmation dialog state
+    in-out property <bool> format-dialog-open: false;
+    in-out property <string> format-fs-choice: "ext4";
+    in-out property <string> format-label-input: "";
+    in-out property <bool> format-confirm-checked: false;
+
+    // Virtual keyboard
+    in-out property <bool> keyboard-open: false;
+
+    // Callbacks
+    callback refresh-devices();
+    callback select-disk(string);
+    callback select-partition(int);
+    callback mount-selected();
+    callback unmount-selected();
+    callback check-fs-selected();
+    callback open-label-dialog();
+    callback confirm-label(string);
+    callback open-format-dialog();
+    callback confirm-format(string, string);
+    callback dismiss-banner();
+    callback kb-key-pressed(string);
+
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Kirigami Application Header
+        Rectangle {
+            height: Theme.header-height;
+            background: Theme.header-bg;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 8px;
+
+                Image {
+                    source: root.ic-app;
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Theme.highlight;
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 0px;
+
+                    Text {
+                        text: "KDE Partition Manager";
+                        color: Theme.text;
+                        font-size: 16px;
+                        font-weight: 600;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.header-subtitle;
+                        color: Theme.disabled-text;
+                        font-size: 11px;
+                        overflow: elide;
+                    }
+                }
+
+                BreezeToolButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.ic-refresh;
+                    clicked => { root.refresh-devices(); }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Action Feedback Banner
+        InlineMessage {
+            text: root.banner-message;
+            icon: root.ic-warning;
+            message-type: root.banner-type;
+            shown: root.banner-message != "";
+            dismissed => { root.dismiss-banner(); }
+        }
+
+        // Narrow/mobile compact disk selector strip
+        if (!root.is-wide && root.disks.length > 0) : Rectangle {
+            height: 84px;
+            background: Theme.view-bg;
+
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: mobile-disks-row.preferred-width + 16px;
+
+                mobile-disks-row := HorizontalLayout {
+                    padding: 8px;
+                    spacing: 8px;
+
+                    for d in root.disks : DiskSelectorCard {
+                        width: 240px;
+                        disk: d;
+                        clicked => { root.select-disk(d.path); }
+                    }
+                }
+            }
+
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.separator;
+            }
+        }
+
+        // Main Split Content
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            // Wide mode left Disk Selector Sidebar
+            if root.is-wide : Rectangle {
+                width: 286px;
+                background: Theme.view-bg;
+
+                if root.disks.length == 0 : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.ic-disk;
+                    title: "No disks found";
+                    subtitle: "Press Refresh to rescan Linux block devices.";
+                    action-text: "Rescan";
+                    action-icon: root.ic-refresh;
+                    action-clicked => { root.refresh-devices(); }
+                }
+
+                if root.disks.length > 0 : Flickable {
+                    width: parent.width;
+                    height: parent.height;
+                    content-height: sidebar-col.preferred-height + 16px;
+
+                    sidebar-col := VerticalLayout {
+                        width: parent.width;
+                        padding: 10px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "STORAGE DEVICES (" + root.disks.length + ")";
+                            color: Theme.disabled-text;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                        }
+
+                        for d in root.disks : DiskSelectorCard {
+                            disk: d;
+                            clicked => { root.select-disk(d.path); }
+                        }
+                    }
+                }
+            }
+
+            if root.is-wide : Rectangle {
+                width: 1px;
+                background: Theme.separator;
+            }
+
+            // Right Detail Area: Visual Bar + Partition Table + Action Bar
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.window-bg;
+
+                if !root.has-disk : PlaceholderMessage {
+                    width: parent.width;
+                    height: parent.height;
+                    icon: root.ic-app;
+                    title: "No storage device selected";
+                    subtitle: "Select a block device to inspect its partition layout and filesystems.";
+                }
+
+                if root.has-disk : VerticalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    Flickable {
+                        vertical-stretch: 1;
+                        width: parent.width;
+                        content-height: right-col.preferred-height + 20px;
+
+                        right-col := VerticalLayout {
+                            width: parent.width;
+                            padding: 12px;
+                            spacing: 10px;
+
+                            // Disk Header + Color-Coded Horizontal Visual Partition Bar Card
+                            FormCard {
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 10px;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 2px;
+                                            Text {
+                                                text: root.sel-disk-path + "  " + root.sel-disk-model;
+                                                color: Theme.text;
+                                                font-size: 14.5px;
+                                                font-weight: 600;
+                                                overflow: elide;
+                                            }
+                                            Text {
+                                                text: "Capacity: " + root.sel-disk-size + " · Transport: " + root.sel-disk-transport;
+                                                color: Theme.secondary-text;
+                                                font-size: 11.5px;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        if root.sel-disk-removable : TagBadge {
+                                            y: (parent.height - self.height) / 2;
+                                            label: "Removable";
+                                            accent: Theme.positive;
+                                        }
+                                        if root.sel-disk-readonly : TagBadge {
+                                            y: (parent.height - self.height) / 2;
+                                            label: "Read-Only";
+                                            accent: Theme.warning;
+                                        }
+                                    }
+
+                                    // Horizontal Color-Coded Visual Partition Bar
+                                    Rectangle {
+                                        height: 44px;
+                                        border-radius: Theme.corner-radius;
+                                        background: Theme.view-bg;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        clip: true;
+
+                                        for seg in root.bar-segments : Rectangle {
+                                            x: parent.width * seg.start-frac + 1px;
+                                            y: 2px;
+                                            width: max(3px, parent.width * seg.width-frac - 2px);
+                                            height: parent.height - 4px;
+                                            border-radius: 3px;
+                                            background: seg.selected ? seg.color : seg.color.transparentize(0.22);
+                                            border-width: seg.selected ? 2px : 1px;
+                                            border-color: seg.selected ? Theme.text : seg.color;
+                                            clip: true;
+
+                                            if self.width >= 58px : VerticalLayout {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                padding-left: 5px;
+                                                padding-right: 5px;
+                                                alignment: center;
+                                                spacing: 0px;
+
+                                                Text {
+                                                    text: seg.label;
+                                                    color: #ffffff;
+                                                    font-size: 10.5px;
+                                                    font-weight: 600;
+                                                    horizontal-alignment: center;
+                                                    overflow: elide;
+                                                }
+                                                Text {
+                                                    text: seg.fstype + " · " + seg.size-text;
+                                                    color: #ffffffcc;
+                                                    font-size: 9.5px;
+                                                    horizontal-alignment: center;
+                                                    overflow: elide;
+                                                }
+                                            }
+
+                                            TouchArea {
+                                                clicked => { root.select-partition(seg.index); }
+                                            }
+                                        }
+                                    }
+
+                                    // Color Legend
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        alignment: start;
+
+                                        for item in root.legend-items : HorizontalLayout {
+                                            spacing: 5px;
+                                            Rectangle {
+                                                width: 10px;
+                                                height: 10px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 2px;
+                                                background: item.color;
+                                            }
+                                            Text {
+                                                text: item.label;
+                                                color: Theme.secondary-text;
+                                                font-size: 11px;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Protected system partition notice when selected
+                            if (root.has-partition && root.sel-part-protected) : Rectangle {
+                                height: lock-notice-row.preferred-height + 14px;
+                                border-radius: Theme.corner-radius;
+                                background: Theme.warning.transparentize(0.88);
+                                border-width: 1px;
+                                border-color: Theme.warning.transparentize(0.35);
+
+                                lock-notice-row := HorizontalLayout {
+                                    padding: 8px;
+                                    spacing: 8px;
+                                    Image {
+                                        source: root.ic-lock;
+                                        width: 16px;
+                                        height: 16px;
+                                        y: (parent.height - self.height) / 2;
+                                        colorize: Theme.warning;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.sel-part-lock-reason;
+                                        color: Theme.text;
+                                        font-size: 12px;
+                                        wrap: word-wrap;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // Detailed Partition List
+                            Text {
+                                text: "PARTITIONS (" + root.partitions.length + ")";
+                                color: Theme.disabled-text;
+                                font-size: 10.5px;
+                                font-weight: 600;
+                            }
+
+                            for p in root.partitions : PartitionListRow {
+                                part: p;
+                                lock-icon: root.ic-lock;
+                                clicked => { root.select-partition(p.index); }
+                            }
+                        }
+                    }
+
+                    // Bottom Action Bar for Selected Partition
+                    if root.has-partition : Rectangle {
+                        height: action-col.preferred-height + 16px;
+                        background: Theme.header-bg;
+
+                        Rectangle {
+                            y: 0px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.separator;
+                        }
+
+                        action-col := VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: "Selected: " + root.sel-part-path + " (" + root.sel-part-fs + ", " + root.sel-part-size + ")";
+                                    color: Theme.secondary-text;
+                                    font-family: "monospace";
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 6px;
+
+                                if !root.sel-part-mounted : BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Mount";
+                                    icon: root.ic-mount;
+                                    enabled: root.can-mount;
+                                    clicked => { root.mount-selected(); }
+                                }
+
+                                if root.sel-part-mounted : BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Unmount";
+                                    icon: root.ic-unmount;
+                                    enabled: root.can-unmount;
+                                    clicked => { root.unmount-selected(); }
+                                }
+
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Check FS";
+                                    icon: root.ic-check;
+                                    enabled: root.can-fsck;
+                                    clicked => { root.check-fs-selected(); }
+                                }
+
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: "Label";
+                                    icon: root.ic-label;
+                                    enabled: root.can-label;
+                                    clicked => { root.open-label-dialog(); }
+                                }
+
+                                BreezeButton {
+                                    horizontal-stretch: 1;
+                                    text: root.sel-part-protected ? "Locked" : "Format";
+                                    icon: root.sel-part-protected ? root.ic-lock : root.ic-format;
+                                    destructive: !root.sel-part-protected;
+                                    enabled: root.can-format;
+                                    clicked => { root.open-format-dialog(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // VirtualKeyboard for touch label editing
+        if root.keyboard-open : VirtualKeyboard {
+            key-pressed(k) => { root.kb-key-pressed(k); }
+            hide-requested => { root.keyboard-open = false; }
+        }
+    }
+
+    // Modal Dialog: Edit Partition Label
+    if root.label-dialog-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000088;
+
+        TouchArea {
+            clicked => {
+                root.label-dialog-open = false;
+                root.keyboard-open = false;
+            }
+        }
+
+        FormCard {
+            width: min(parent.width - 32px, 420px);
+            height: label-dlg-col.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            TouchArea {}
+
+            label-dlg-col := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                Text {
+                    text: "Set Filesystem Label";
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: "Target partition: " + root.sel-part-path + " (" + root.sel-part-fs + ")";
+                    color: Theme.secondary-text;
+                    font-family: "monospace";
+                    font-size: 12px;
+                }
+
+                BreezeInputBox {
+                    text <=> root.label-input;
+                    placeholder: "Enter new label (max 32 chars)";
+                    active: root.keyboard-open;
+                    tapped => { root.keyboard-open = true; }
+                    accepted(val) => { root.confirm-label(val); }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.label-dialog-open = false;
+                            root.keyboard-open = false;
+                        }
+                    }
+                    BreezeButton {
+                        text: "Apply Label";
+                        primary: true;
+                        clicked => { root.confirm-label(root.label-input); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Modal Dialog: Format Partition with Explicit Safety Confirmation
+    if root.format-dialog-open : Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: #00000099;
+
+        TouchArea {
+            clicked => {
+                root.format-dialog-open = false;
+                root.keyboard-open = false;
+            }
+        }
+
+        FormCard {
+            width: min(parent.width - 28px, 460px);
+            height: fmt-dlg-col.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+
+            TouchArea {}
+
+            fmt-dlg-col := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Image {
+                        source: root.ic-warning;
+                        width: 20px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        colorize: Theme.negative;
+                    }
+                    Text {
+                        text: "Format Partition";
+                        color: Theme.text;
+                        font-size: 15.5px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    height: warn-txt.preferred-height + 16px;
+                    border-radius: Theme.corner-radius;
+                    background: Theme.negative.transparentize(0.86);
+                    border-width: 1px;
+                    border-color: Theme.negative.transparentize(0.35);
+
+                    warn-txt := Text {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 20px;
+                        text: "All data on " + root.sel-part-path + " (" + root.sel-part-size + ") will be permanently erased. Privilege escalation via pkexec will be requested.";
+                        color: Theme.text;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Text {
+                    text: "Target Filesystem";
+                    color: Theme.secondary-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    FsChoiceChip { horizontal-stretch: 1; label: "ext4"; selected: root.format-fs-choice == "ext4"; clicked => { root.format-fs-choice = "ext4"; } }
+                    FsChoiceChip { horizontal-stretch: 1; label: "btrfs"; selected: root.format-fs-choice == "btrfs"; clicked => { root.format-fs-choice = "btrfs"; } }
+                    FsChoiceChip { horizontal-stretch: 1; label: "vfat"; selected: root.format-fs-choice == "vfat"; clicked => { root.format-fs-choice = "vfat"; } }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    FsChoiceChip { horizontal-stretch: 1; label: "xfs"; selected: root.format-fs-choice == "xfs"; clicked => { root.format-fs-choice = "xfs"; } }
+                    FsChoiceChip { horizontal-stretch: 1; label: "ntfs"; selected: root.format-fs-choice == "ntfs"; clicked => { root.format-fs-choice = "ntfs"; } }
+                    FsChoiceChip { horizontal-stretch: 1; label: "swap"; selected: root.format-fs-choice == "swap"; clicked => { root.format-fs-choice = "swap"; } }
+                }
+
+                BreezeInputBox {
+                    text <=> root.format-label-input;
+                    placeholder: "Optional volume label";
+                    active: root.keyboard-open;
+                    tapped => { root.keyboard-open = true; }
+                }
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    SwitchIndicator {
+                        y: (parent.height - self.height) / 2;
+                        checked <=> root.format-confirm-checked;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "I confirm erasing " + root.sel-part-path + " and creating a new " + root.format-fs-choice + " filesystem.";
+                        color: Theme.text;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    BreezeButton {
+                        text: "Cancel";
+                        clicked => {
+                            root.format-dialog-open = false;
+                            root.keyboard-open = false;
+                        }
+                    }
+                    BreezeButton {
+                        text: "Format Partition";
+                        icon: root.ic-format;
+                        destructive: true;
+                        enabled: root.format-confirm-checked && !root.sel-part-protected;
+                        clicked => {
+                            root.confirm-format(root.format-fs-choice, root.format-label-input);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
