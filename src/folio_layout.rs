@@ -298,6 +298,8 @@ impl FolioLayout {
 
     /// Builds a clean default homescreen & favourites layout populated with installed
     /// Rustma apps (used only when the user has not customized their layout yet).
+    /// Stock Rustma apps (RustSMS, RustPhone, RustCalc, etc.) are grouped into a
+    /// neat "System Apps" folder right on the main homescreen.
     pub fn default_rustma_layout(available_ids: &[String], grid_cols: i32, grid_rows: i32) -> Self {
         let has = |id: &str| available_ids.iter().any(|a| a == id);
         let cols = grid_cols.max(4);
@@ -306,9 +308,9 @@ impl FolioLayout {
         let dock_candidates = [
             "org.rustma.dialer.desktop",
             "org.rustma.spacebar.desktop",
+            "org.rustma.angelfish.desktop",
             "org.rustma.dolphin.desktop",
             "org.rustma.qmlkonsole.desktop",
-            "org.rustma.settings.desktop",
         ];
         let favourites: Vec<String> = dock_candidates
             .iter()
@@ -317,80 +319,76 @@ impl FolioLayout {
             .map(|id| (*id).to_owned())
             .collect();
 
-        let primary_apps = [
-            "org.rustma.kcalc.desktop",
-            "org.rustma.kclock.desktop",
-            "org.rustma.kweather.desktop",
-            "org.rustma.koko.desktop",
-            "org.rustma.marknote.desktop",
-            "org.rustma.kdeconnect.desktop",
-            "org.rustma.spectacle.desktop",
-            "org.rustma.haruna.desktop",
-            "org.rustma.kwrite.desktop",
-            "org.rustma.sysmon.desktop",
-            "org.rustma.partitionmanager.desktop",
-            "org.rustma.ark.desktop",
-        ];
-
         let mut layout = FolioLayout {
             favourites,
             placed: Vec::new(),
         };
 
-        let mut row = 0i32;
-        let mut col = 0i32;
-        let mut page = 0i32;
-        for id in primary_apps {
-            if !has(id) {
-                continue;
-            }
-            layout.placed.push(PlacedEntry {
-                storage_id: id.to_owned(),
-                page,
-                row,
-                column: col,
-                span_cols: 1,
-                span_rows: 1,
-                ..Default::default()
-            });
-            col += 1;
-            if col >= cols {
-                col = 0;
-                row += 1;
-                if row >= rows {
-                    row = 0;
-                    page += 1;
-                }
-            }
-        }
+        // Top-level everyday apps on Page 0 alongside the "System Apps" folder.
+        let top_level_apps = [
+            "org.rustma.angelfish.desktop",
+            "org.rustma.dolphin.desktop",
+            "org.rustma.qmlkonsole.desktop",
+            "org.rustma.settings.desktop",
+        ];
 
-        // Group remaining secondary Rustma tools into a neat "Tools" folder if present.
-        let folder_apps: Vec<String> = [
-            "org.rustma.editor.desktop",
-            "org.rustma.krecorder.desktop",
+        // Stock Rustma apps grouped cleanly into the "System Apps" folder on the homescreen.
+        let system_folder_apps: Vec<String> = [
+            "org.rustma.spacebar.desktop",
+            "org.rustma.dialer.desktop",
             "org.rustma.phonebook.desktop",
+            "org.rustma.kcalc.desktop",
+            "org.rustma.kclock.desktop",
+            "org.rustma.kweather.desktop",
+            "org.rustma.koko.desktop",
+            "org.rustma.marknote.desktop",
+            "org.rustma.kwrite.desktop",
             "org.rustma.files.desktop",
+            "org.rustma.ark.desktop",
+            "org.rustma.spectacle.desktop",
+            "org.rustma.haruna.desktop",
+            "org.rustma.krecorder.desktop",
+            "org.rustma.kdeconnect.desktop",
+            "org.rustma.partitionmanager.desktop",
+            "org.rustma.sysmon.desktop",
+            "org.rustma.editor.desktop",
         ]
         .iter()
         .filter(|id| has(id))
         .map(|id| (*id).to_owned())
         .collect();
 
-        if folder_apps.len() >= 2 {
+        if system_folder_apps.len() >= 2 {
             layout.placed.push(PlacedEntry {
                 is_folder: true,
-                name: "Tools".to_owned(),
-                apps: folder_apps,
-                page,
-                row,
-                column: col,
+                name: "System Apps".to_owned(),
+                apps: system_folder_apps,
+                page: 0,
+                row: 0,
+                column: 0,
+                span_cols: 2,
+                span_rows: 2,
+                ..Default::default()
+            });
+        } else if let Some(single) = system_folder_apps.into_iter().next() {
+            layout.placed.push(PlacedEntry {
+                storage_id: single,
+                page: 0,
+                row: 0,
+                column: 0,
                 span_cols: 1,
                 span_rows: 1,
                 ..Default::default()
             });
-        } else if let Some(single) = folder_apps.into_iter().next() {
+        }
+
+        for id in top_level_apps {
+            if !has(id) {
+                continue;
+            }
+            let (page, row, col) = layout.find_free_slot(0, 1, 1, cols, rows, None);
             layout.placed.push(PlacedEntry {
-                storage_id: single,
+                storage_id: id.to_owned(),
                 page,
                 row,
                 column: col,
@@ -675,9 +673,11 @@ mod tests {
     }
 
     #[test]
-    fn default_rustma_layout_places_installed_apps_and_tools_folder() {
+    fn default_rustma_layout_places_system_apps_folder_and_dock() {
         let ids: Vec<String> = [
             "org.rustma.dialer.desktop",
+            "org.rustma.spacebar.desktop",
+            "org.rustma.angelfish.desktop",
             "org.rustma.qmlkonsole.desktop",
             "org.rustma.dolphin.desktop",
             "org.rustma.kcalc.desktop",
@@ -690,8 +690,15 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         let layout = FolioLayout::default_rustma_layout(&ids, 4, 6);
-        assert_eq!(layout.favourites.len(), 3);
-        assert!(layout.placed.iter().any(|e| e.storage_id == "org.rustma.kdeconnect.desktop"));
-        assert!(layout.placed.iter().any(|e| e.is_folder && e.name == "Tools" && e.apps.len() == 2));
+        assert_eq!(layout.favourites.len(), 4);
+        assert!(layout.placed.iter().any(|e| e.storage_id == "org.rustma.angelfish.desktop"));
+        assert!(layout.placed.iter().any(|e| {
+            e.is_folder
+                && e.name == "System Apps"
+                && e.span_cols == 2
+                && e.span_rows == 2
+                && e.apps.iter().any(|a| a == "org.rustma.spacebar.desktop")
+                && e.apps.iter().any(|a| a == "org.rustma.kcalc.desktop")
+        }));
     }
 }

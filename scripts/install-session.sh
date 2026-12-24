@@ -37,6 +37,7 @@ SHELL_BINS=(
 
 APP_BINS=(
     plasma-settings
+    rustma-angelfish
     rustma-kcalc
     rustma-dialer
     rustma-phonebook
@@ -91,13 +92,24 @@ case "$PROFILE" in
         ;;
 esac
 
-mkdir -p "$BIN_DIR" "$SESSION_DIR" "$APP_DIR" "$ICON_DIR"
+SCALABLE_ICON_DIR="$DATA_DIR/icons/hicolor/scalable/apps"
+mkdir -p "$BIN_DIR" "$SESSION_DIR" "$APP_DIR" "$ICON_DIR" "$SCALABLE_ICON_DIR"
 
 for binary in "${BINS[@]}"; do
     if [[ -f "$BUILD_DIR/$binary" ]]; then
         install -m 0755 "$BUILD_DIR/$binary" "$BIN_DIR/$binary"
     fi
 done
+
+# Install bundled stock Plasma Mobile SVG app icons so apps like Dialer and Spacebar
+# get their real Breeze/Plasma Mobile icons instead of generic fallbacks.
+if [[ -d "$ROOT/assets/icons" ]]; then
+    for svg in "$ROOT/assets/icons/"*.svg; do
+        if [[ -f "$svg" ]]; then
+            install -m 0644 "$svg" "$SCALABLE_ICON_DIR/$(basename "$svg")"
+        fi
+    done
+fi
 
 # The Rust logo is only used for session/About branding, never for the KDE or
 # Plasma logos in the shell UI.
@@ -171,22 +183,23 @@ DESKTOP
 }
 
 # Write clean desktop entries pointing to $BIN_DIR for all Rustma apps.
-write_app_desktop org.rustma.settings         "Rustma Settings" "System Settings"        "preferences-system"     "plasma-settings"         ""   "Settings;System;"
-write_app_desktop org.rustma.qmlkonsole       "Rustsole"        "Terminal"               "utilities-terminal"     "rustma-qmlkonsole"       ""   "System;TerminalEmulator;"
-write_app_desktop org.rustma.dolphin          "Rustphin"        "File Manager"           "system-file-manager"    "rustma-dolphin"          "%u" "System;FileManager;" "inode/directory;"
-write_app_desktop org.rustma.files            "RustFiles"       "Mobile Files"           "folder"                 "rustma-files"            ""   "System;FileManager;"
-write_app_desktop org.rustma.ark              "RustArk"         "Archive Manager"        "utilities-file-archiver" "rustma-ark"             "%u" "Utility;Archiving;" "application/zip;application/x-tar;application/gzip;"
-write_app_desktop org.rustma.kcalc            "RustCalc"        "Scientific Calculator"  "accessories-calculator" "rustma-kcalc"            ""   "Utility;Calculator;"
-write_app_desktop org.rustma.kclock           "RustClock"       "Clock & Alarms"         "preferences-system-time" "rustma-kclock"          ""   "Utility;Clock;"
-write_app_desktop org.rustma.kweather         "RustWeather"     "Weather Forecast"       "weather-clear"          "rustma-kweather"         ""   "Utility;"
-write_app_desktop org.rustma.koko             "RustGallery"     "Image Gallery"          "gwenview"               "rustma-koko"             ""   "Graphics;Viewer;"
-write_app_desktop org.rustma.krecorder        "RustRecorder"    "Audio Recorder"         "audio-input-microphone" "rustma-krecorder"        ""   "AudioVideo;Recorder;"
-write_app_desktop org.rustma.marknote         "RustNote"        "Markdown Notes"         "knotes"                 "rustma-marknote"         ""   "Office;Utility;"
-write_app_desktop org.rustma.sysmon           "RustMon"         "System Monitor"         "utilities-system-monitor" "rustma-sysmon"         ""   "System;Monitor;"
-write_app_desktop org.rustma.dialer           "RustPhone"       "Phone Dialer"           "plasma-mobile-phone"    "rustma-dialer"           ""   "Network;Telephony;"
-write_app_desktop org.rustma.phonebook        "RustContacts"    "Address Book"           "kaddressbook"           "rustma-phonebook"        ""   "Office;ContactManagement;"
-write_app_desktop org.rustma.spacebar         "RustSMS"         "SMS Messages"           "kmail"                  "rustma-spacebar"         ""   "Network;InstantMessaging;"
-write_app_desktop org.rustma.editor           "Rustma Editor"   "Desktop Customization"  "preferences-desktop-theme" "rustma-editor"        ""   "Settings;DesktopSettings;"
+write_app_desktop org.rustma.settings         "Rustma Settings" "System Settings"        "org.rustma.settings"    "plasma-settings"         ""   "Settings;System;"
+write_app_desktop org.rustma.angelfish        "RustFish"        "Web Browser"            "internet-web-browser"   "rustma-angelfish"        "%U" "Network;WebBrowser;" "text/html;x-scheme-handler/http;x-scheme-handler/https;"
+write_app_desktop org.rustma.qmlkonsole       "Rustsole"        "Terminal"               "org.rustma.qmlkonsole"  "rustma-qmlkonsole"       ""   "System;TerminalEmulator;"
+write_app_desktop org.rustma.dolphin          "Rustphin"        "File Manager"           "org.rustma.dolphin"     "rustma-dolphin"          "%u" "System;FileManager;" "inode/directory;"
+write_app_desktop org.rustma.files            "RustFiles"       "Mobile Files"           "org.rustma.files"       "rustma-files"            ""   "System;FileManager;"
+write_app_desktop org.rustma.ark              "RustArk"         "Archive Manager"        "org.rustma.ark"         "rustma-ark"              "%u" "Utility;Archiving;" "application/zip;application/x-tar;application/gzip;"
+write_app_desktop org.rustma.kcalc            "RustCalc"        "Scientific Calculator"  "org.rustma.kcalc"       "rustma-kcalc"            ""   "Utility;Calculator;"
+write_app_desktop org.rustma.kclock           "RustClock"       "Clock & Alarms"         "org.rustma.kclock"      "rustma-kclock"           ""   "Utility;Clock;"
+write_app_desktop org.rustma.kweather         "RustWeather"     "Weather Forecast"       "org.rustma.kweather"    "rustma-kweather"         ""   "Utility;"
+write_app_desktop org.rustma.koko             "RustGallery"     "Image Gallery"          "org.rustma.koko"        "rustma-koko"             ""   "Graphics;Viewer;"
+write_app_desktop org.rustma.krecorder        "RustRecorder"    "Audio Recorder"         "org.rustma.krecorder"   "rustma-krecorder"        ""   "AudioVideo;Recorder;"
+write_app_desktop org.rustma.marknote         "RustNote"        "Markdown Notes"         "org.rustma.marknote"    "rustma-marknote"         ""   "Office;Utility;"
+write_app_desktop org.rustma.sysmon           "RustMon"         "System Monitor"         "org.rustma.sysmon"      "rustma-sysmon"           ""   "System;Monitor;"
+write_app_desktop org.rustma.dialer           "RustPhone"       "Phone Dialer"           "org.rustma.dialer"      "rustma-dialer"           ""   "Network;Telephony;"
+write_app_desktop org.rustma.phonebook        "RustContacts"    "Address Book"           "org.rustma.phonebook"   "rustma-phonebook"        ""   "Office;ContactManagement;"
+write_app_desktop org.rustma.spacebar         "RustSMS"         "SMS Messages"           "org.rustma.spacebar"    "rustma-spacebar"         ""   "Network;InstantMessaging;"
+write_app_desktop org.rustma.editor           "Rustma Editor"   "Desktop Customization"  "org.rustma.editor"      "rustma-editor"           ""   "Settings;DesktopSettings;"
 write_app_desktop org.rustma.kdeconnect       "RustConnect"     "Device Sync"            "kdeconnect"             "rustma-kdeconnect"       ""   "Network;Utility;"
 write_app_desktop org.rustma.partitionmanager "RustDisks"       "Partition Manager"      "partitionmanager"       "rustma-partitionmanager" ""   "System;Filesystem;"
 write_app_desktop org.rustma.kwrite           "RustWrite"       "Text Editor"            "kwrite"                 "rustma-kwrite"           "%U" "Utility;TextEditor;" "text/plain;"
